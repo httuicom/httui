@@ -3,9 +3,9 @@
 
 use ratatui::{
     layout::Rect,
-    style::{Color, Modifier, Style},
+    style::{Color, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Clear, Paragraph, Wrap},
+    widgets::{Paragraph, Wrap},
     Frame,
 };
 
@@ -18,17 +18,9 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &GitSetUpstreamConfir
     let y = editor_area.y + (editor_area.height.saturating_sub(height)) / 2;
     let area = Rect::new(x, y, width, height);
 
-    frame.render_widget(Clear, area);
+    crate::ui::modal_frame::fill_panel(frame, area);
 
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(crate::ui::palette::popup_border_accent()))
-        .title(Span::styled(
-            " Set upstream? ",
-            Style::default()
-                .fg(crate::ui::palette::popup_border_accent())
-                .add_modifier(Modifier::BOLD),
-        ));
+    let block = crate::ui::modal_frame::modal_block(" Set upstream? ");
     let inner = block.inner(area);
     frame.render_widget(block, area);
 

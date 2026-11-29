@@ -5,7 +5,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Wrap},
+    widgets::{List, ListItem, ListState, Paragraph, Wrap},
     Frame,
 };
 
@@ -16,10 +16,7 @@ const POPUP_HEIGHT: u16 = 30;
 
 pub fn render(frame: &mut Frame, editor_area: Rect, state: &EnvsPageState) -> Option<(u16, u16)> {
     let area = centered(editor_area, POPUP_WIDTH, POPUP_HEIGHT);
-    let bg = Style::default()
-        .bg(crate::ui::palette::popup_bg())
-        .fg(crate::ui::palette::foreground());
-    fill(frame, area, bg);
+    crate::ui::modal_frame::fill_panel(frame, area);
     let title = if state.envs.is_empty() {
         " Variables · no envs ".to_string()
     } else {
@@ -29,16 +26,7 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &EnvsPageState) -> Op
             state.vars.len()
         )
     };
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .border_type(ratatui::widgets::BorderType::Rounded)
-        .title(title)
-        .style(bg)
-        .border_style(
-            Style::default()
-                .fg(crate::ui::palette::border())
-                .bg(crate::ui::palette::popup_bg()),
-        );
+    let outer = crate::ui::modal_frame::modal_block(title);
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
 
@@ -256,18 +244,6 @@ pub(super) fn truncate(s: &str, n: usize) -> String {
     }
 }
 
-pub(super) fn fill(frame: &mut Frame, area: Rect, style: Style) {
-    let buf = frame.buffer_mut();
-    for y in area.y..area.y.saturating_add(area.height) {
-        for x in area.x..area.x.saturating_add(area.width) {
-            if let Some(c) = buf.cell_mut((x, y)) {
-                c.set_symbol(" ");
-                c.set_style(style);
-            }
-        }
-    }
-}
-
 fn fill_col(frame: &mut Frame, area: Rect, sym: &str, fg: Color) {
     let buf = frame.buffer_mut();
     for y in area.y..area.y.saturating_add(area.height) {
@@ -303,22 +279,13 @@ pub fn render_env_form(
     let bg = Style::default()
         .bg(crate::ui::palette::popup_bg())
         .fg(crate::ui::palette::foreground());
-    fill(frame, area, bg);
+    crate::ui::modal_frame::fill_panel(frame, area);
     let title = if state.editing.is_some() {
         " Rename env "
     } else {
         " New env "
     };
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .border_type(ratatui::widgets::BorderType::Rounded)
-        .title(title)
-        .style(bg)
-        .border_style(
-            Style::default()
-                .fg(crate::ui::palette::popup_border_accent())
-                .bg(crate::ui::palette::popup_bg()),
-        );
+    let outer = crate::ui::modal_frame::modal_block(title);
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
     let mut lines = vec![
@@ -398,22 +365,13 @@ pub fn render_var_form(
     let bg = Style::default()
         .bg(crate::ui::palette::popup_bg())
         .fg(crate::ui::palette::foreground());
-    fill(frame, area, bg);
+    crate::ui::modal_frame::fill_panel(frame, area);
     let title = if state.editing.is_some() {
         format!(" Edit var · {} ", state.env_name)
     } else {
         format!(" New var in {} ", state.env_name)
     };
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .border_type(ratatui::widgets::BorderType::Rounded)
-        .title(title)
-        .style(bg)
-        .border_style(
-            Style::default()
-                .fg(crate::ui::palette::popup_border_accent())
-                .bg(crate::ui::palette::popup_bg()),
-        );
+    let outer = crate::ui::modal_frame::modal_block(title);
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
 
@@ -541,17 +499,8 @@ fn confirm_popup(frame: &mut Frame, editor_area: Rect, title: &str, prompt: &str
     let bg = Style::default()
         .bg(crate::ui::palette::popup_bg())
         .fg(crate::ui::palette::foreground());
-    fill(frame, area, bg);
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .border_type(ratatui::widgets::BorderType::Rounded)
-        .title(title.to_string())
-        .style(bg)
-        .border_style(
-            Style::default()
-                .fg(Color::LightRed)
-                .bg(crate::ui::palette::popup_bg()),
-        );
+    crate::ui::modal_frame::fill_panel(frame, area);
+    let outer = crate::ui::modal_frame::modal_block(title.to_string());
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
     let lines = vec![

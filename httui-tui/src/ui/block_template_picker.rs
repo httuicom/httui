@@ -9,7 +9,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, List, ListItem, ListState, Paragraph},
+    widgets::{List, ListItem, ListState, Paragraph},
     Frame,
 };
 
@@ -24,28 +24,10 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &BlockTemplatePickerS
         .bg(crate::ui::palette::popup_bg())
         .fg(crate::ui::palette::foreground());
 
-    {
-        let buf = frame.buffer_mut();
-        for y in popup.y..popup.y.saturating_add(popup.height) {
-            for x in popup.x..popup.x.saturating_add(popup.width) {
-                if let Some(cell) = buf.cell_mut((x, y)) {
-                    cell.set_symbol(" ");
-                    cell.set_style(bg_style);
-                }
-            }
-        }
-    }
+    crate::ui::modal_frame::fill_panel(frame, popup);
 
     let title = format!(" New block · {}/{} ", state.selected + 1, templates.len());
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .title(title)
-        .style(bg_style)
-        .border_style(
-            Style::default()
-                .fg(crate::ui::palette::success())
-                .bg(crate::ui::palette::popup_bg()),
-        );
+    let outer = crate::ui::modal_frame::modal_block(title);
     let inner = outer.inner(popup);
     frame.render_widget(outer, popup);
 

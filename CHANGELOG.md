@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **TUI**: every modal and popup uses one panel look: the lifted background of the focused BLOCKS region (the new default of the `popup_bg` palette slot in all four themes), a rounded border in the border color and an accent title, instead of pure black panels with a different bright border per modal.
 - **TUI**: in BLOCKS view the last run's summary (`● 201 Created · 318ms · 2.1kb`, `● 3 rows · 12ms`) sits at the right end of the response / result tab row, next to the result, colored by outcome (5xx and errors in red). The block header keeps the alias, method, URL and `▶ Run`.
 - **TUI**: BLOCKS view sub-tabs say what they hold: `Params 1  Headers 2  Body json` on the request, `Headers 4  Cookies 1` on the response; empty tabs are dimmed.
 - **TUI**: the focused region in BLOCKS view is lifted on its own panel background in every theme (new `region_focus_bg` palette slot), and only its active sub-tab is highlighted; the other regions' active tab is underlined.

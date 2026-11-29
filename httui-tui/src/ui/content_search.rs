@@ -14,7 +14,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, List, ListItem, ListState, Paragraph},
+    widgets::{List, ListItem, ListState, Paragraph},
     Frame,
 };
 
@@ -31,18 +31,7 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &ContentSearchState) 
         .bg(crate::ui::palette::popup_bg())
         .fg(crate::ui::palette::foreground());
 
-    // Hard-fill so editor content underneath doesn't bleed.
-    {
-        let buf = frame.buffer_mut();
-        for y in modal.y..modal.y.saturating_add(modal.height) {
-            for x in modal.x..modal.x.saturating_add(modal.width) {
-                if let Some(cell) = buf.cell_mut((x, y)) {
-                    cell.set_symbol(" ");
-                    cell.set_style(bg_style);
-                }
-            }
-        }
-    }
+    crate::ui::modal_frame::fill_panel(frame, modal);
 
     let title = format!(
         " Find content · {} {} ",
@@ -53,15 +42,7 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &ContentSearchState) 
             "matches"
         }
     );
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .title(title)
-        .style(bg_style)
-        .border_style(
-            Style::default()
-                .bg(crate::ui::palette::popup_bg())
-                .fg(crate::ui::palette::success()),
-        );
+    let outer = crate::ui::modal_frame::modal_block(title);
     let inner = outer.inner(modal);
     frame.render_widget(outer, modal);
 

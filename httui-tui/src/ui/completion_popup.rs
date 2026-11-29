@@ -10,9 +10,9 @@
 //! editor while the user is typing a single keyword.
 use ratatui::{
     layout::Rect,
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, List, ListItem, ListState},
+    widgets::{List, ListItem, ListState},
     Frame,
 };
 
@@ -46,35 +46,14 @@ pub fn render(
         .bg(crate::ui::palette::popup_bg())
         .fg(crate::ui::palette::foreground());
 
-    // Hard-fill so editor content doesn't bleed through. Same trick
-    // as `connection_picker`/`quickopen` — `Clear` widget on the area
-    // would also work but we already paint background style anyway.
-    {
-        let buf = frame.buffer_mut();
-        for y in popup.y..popup.y.saturating_add(popup.height) {
-            for x in popup.x..popup.x.saturating_add(popup.width) {
-                if let Some(cell) = buf.cell_mut((x, y)) {
-                    cell.set_symbol(" ");
-                    cell.set_style(bg_style);
-                }
-            }
-        }
-    }
+    crate::ui::modal_frame::fill_panel(frame, popup);
 
     let title = if state.prefix.is_empty() {
         " complete ".to_string()
     } else {
         format!(" complete · {} ", state.prefix)
     };
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .title(title)
-        .style(bg_style)
-        .border_style(
-            Style::default()
-                .fg(Color::LightCyan)
-                .bg(crate::ui::palette::popup_bg()),
-        );
+    let outer = crate::ui::modal_frame::modal_block(title);
     let inner = outer.inner(popup);
     frame.render_widget(outer, popup);
 

@@ -16,20 +16,13 @@ pub fn render(frame: &mut Frame, area: Rect, state: &GitConflictResolverState) {
         .direction(Direction::Horizontal)
         .constraints([Constraint::Length(30), Constraint::Min(30)])
         .split(area);
+    crate::ui::modal_frame::fill_panel(frame, area);
     render_file_list(frame, outer[0], state);
     render_versions(frame, outer[1], state);
 }
 
 fn render_file_list(frame: &mut Frame, area: Rect, state: &GitConflictResolverState) {
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(crate::ui::palette::popup_border_accent()))
-        .title(Span::styled(
-            format!(" Conflicts ({}) ", state.files.len()),
-            Style::default()
-                .fg(crate::ui::palette::popup_border_accent())
-                .add_modifier(Modifier::BOLD),
-        ));
+    let block = crate::ui::modal_frame::modal_block(format!(" Conflicts ({}) ", state.files.len()));
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
@@ -60,9 +53,7 @@ fn render_file_list(frame: &mut Frame, area: Rect, state: &GitConflictResolverSt
 }
 
 fn render_versions(frame: &mut Frame, area: Rect, state: &GitConflictResolverState) {
-    let outer_block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(crate::ui::palette::muted()));
+    let outer_block = crate::ui::modal_frame::modal_block("");
     let inner = outer_block.inner(area);
     frame.render_widget(outer_block, area);
 

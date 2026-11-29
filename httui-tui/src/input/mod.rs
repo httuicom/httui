@@ -33,4 +33,6 @@ mod dispatch_modes_tests;
 #[cfg(test)]
 mod form_flow_tests;
 #[cfg(test)]
+mod modal_style_flow_tests;
+#[cfg(test)]
 mod view_flow_tests;

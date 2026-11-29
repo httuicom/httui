@@ -27,33 +27,9 @@ pub fn render(
     theme_rows: &[ThemeRowView],
     editor_rows: &[EditorRowView],
 ) {
-    let bg_style = Style::default()
-        .bg(palette::popup_bg())
-        .fg(palette::foreground());
+    crate::ui::modal_frame::fill_panel(frame, area);
 
-    // Hard-fill the panel area so the editor underneath doesn't
-    // bleed through cells the inner widgets don't explicitly write.
-    {
-        let buf = frame.buffer_mut();
-        for y in area.y..area.y.saturating_add(area.height) {
-            for x in area.x..area.x.saturating_add(area.width) {
-                if let Some(cell) = buf.cell_mut((x, y)) {
-                    cell.set_symbol(" ");
-                    cell.set_style(bg_style);
-                }
-            }
-        }
-    }
-
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .title(" Settings · Alt+, ")
-        .style(bg_style)
-        .border_style(
-            Style::default()
-                .fg(palette::border())
-                .bg(palette::popup_bg()),
-        );
+    let outer = crate::ui::modal_frame::modal_block(" Settings · Alt+, ");
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
 

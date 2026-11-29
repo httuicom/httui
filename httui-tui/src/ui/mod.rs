@@ -34,6 +34,7 @@ mod git_panel_history;
 mod git_set_upstream_confirm;
 mod help;
 pub mod http_response_detail;
+pub(crate) mod modal_frame;
 mod overlay;
 pub(crate) mod palette;
 mod pane_tree;
