@@ -208,7 +208,7 @@ fn region_frame(frame: &mut Frame, area: Rect, focused: bool) -> Rect {
         return area;
     }
     if focused {
-        let bg = crate::ui::palette::block_body_bg();
+        let bg = crate::ui::palette::region_focus_bg();
         frame.render_widget(Block::default().style(Style::default().bg(bg)), area);
         let bar_style = Style::default().fg(crate::ui::palette::accent()).bg(bg);
         let buf = frame.buffer_mut();

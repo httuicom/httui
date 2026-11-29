@@ -42,8 +42,8 @@ impl TabCell {
     }
 }
 
-/// The active cell gets a subtle lifted bg; inactive cells are plain
-/// text, muted when empty. The title is accent-bold when the region is
+/// The active cell gets a subtle lifted bg in the focused region and an
+/// underline elsewhere; inactive cells are plain text, muted when empty. The title is accent-bold when the region is
 /// focused, muted otherwise; it is dropped when the first cell already
 /// reads the same word (the DB "Result" region).
 pub(super) fn render_region_tabs(
@@ -75,12 +75,19 @@ pub(super) fn render_region_tabs(
         vec![Span::styled(format!("{title}  "), title_style)]
     };
     for (i, cell) in cells.iter().enumerate() {
-        let (label_style, detail_style) = if i == active {
+        let (label_style, detail_style) = if i == active && focused {
             let bg = crate::ui::palette::block_active_bg();
             (
                 Style::default().bg(bg).fg(crate::ui::palette::foreground()),
                 muted.bg(bg),
             )
+        } else if i == active {
+            // Outside the focused region the active cell only reads as
+            // underlined text, so one lifted cell marks where focus is.
+            let underline = Style::default()
+                .fg(crate::ui::palette::secondary())
+                .add_modifier(Modifier::UNDERLINED);
+            (underline, muted.add_modifier(Modifier::UNDERLINED))
         } else if cell.empty {
             (muted, muted)
         } else {
