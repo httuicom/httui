@@ -184,6 +184,20 @@ impl Document {
         (off > 0).then(|| rope.char(off - 1))
     }
 
+    /// Leading whitespace of the cursor's line (up to the cursor), for
+    /// carrying indentation onto a new line.
+    pub fn line_indent_at_cursor(&self) -> String {
+        let Some((rope, offset)) = self.cursor_rope() else {
+            return String::new();
+        };
+        let off = offset.min(rope.len_chars());
+        let line_start = rope.line_to_char(rope.char_to_line(off));
+        rope.slice(line_start..off)
+            .chars()
+            .take_while(|c| *c == ' ' || *c == '\t')
+            .collect()
+    }
+
     /// Step the cursor one char right without mutating text (used by
     /// auto-pair skip-over). Clamped at end-of-text.
     pub fn advance_cursor_char(&mut self) {

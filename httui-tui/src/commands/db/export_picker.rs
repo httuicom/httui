@@ -7,7 +7,7 @@ use super::load_active_env_vars;
 
 /// `gx` on a DB or HTTP block — open the export-format picker.
 /// Block-type aware:
-///   - DB: validates `cached_result.results[0]` is a SELECT with ≥1
+///   - DB: validates the active result set is a SELECT with ≥1
 ///     row, picker shows CSV/JSON/Markdown/INSERT.
 ///   - HTTP: any HTTP block (no result needed — code-gen exports
 ///     the *request*), picker shows cURL/Fetch/Python/HTTPie/.http.
@@ -34,14 +34,12 @@ pub fn open_export_picker(app: &mut App) -> Result<(), String> {
     let formats: &'static [crate::app::BlockExportFormat] = if block.is_db() {
         // DB: needs a SELECT result with rows — code-gen wouldn't
         // make sense for an empty / mutation result.
-        let cache = block
+        block
             .cached_result
             .as_ref()
             .ok_or_else(|| "run the block before exporting its result".to_string())?;
-        let first = cache
-            .get("results")
-            .and_then(|v| v.as_array())
-            .and_then(|a| a.first())
+        let first = block
+            .active_result()
             .ok_or_else(|| "no result to export — run the block first".to_string())?;
         let kind = first.get("kind").and_then(|v| v.as_str()).unwrap_or("");
         if kind != "select" {
@@ -145,18 +143,11 @@ pub fn confirm_export_picker(app: &mut App) {
         | crate::app::BlockExportFormat::Json
         | crate::app::BlockExportFormat::Markdown
         | crate::app::BlockExportFormat::Insert => {
-            let cache = match block.cached_result.as_ref() {
-                Some(v) => v,
-                None => {
-                    app.set_status(StatusKind::Info, "block has no cached result");
-                    return;
-                }
-            };
-            let first = match cache
-                .get("results")
-                .and_then(|v| v.as_array())
-                .and_then(|a| a.first())
-            {
+            if block.cached_result.is_none() {
+                app.set_status(StatusKind::Info, "block has no cached result");
+                return;
+            }
+            let first = match block.active_result() {
                 Some(v) => v,
                 None => {
                     app.set_status(StatusKind::Info, "result is empty");

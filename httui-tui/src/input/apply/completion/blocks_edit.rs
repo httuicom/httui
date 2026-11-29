@@ -88,23 +88,14 @@ pub(super) fn rebuild_completion_popup_blocks_edit(app: &mut App, allow_empty_pr
             return;
         };
         let block_type = meta.block_type.clone();
-        let alias = meta.alias.clone();
         let conn_raw = read_block_connection(&app.vault_path, &file.path, meta.line_start);
+        let selected_segment = crate::app::selected_block_segment(app).map(|(i, _)| i);
         let (file_segments, current_segment) = pane
             .document
             .as_ref()
             .map(|doc| {
                 let segs: Vec<crate::buffer::Segment> = doc.segments().to_vec();
-                let idx = segs
-                    .iter()
-                    .position(|s| {
-                        matches!(
-                            s,
-                            crate::buffer::Segment::Block(b)
-                                if b.block_type == block_type && b.alias == alias
-                        )
-                    })
-                    .unwrap_or(segs.len());
+                let idx = selected_segment.unwrap_or(segs.len());
                 (segs, idx)
             })
             .unwrap_or_else(|| (Vec::new(), 0));
@@ -136,6 +127,7 @@ pub(super) fn rebuild_completion_popup_blocks_edit(app: &mut App, allow_empty_pr
         app.pool_manager.app_pool(),
         &mut file_segments,
         &env_vars_for_hydrate,
+        &app.vault_path,
         &abs_path,
     );
 

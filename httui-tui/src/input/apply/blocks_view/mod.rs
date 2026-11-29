@@ -1291,6 +1291,7 @@ mod tests {
             started_at: std::time::Instant::now(),
             kind: crate::app::RunningKind::Run,
             cache_key: None,
+            doc_key: None,
             bytes_received: 0,
             http_cache_meta: None,
         });

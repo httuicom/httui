@@ -189,14 +189,7 @@ pub(crate) fn maybe_prefetch_db_more_rows(app: &mut App) {
     if !block.is_db() {
         return;
     }
-    let Some(cached) = block.cached_result.as_ref() else {
-        return;
-    };
-    let Some(first) = cached
-        .get("results")
-        .and_then(|v| v.as_array())
-        .and_then(|a| a.first())
-    else {
+    let Some(first) = block.active_result() else {
         return;
     };
     if first.get("kind").and_then(|v| v.as_str()) != Some("select") {

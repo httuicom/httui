@@ -467,6 +467,7 @@ mod tests {
             }),
             state: ExecutionState::Idle,
             cached_result: None,
+            result_idx: 0,
         }
     }
 
@@ -627,6 +628,7 @@ mod tests {
             }),
             state: ExecutionState::Idle,
             cached_result: None,
+            result_idx: 0,
         }
     }
 

@@ -165,16 +165,87 @@ async fn backspace_inside_empty_pair_removes_both_halves() {
     assert!(!raw.contains(')'), "closer gone too: {raw}");
 }
 
+fn prose_text(app: &crate::app::App) -> String {
+    app.document().unwrap().to_markdown()
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn prose_typing_never_pairs() {
+async fn prose_pairs_brackets_and_quotes_but_not_apostrophes() {
     let (mut app, _d, _v) = app_with_long_line().await;
-    prime_pane(&mut app, 0);
+    prime_pane(&mut app, 100);
+    apply_action(&mut app, Action::InsertChar(' '), true);
     apply_action(&mut app, Action::InsertChar('('), true);
+    assert!(prose_text(&app).contains("()"), "{}", prose_text(&app));
+    apply_action(&mut app, Action::InsertChar(')'), true);
+    // `x'` — quote after a word char is an apostrophe.
+    apply_action(&mut app, Action::InsertChar('x'), true);
     apply_action(&mut app, Action::InsertChar('\''), true);
-    let doc = app.document().unwrap();
-    let text = doc.to_markdown();
-    assert!(!text.contains(')'), "prose must not auto-close: {text}");
-    assert_eq!(text.matches('\'').count(), 1, "apostrophe stays single");
+    let text = prose_text(&app);
+    assert!(text.ends_with(" ()x'"), "{text:?}");
+}
+
+/// vim insert mode goes through `dispatch`, which swaps the block in
+/// as a prose segment while the edit runs — pairing must survive it.
+#[tokio::test(flavor = "multi_thread")]
+async fn vim_insert_in_block_body_pairs_through_dispatch() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let (mut app, _d, _v) = app_in_block_body().await;
+    app.vim.mode = crate::vim::mode::Mode::Insert;
+    let key = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
+    crate::input::dispatch::dispatch(&mut app, key('{'));
+    assert!(
+        block_raw(&app).contains("SELECT 1 {}"),
+        "{}",
+        block_raw(&app)
+    );
+    // `a` opens the SQL completion popup; the closers typed while it
+    // is up must still step over the pair.
+    for c in ['"', 'a', '"', '}'] {
+        crate::input::dispatch::dispatch(&mut app, key(c));
+    }
+    let raw = block_raw(&app);
+    assert!(raw.contains("SELECT 1 {\"a\"}\n```"), "{raw:?}");
+    assert!(matches!(
+        app.document().unwrap().cursor(),
+        Cursor::InBlock { .. }
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn enter_between_braces_expands_with_indent() {
+    let (mut app, _d, _v) = app_in_block_body().await;
+    apply_action(&mut app, Action::InsertChar('{'), true);
+    apply_action(&mut app, Action::InsertNewline, true);
+    let raw = block_raw(&app);
+    assert!(raw.contains("SELECT 1 {\n  \n}\n```"), "{raw:?}");
+    // Caret on the indented middle line.
+    apply_action(&mut app, Action::InsertChar('x'), true);
+    assert!(block_raw(&app).contains("{\n  x\n}"), "{}", block_raw(&app));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn enter_carries_the_line_indent() {
+    let (mut app, _d, _v) = app_in_block_body().await;
+    apply_action(&mut app, Action::InsertNewline, true);
+    for c in "    a".chars() {
+        apply_action(&mut app, Action::InsertChar(c), true);
+    }
+    apply_action(&mut app, Action::InsertNewline, true);
+    apply_action(&mut app, Action::InsertChar('b'), true);
+    let raw = block_raw(&app);
+    assert!(raw.contains("\n    a\n    b\n```"), "{raw:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn auto_pairs_off_keeps_plain_newline() {
+    let (mut app, _d, _v) = app_in_block_body().await;
+    app.config.editor.auto_pairs = false;
+    for c in "  {".chars() {
+        apply_action(&mut app, Action::InsertChar(c), true);
+    }
+    apply_action(&mut app, Action::InsertNewline, true);
+    apply_action(&mut app, Action::InsertChar('z'), true);
+    assert!(block_raw(&app).contains("  {\nz"), "{}", block_raw(&app));
 }
 
 #[tokio::test(flavor = "multi_thread")]

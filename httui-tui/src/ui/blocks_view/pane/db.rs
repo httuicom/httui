@@ -87,7 +87,7 @@ fn render_db_result_region(
     // Prefer the pane's loaded document — that's where `cached_result`
     // lives after `run_focused_block`. Falls back to disk for a fresh
     // pane that hasn't loaded the file yet (no cached_result).
-    let block_node = match block_node_from_pane(pane, file, block)
+    let block_node = match block_node_from_pane(ctx.vault, pane, file, block)
         .or_else(|| load_block_node(ctx.vault, file, block))
     {
         Some(b) => b,
@@ -114,14 +114,36 @@ fn render_db_result_region(
         .copied()
         .unwrap_or(crate::app::ResultPanelTab::Result);
     let active = variants.iter().position(|t| *t == tab).unwrap_or(0);
+    // Same chrome as the DOC panel: "Results (N)" plus one chip per
+    // statement when the block ran several (`g)` / `g(` switch).
+    let result_count = block_node.result_count();
+    let multi = result_count > 1;
+    let labels: Vec<String> = variants
+        .iter()
+        .zip(labels)
+        .map(|(t, l)| match t {
+            crate::app::ResultPanelTab::Result if multi => format!("Results ({result_count})"),
+            _ => l,
+        })
+        .collect();
     let chunks = ratatui::layout::Layout::default()
         .direction(ratatui::layout::Direction::Vertical)
         .constraints([
             ratatui::layout::Constraint::Length(1),
+            ratatui::layout::Constraint::Length(u16::from(multi)),
             ratatui::layout::Constraint::Min(0),
         ])
         .split(inner);
     render_region_tabs(frame, chunks[0], "Result", &labels, active, focused);
+    if multi {
+        crate::ui::blocks::result_tabs::render_result_subtabs(
+            frame,
+            chunks[1],
+            &block_node,
+            block_node.active_result_index(),
+        );
+    }
+    let chunks = [chunks[0], chunks[2]];
     if chunks[1].height == 0 {
         return;
     }
@@ -151,6 +173,7 @@ fn render_db_result_region(
                 frame.render_stateful_widget(table, chunks[1], &mut state);
             } else if let Some(lines) =
                 crate::ui::blocks::result_tabs::build_error_lines(&block_node)
+                    .or_else(|| crate::ui::blocks::result_tabs::build_mutation_lines(&block_node))
             {
                 frame.render_widget(Paragraph::new(lines), chunks[1]);
             } else {

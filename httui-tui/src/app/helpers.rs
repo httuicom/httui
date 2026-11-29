@@ -7,6 +7,20 @@
 
 use crate::pane::{Pane, PaneNode, TabState};
 
+/// `user.toml` (and the TUI session file beside it). Tests get a
+/// per-vault path so they never touch the real user config.
+pub(crate) fn user_config_path_for(vault: &std::path::Path) -> std::path::PathBuf {
+    #[cfg(test)]
+    {
+        vault.join("user.toml")
+    }
+    #[cfg(not(test))]
+    {
+        httui_core::vault_config::user_store::default_user_config_path()
+            .unwrap_or_else(|_| vault.join("user.toml"))
+    }
+}
+
 pub(crate) fn tab_has_dirty(tab: &TabState) -> bool {
     let mut dirty = false;
     for_each_leaf(&tab.root, &mut |pane| {

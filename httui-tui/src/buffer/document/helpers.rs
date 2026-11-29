@@ -120,6 +120,7 @@ mod tests {
             params: serde_json::json!({}),
             state: ExecutionState::Idle,
             cached_result: None,
+            result_idx: 0,
         })
     }
 

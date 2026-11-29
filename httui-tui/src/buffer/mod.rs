@@ -15,6 +15,7 @@
 pub mod autopairs;
 pub mod block;
 pub mod cursor;
+pub mod db_result;
 pub mod document;
 pub mod layout;
 pub mod segment;

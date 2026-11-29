@@ -30,6 +30,7 @@ pub mod navigation;
 pub mod operator;
 pub mod pickers;
 pub mod replay;
+pub mod result_set;
 /// Settings page handlers (open/close/section/cursor/rebind/theme).
 pub mod settings_page;
 /// Settings page applier tests — async fixture mirrors `envs_page_tests`.
@@ -44,6 +45,7 @@ pub mod standard_sel;
 /// Standard-mode undo-group snapshot policy.
 pub mod standard_undo;
 pub mod tree_nav;
+pub mod typing;
 /// Vault picker + sub-modals (create / clone / open / missing).
 pub mod vault_modals;
 pub mod window;

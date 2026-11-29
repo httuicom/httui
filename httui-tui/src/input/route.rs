@@ -219,11 +219,7 @@ fn cursor_in_db_block_result_or_error(app: &App) -> bool {
             }
             matches!(
                 block
-                    .cached_result
-                    .as_ref()
-                    .and_then(|v| v.get("results"))
-                    .and_then(|v| v.as_array())
-                    .and_then(|a| a.first())
+                    .active_result()
                     .and_then(|r| r.get("kind"))
                     .and_then(|v| v.as_str()),
                 Some("error")
@@ -542,6 +538,7 @@ mod tests {
             started_at: std::time::Instant::now(),
             kind: crate::app::RunningKind::Run,
             cache_key: None,
+            doc_key: None,
             bytes_received: 0,
             http_cache_meta: None,
         }

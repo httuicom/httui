@@ -60,6 +60,7 @@ impl Document {
                 params: block.params.clone(),
                 state: ExecutionState::Idle,
                 cached_result: None,
+                result_idx: 0,
             }));
             next_id += 1;
             line_cursor = block.line_end + 1;
@@ -224,6 +225,7 @@ impl Document {
                 params: block.params.clone(),
                 state: ExecutionState::Idle,
                 cached_result: None,
+                result_idx: 0,
             }));
             self.next_block_id += 1;
             line_cursor = block.line_end + 1;
@@ -437,39 +439,40 @@ impl Document {
 
     /// Reparse the document from a fresh markdown string, preserving
     /// the cursor (clamped) plus any cached block state we can recover.
-    /// Cached state (`state`, `cached_result`) is keyed by `alias`
-    /// across the rebuild — same convention the executor uses to look
-    /// up by-alias references.
+    /// Run state follows a block whose raw text survived unchanged,
+    /// matched in document order — aliases repeat or are missing, so
+    /// they can't identify a block. Edited blocks start fresh.
     ///
     /// Used by cross-segment operators (visual yank/delete spanning
     /// prose + blocks) that round-trip the doc through markdown.
     /// The undo stack and `next_block_id` counter are preserved on
     /// this side; the new `Document` is folded in.
     pub fn replace_with_text(&mut self, text: &str, new_cursor: Cursor) -> TuiResult<()> {
-        // Capture cached state by alias on the way out.
-        let mut cached: std::collections::HashMap<
-            String,
-            (ExecutionState, Option<serde_json::Value>),
-        > = std::collections::HashMap::new();
-        for seg in &self.segments {
-            if let Segment::Block(b) = seg {
-                if let Some(alias) = &b.alias {
-                    cached.insert(alias.clone(), (b.state.clone(), b.cached_result.clone()));
-                }
-            }
-        }
+        type RunState = (ExecutionState, Option<serde_json::Value>, usize);
+        let mut cached: Vec<Option<(String, RunState)>> = self
+            .segments
+            .iter()
+            .filter_map(|seg| match seg {
+                Segment::Block(b) => Some(Some((
+                    b.raw.to_string(),
+                    (b.state.clone(), b.cached_result.clone(), b.result_idx),
+                ))),
+                _ => None,
+            })
+            .collect();
         let fresh = Document::from_markdown(text)?;
         let mut new_segments = fresh.segments;
-        // Restore cached state by alias on the rebuilt blocks. Blocks
-        // that lost their alias mid-edit (or had none) start fresh —
-        // matches the contract that cached_result lives off the markdown.
         for seg in new_segments.iter_mut() {
             if let Segment::Block(b) = seg {
-                if let Some(alias) = b.alias.as_deref() {
-                    if let Some((state, result)) = cached.remove(alias) {
-                        b.state = state;
-                        b.cached_result = result;
-                    }
+                let raw = b.raw.to_string();
+                let hit = cached
+                    .iter_mut()
+                    .find(|slot| slot.as_ref().is_some_and(|(r, _)| *r == raw))
+                    .and_then(Option::take);
+                if let Some((_, (state, result, result_idx))) = hit {
+                    b.state = state;
+                    b.cached_result = result;
+                    b.result_idx = result_idx;
                 }
                 // Mint fresh IDs from our own counter so we don't
                 // collide with previously-minted ones still alive

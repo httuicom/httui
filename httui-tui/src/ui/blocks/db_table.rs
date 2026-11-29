@@ -12,8 +12,8 @@ use ratatui::{
 use crate::buffer::block::{BlockNode, ExecutionState};
 
 use super::result_tabs::{
-    build_error_lines, build_messages_lines, build_plan_lines, build_stats_lines,
-    render_result_separator, render_result_subtabs, render_result_tab_bar_inner,
+    build_error_lines, build_messages_lines, build_mutation_lines, build_plan_lines,
+    build_stats_lines, render_result_separator, render_result_subtabs, render_result_tab_bar_inner,
 };
 use super::{
     overlay_refs_on_spans, raw_body_text, ref_highlight, render_fence_closer_row, ConnectionNames,
@@ -125,13 +125,7 @@ pub(super) fn render_db_inner(
 
     if table_height > 0 {
         let panel_chunk = chunks[idx];
-        let result_count = b
-            .cached_result
-            .as_ref()
-            .and_then(|v| v.get("results"))
-            .and_then(|v| v.as_array())
-            .map(|a| a.len())
-            .unwrap_or(0);
+        let result_count = b.result_count();
         let multi = result_count > 1;
         let mut y = panel_chunk.y;
         let row = |y: u16| Rect {
@@ -163,7 +157,7 @@ pub(super) fn render_db_inner(
         );
         render_result_separator(frame, separator_rect);
         if let Some(rect) = subtabs_rect {
-            render_result_subtabs(frame, rect, b, 0);
+            render_result_subtabs(frame, rect, b, b.active_result_index());
         }
         match result_tab {
             crate::app::ResultPanelTab::Result => {
@@ -178,7 +172,8 @@ pub(super) fn render_db_inner(
                             .add_modifier(Modifier::BOLD),
                     );
                     frame.render_stateful_widget(table, content_rect, &mut state);
-                } else if let Some(lines) = build_error_lines(b) {
+                } else if let Some(lines) = build_error_lines(b).or_else(|| build_mutation_lines(b))
+                {
                     frame.render_widget(Paragraph::new(lines), content_rect);
                 }
             }
@@ -209,33 +204,37 @@ pub(super) fn render_db_inner(
 pub(super) fn db_summary(b: &BlockNode) -> Option<String> {
     let result = b.cached_result.as_ref()?;
     let elapsed = result.get("stats")?.get("elapsed_ms")?.as_u64()?;
-    let results = result.get("results")?.as_array()?;
-    let first = results.first()?;
-    let kind = first.get("kind")?.as_str()?;
-    let extras = match results.len() {
+    let active = b.active_result()?;
+    // Which statement the panel shows, when the block ran several.
+    let extras = match b.result_count() {
         0 | 1 => String::new(),
-        n => format!(" (+{} more)", n - 1),
+        n => format!(" · {}/{n}", b.active_result_index() + 1),
     };
-    match kind {
+    match crate::buffer::db_result::kind_of(active) {
         "select" => {
-            let rows = first.get("rows")?.as_array()?.len();
-            let has_more = first
+            let rows = active.get("rows")?.as_array()?.len();
+            let has_more = active
                 .get("has_more")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false);
             let suffix = if has_more { "+" } else { "" };
-            Some(format!("{rows}{suffix} rows · {elapsed}ms{extras}"))
+            let noun = if rows == 1 && !has_more {
+                "row"
+            } else {
+                "rows"
+            };
+            Some(format!("{rows}{suffix} {noun} · {elapsed}ms{extras}"))
         }
         "mutation" => {
-            let affected = first.get("rows_affected")?.as_u64()?;
+            let affected = active.get("rows_affected")?.as_u64()?;
             Some(format!("{affected} affected · {elapsed}ms{extras}"))
         }
-        "error" => first.get("message").and_then(|v| v.as_str()).map(|m| {
-            let pos = first
+        "error" => active.get("message").and_then(|v| v.as_str()).map(|m| {
+            let pos = active
                 .get("line")
                 .and_then(|l| l.as_u64())
                 .map(|line| {
-                    let col = first.get("column").and_then(|c| c.as_u64()).unwrap_or(1);
+                    let col = active.get("column").and_then(|c| c.as_u64()).unwrap_or(1);
                     format!(" at {line}:{col}")
                 })
                 .unwrap_or_default();
@@ -245,16 +244,15 @@ pub(super) fn db_summary(b: &BlockNode) -> Option<String> {
     }
 }
 
-/// Extract `(line, column)` from the first result if it's an Error
-/// variant with positional info.
+/// `(line, column)` of the active result when it's an Error with
+/// positional info.
 fn error_position(b: &BlockNode) -> Option<(u64, u64)> {
-    let result = b.cached_result.as_ref()?;
-    let first = result.get("results")?.as_array()?.first()?;
-    if first.get("kind")?.as_str()? != "error" {
+    let active = b.active_result()?;
+    if crate::buffer::db_result::kind_of(active) != "error" {
         return None;
     }
-    let line = first.get("line")?.as_u64()?;
-    let column = first.get("column").and_then(|c| c.as_u64()).unwrap_or(1);
+    let line = active.get("line")?.as_u64()?;
+    let column = active.get("column").and_then(|c| c.as_u64()).unwrap_or(1);
     Some((line, column))
 }
 
@@ -293,11 +291,7 @@ pub(crate) fn build_result_table(
     viewport_top: Option<&mut u16>,
     max_rows: usize,
 ) -> Option<(Table<'static>, Option<usize>)> {
-    let result = b.cached_result.as_ref()?;
-    let first = result
-        .get("results")
-        .and_then(|v| v.as_array())
-        .and_then(|a| a.first())?;
+    let first = b.active_result()?;
     if first.get("kind").and_then(|v| v.as_str()) != Some("select") {
         return None;
     }
@@ -460,37 +454,7 @@ fn is_numeric_type(ty: &str) -> bool {
 }
 
 pub(super) fn db_result_table_height(b: &BlockNode) -> u16 {
-    const ERROR_PANEL_ROWS: u16 = 6;
-    let Some(result) = b.cached_result.as_ref() else {
-        return 0;
-    };
-    let results = result.get("results").and_then(|v| v.as_array());
-    let Some(first) = results.and_then(|a| a.first()) else {
-        return 0;
-    };
-    let kind = first.get("kind").and_then(|v| v.as_str()).unwrap_or("");
-    if kind == "error" {
-        let multi = results.map(|a| a.len() > 1).unwrap_or(false);
-        let chrome_extra = 2 + if multi { 1 } else { 0 };
-        return ERROR_PANEL_ROWS + chrome_extra;
-    }
-    if kind != "select" {
-        return 0;
-    }
-    let row_count = first
-        .get("rows")
-        .and_then(|v| v.as_array())
-        .map(|a| a.len())
-        .unwrap_or(0);
-    let table_rows = if row_count == 0 {
-        1
-    } else {
-        let visible = row_count.min(MAX_VISIBLE_ROWS);
-        1 + visible
-    };
-    let multi = results.map(|a| a.len() > 1).unwrap_or(false);
-    let chrome_extra = 2 + if multi { 1 } else { 0 };
-    (table_rows + chrome_extra) as u16
+    crate::buffer::db_result::panel_height(b, MAX_VISIBLE_ROWS)
 }
 
 fn truncate_with_ellipsis(s: &str, width: usize) -> String {

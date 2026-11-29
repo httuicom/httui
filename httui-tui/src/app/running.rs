@@ -38,6 +38,9 @@ pub struct RunningQuery {
     /// another pane between dispatch and completion — `app.document()`
     /// at completion time could point at a different block.
     pub http_cache_meta: Option<HttpRunCacheMeta>,
+    /// Vault-relative path of the document that started the run, so
+    /// the result lands there even if focus moved meanwhile.
+    pub doc_key: Option<std::path::PathBuf>,
 }
 
 /// Snapshot of everything needed to write a `block_results` row for an

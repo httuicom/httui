@@ -147,7 +147,7 @@ pub(crate) fn active_region_row_count(app: &App) -> usize {
         return 0;
     };
     if block.block_type.starts_with("db") && pane.block_region == 2 {
-        return db_result_row_count(pane).max(1);
+        return db_result_row_count(app).max(1);
     }
     if block.block_type != "http" {
         return 1;
@@ -175,36 +175,15 @@ pub(crate) fn focused_db_result_row(app: &App) -> Option<(usize, usize)> {
     if pane.block_region != 2 {
         return None;
     }
-    let ws = app.blocks_workspace.as_ref()?;
-    let sel = pane.block_selected?;
-    let file = ws.index.files.get(sel.file_idx)?;
-    let block = file.blocks.get(sel.block_idx)?;
-    if !block.block_type.starts_with("db") {
+    let (idx, block_type) = crate::app::selected_block_segment(app)?;
+    if !block_type.starts_with("db") {
         return None;
     }
-    let doc = pane.document.as_ref()?;
-    for (idx, seg) in doc.segments().iter().enumerate() {
-        if let crate::buffer::Segment::Block(b) = seg {
-            if b.block_type == block.block_type && b.alias == block.alias {
-                let total = b
-                    .cached_result
-                    .as_ref()
-                    .and_then(|v| v.get("results"))
-                    .and_then(|v| v.as_array())
-                    .and_then(|a| a.first())
-                    .and_then(|r| r.get("rows"))
-                    .and_then(|r| r.as_array())
-                    .map(|a| a.len())
-                    .unwrap_or(0);
-                if total == 0 {
-                    return None;
-                }
-                let row = pane.block_row.min(total.saturating_sub(1));
-                return Some((idx, row));
-            }
-        }
+    let total = pane.document.as_ref()?.block_at(idx)?.active_rows().len();
+    if total == 0 {
+        return None;
     }
-    None
+    Some((idx, pane.block_row.min(total - 1)))
 }
 
 /// `Some(segment_idx)` when the focused pane is on `[3] Response` of an
@@ -215,50 +194,29 @@ pub(crate) fn focused_http_response_segment(app: &App) -> Option<usize> {
     if pane.block_region != 3 {
         return None;
     }
-    let ws = app.blocks_workspace.as_ref()?;
-    let sel = pane.block_selected?;
-    let file = ws.index.files.get(sel.file_idx)?;
-    let block = file.blocks.get(sel.block_idx)?;
-    if block.block_type != "http" {
+    let (idx, block_type) = crate::app::selected_block_segment(app)?;
+    if block_type != "http" {
         return None;
     }
-    let doc = pane.document.as_ref()?;
-    for (idx, seg) in doc.segments().iter().enumerate() {
-        if let crate::buffer::Segment::Block(b) = seg {
-            if b.block_type == block.block_type && b.alias == block.alias {
-                b.cached_result.as_ref()?;
-                return Some(idx);
-            }
-        }
-    }
-    None
+    pane.document
+        .as_ref()?
+        .block_at(idx)?
+        .cached_result
+        .as_ref()?;
+    Some(idx)
 }
 
-/// Number of result rows accessible from the focused pane's loaded
-/// document. `0` when the block hasn't been run yet so up/down stays
-/// pinned.
-pub(crate) fn db_result_row_count(pane: &crate::pane::Pane) -> usize {
-    let doc = match pane.document.as_ref() {
-        Some(d) => d,
-        None => return 0,
+/// Rows of the selected block's active result set. `0` when the block
+/// hasn't been run yet so up/down stays pinned.
+pub(crate) fn db_result_row_count(app: &App) -> usize {
+    let Some((idx, _)) = crate::app::selected_block_segment(app) else {
+        return 0;
     };
-    for seg in doc.segments() {
-        if let crate::buffer::Segment::Block(b) = seg {
-            if b.block_type.starts_with("db") {
-                return b
-                    .cached_result
-                    .as_ref()
-                    .and_then(|v| v.get("results"))
-                    .and_then(|v| v.as_array())
-                    .and_then(|a| a.first())
-                    .and_then(|r| r.get("rows"))
-                    .and_then(|r| r.as_array())
-                    .map(|a| a.len())
-                    .unwrap_or(0);
-            }
-        }
-    }
-    0
+    app.active_pane()
+        .and_then(|p| p.document.as_ref())
+        .and_then(|d| d.block_at(idx))
+        .map(|b| b.active_rows().len())
+        .unwrap_or(0)
 }
 
 /// Column count of the focused region. Headers have `2` (key + value).

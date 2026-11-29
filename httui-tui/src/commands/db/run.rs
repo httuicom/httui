@@ -9,7 +9,7 @@ use crate::buffer::Segment;
 use super::{
     compute_db_cache_hash, db_summary_from_value, is_cacheable_query, is_unscoped_destructive,
     is_writing_query, load_active_env_vars, resolve_block_refs, resolve_connection_id,
-    strip_leading_sql_comments,
+    writing_statement_verb,
 };
 
 // ───────────── executor params + response summary ─────────────
@@ -194,6 +194,7 @@ pub fn run_db_block_inner(
             app.pool_manager.app_pool(),
             &mut segments_snapshot,
             &env_vars,
+            &app.vault_path,
             abs,
         );
     }
@@ -286,12 +287,7 @@ pub fn run_db_block_inner(
     // calls always pass force_unscoped, so this branch is also a
     // no-op for the side-channel.
     if !force_unscoped && is_writing_query(&raw_query) {
-        let s = strip_leading_sql_comments(&raw_query);
-        let kind: String = s
-            .chars()
-            .take_while(|c| c.is_ascii_alphabetic())
-            .collect::<String>()
-            .to_ascii_uppercase();
+        let kind = writing_statement_verb(&raw_query).unwrap_or_default();
         let reason = if is_unscoped_destructive(&raw_query) {
             format!("{kind} without WHERE will affect every row")
         } else {
@@ -333,7 +329,11 @@ pub fn run_db_block_inner(
         let file_path: Option<String> = app
             .active_pane()
             .and_then(|p| p.document_path.as_ref())
-            .map(|p| p.to_string_lossy().to_string());
+            .map(|p| {
+                crate::app::vault_relative(&app.vault_path, p)
+                    .to_string_lossy()
+                    .into_owned()
+            });
         if is_cacheable_query(&raw_query) {
             file_path.as_deref().map(|fp| {
                 let hash = compute_db_cache_hash(&raw_query, Some(&connection_id), &env_vars);
@@ -472,6 +472,7 @@ pub fn spawn_db_query(
         started_at: std::time::Instant::now(),
         kind,
         cache_key,
+        doc_key: app.active_doc_key(),
         bytes_received: 0,
         http_cache_meta: None,
     });

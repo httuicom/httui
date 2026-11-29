@@ -34,11 +34,8 @@ pub async fn run(
     let mut events = EventLoop::start(Duration::from_millis(250))?;
     let mut app = App::new(config, resolved, app_pool);
     app.config_path = Some(config_path);
-    {
-        let store = httui_core::vault_config::UserStore::with_path(app.user_config_path.clone());
-        if let Some(snap) = crate::persist::load_snapshot(&store, &app.vault_path) {
-            crate::persist::restore(&mut app, &snap);
-        }
+    if let Some(snap) = crate::persist::load(&app) {
+        crate::persist::restore(&mut app, &snap);
     }
     // Spawned async tasks (currently the DB executor in
     // `vim::dispatch`) push their results back through this sender;
@@ -156,9 +153,8 @@ async fn main_loop(
 /// `super::autosave::flush_all_dirty`.
 fn flush_on_exit(app: &mut App) {
     super::autosave::flush_all_dirty(app);
-    let store = httui_core::vault_config::UserStore::with_path(app.user_config_path.clone());
-    let snap = crate::persist::capture(app);
-    crate::persist::save_snapshot(&store, &app.vault_path, snap);
+    let vault = app.vault_path.clone();
+    crate::persist::save(app, &vault);
 }
 
 /// Fold a single `AppEvent` into `app`. Extracted verbatim from the
@@ -198,7 +194,7 @@ fn handle_app_event(app: &mut App, ev: AppEvent) -> bool {
             }
         }
         AppEvent::Resize(_, _) => {}
-        AppEvent::Tick => {}
+        AppEvent::Tick => crate::persist::on_tick(app),
         AppEvent::DbBlockResult {
             segment_idx,
             kind,

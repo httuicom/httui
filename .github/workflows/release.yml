@@ -92,9 +92,16 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
 
+      # Pinned: Cargo >= 1.100 moved intermediate artifacts to
+      # target/<profile>/build/<pkg>/<hash>/, and tauri-build 2.x derives
+      # the sidecar destination from OUT_DIR assuming the old layout — it
+      # ends up copying `httui-tui` onto the httui-tui package's build
+      # dir (IsADirectory). Bump together with a tauri-build that
+      # handles the new layout.
       - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: "1.96.1"
           targets: ${{ matrix.target }}
 
       # Dependency compilation dominates the release build (~20 min on

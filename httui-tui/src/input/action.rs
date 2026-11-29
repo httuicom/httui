@@ -270,6 +270,10 @@ pub enum Action {
     OpenHelp,
     JumpNextBlock,
     JumpPrevBlock,
+    /// Show the next / previous statement's result of a
+    /// multi-statement DB block.
+    ResultSetNext,
+    ResultSetPrev,
     /// Looked up by alias (preferred) or `segment_idx` against
     /// `App.last_run_anchor` — cursor doesn't have to be on the block.
     RerunLastBlock,

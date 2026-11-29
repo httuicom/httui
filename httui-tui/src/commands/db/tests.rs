@@ -292,6 +292,50 @@ fn resolve_block_refs_replaces_refs_with_question_marks() {
 }
 
 #[test]
+fn resolve_block_refs_keeps_non_ascii_sql_intact() {
+    let md = "```http alias=upstream\nGET /users/7\n```\n\n```db-postgres alias=q\nSELECT 1\n```\n";
+    let mut doc = make_doc(md);
+    let blocks = block_indices(&doc);
+    set_cache(&mut doc, blocks[0], serde_json::json!({ "id": 7 }));
+    let (sql, binds) = resolve_block_refs(
+        doc.segments(),
+        blocks[1],
+        "SELECT 'São Paulo', 'ação' WHERE id = {{upstream.id}} -- ç {{ unclosed",
+        &empty_env(),
+    )
+    .expect("resolves");
+    assert_eq!(
+        sql,
+        "SELECT 'São Paulo', 'ação' WHERE id = ? -- ç {{ unclosed"
+    );
+    assert_eq!(binds, vec![serde_json::json!(7)]);
+}
+
+#[test]
+fn multi_statement_classifiers_judge_every_statement() {
+    use super::{is_cacheable_query, is_unscoped_destructive, is_writing_query};
+    assert!(is_writing_query("SELECT 1; DELETE FROM t WHERE id = 1"));
+    assert!(!is_cacheable_query("SELECT 1; DELETE FROM t WHERE id = 1"));
+    assert!(is_unscoped_destructive("SELECT 1; DELETE FROM t"));
+    assert!(!is_unscoped_destructive(
+        "SELECT 1; DELETE FROM t WHERE id = 1"
+    ));
+    assert!(is_cacheable_query("SELECT 1; SELECT ';' AS semi"));
+    assert!(!is_writing_query("SELECT 1; -- DELETE FROM t\nSELECT 2"));
+    use super::sql::writing_statement_verb;
+    assert_eq!(
+        writing_statement_verb("SELECT 1; UPDATE t SET a = 1 WHERE id = 1").as_deref(),
+        Some("UPDATE")
+    );
+    assert_eq!(
+        writing_statement_verb("INSERT INTO t VALUES (1); DELETE FROM t").as_deref(),
+        Some("DELETE"),
+        "the unscoped destructive statement wins"
+    );
+    assert_eq!(writing_statement_verb("SELECT 1"), None);
+}
+
+#[test]
 fn resolve_block_refs_blocks_sql_injection_via_string_value() {
     // Injection payload returned by an upstream block: the
     // single-quote-and-DROP must NOT escape into the SQL string.
@@ -1050,4 +1094,74 @@ async fn resolve_connection_id_with_unknown_key_errors() {
         .await
         .unwrap_err();
     assert!(err.contains("not found"), "got {err:?}");
+}
+
+#[test]
+fn strip_leading_sql_comments_handles_unterminated_comments() {
+    use super::strip_leading_sql_comments;
+    assert_eq!(strip_leading_sql_comments("-- only a comment"), "");
+    assert_eq!(strip_leading_sql_comments("/* never closed"), "");
+    assert_eq!(
+        strip_leading_sql_comments("/* a */ -- b\n SELECT 1"),
+        "SELECT 1"
+    );
+}
+
+#[test]
+fn empty_query_is_classified_as_a_single_statement() {
+    use super::{is_cacheable_query, is_writing_query};
+    assert!(!is_cacheable_query(""));
+    assert!(!is_writing_query("   "));
+}
+
+#[test]
+fn db_cache_hash_folds_only_referenced_env_vars() {
+    let mut env = std::collections::HashMap::new();
+    env.insert("TENANT".to_string(), "acme".to_string());
+    env.insert("UNUSED".to_string(), "x".to_string());
+    let with_ref = compute_db_cache_hash("SELECT {{TENANT}}", Some("c"), &env);
+    let mut other = env.clone();
+    other.insert("UNUSED".to_string(), "changed".to_string());
+    assert_eq!(
+        with_ref,
+        compute_db_cache_hash("SELECT {{TENANT}}", Some("c"), &other),
+        "unreferenced vars don't change the hash"
+    );
+    other.insert("TENANT".to_string(), "globex".to_string());
+    assert_ne!(
+        with_ref,
+        compute_db_cache_hash("SELECT {{TENANT}}", Some("c"), &other)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn save_db_cache_async_persists_a_row_under_the_hash() {
+    use httui_core::executor::db::types::DbResult;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let pool = httui_core::db::init_db(tmp.path()).await.unwrap();
+    let rows = vec![serde_json::json!({"n": 1})];
+    save_db_cache_async(
+        pool.clone(),
+        "q.md".into(),
+        "hash-1".into(),
+        Some("q".into()),
+        serde_json::json!({"results": [{"kind": "select", "rows": rows}]}),
+        7,
+        &[DbResult::Select {
+            columns: vec![],
+            rows: vec![serde_json::json!({"n": 1})],
+            has_more: false,
+        }],
+    );
+    for _ in 0..100 {
+        if let Ok(Some(row)) =
+            httui_core::block_results::get_block_result(&pool, "q.md", "hash-1").await
+        {
+            assert_eq!(row.elapsed_ms, 7);
+            assert!(row.response.contains("\"n\":1"));
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("cache row never landed");
 }

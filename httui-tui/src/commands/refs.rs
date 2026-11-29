@@ -355,6 +355,7 @@ GET /d?b={{b.body.y}}&c={{c.body.y}}
             started_at: Instant::now(),
             kind: RunningKind::Run,
             cache_key: None,
+            doc_key: None,
             bytes_received: 0,
             http_cache_meta: None,
         }

@@ -787,6 +787,7 @@ mod tests {
             started_at: Instant::now(),
             kind: RunningKind::Run,
             cache_key: None,
+            doc_key: None,
             bytes_received: 0,
             http_cache_meta: None,
         });

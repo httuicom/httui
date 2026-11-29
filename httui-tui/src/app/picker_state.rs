@@ -373,6 +373,24 @@ impl BlockTemplate {
             text: "```db-sqlite alias=db1\nSELECT 1;\n```\n",
         },
     ];
+
+    /// Template text with its `alias=<base>1` bumped to the first
+    /// `<base>N` not in `used`, so inserted blocks never share an alias
+    /// (refs and run history are alias-keyed).
+    pub fn text_with_unique_alias<'a>(&self, used: impl IntoIterator<Item = &'a str>) -> String {
+        let Some(start) = self.text.find("alias=") else {
+            return self.text.to_string();
+        };
+        let tail = &self.text[start + "alias=".len()..];
+        let alias_len = tail.find(|c: char| c.is_whitespace()).unwrap_or(tail.len());
+        let base = tail[..alias_len].trim_end_matches(|c: char| c.is_ascii_digit());
+        let used: std::collections::HashSet<&str> = used.into_iter().collect();
+        let alias = (1..)
+            .map(|n| format!("{base}{n}"))
+            .find(|a| !used.contains(a.as_str()))
+            .unwrap_or_default();
+        format!("{}alias={alias}{}", &self.text[..start], &tail[alias_len..])
+    }
 }
 
 /// Open instance of the block-template picker (`gN`). The picker
@@ -558,6 +576,21 @@ impl VaultCreateFormFocus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn template_alias_bumps_past_used_aliases() {
+        let get = BlockTemplate::ALL[0];
+        assert!(get
+            .text_with_unique_alias([])
+            .starts_with("```http alias=req1\n"));
+        assert!(get
+            .text_with_unique_alias(["req1", "db1", "req3"])
+            .starts_with("```http alias=req2\n"));
+        let db = BlockTemplate::ALL[2];
+        assert!(db
+            .text_with_unique_alias(["db1", "db2"])
+            .starts_with("```db-sqlite alias=db3\n"));
+    }
 
     #[test]
     fn block_template_all_ships_the_v1_set_in_frequency_order() {

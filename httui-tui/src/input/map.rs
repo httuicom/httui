@@ -414,6 +414,18 @@ pub fn vim_entries() -> Vec<Entry> {
         ),
         vim_doc(
             Scope::Normal,
+            "g)",
+            Action::ResultSetNext,
+            "Next statement result (multi-statement DB block)",
+        ),
+        vim_doc(
+            Scope::Normal,
+            "g(",
+            Action::ResultSetPrev,
+            "Previous statement result (multi-statement DB block)",
+        ),
+        vim_doc(
+            Scope::Normal,
             "gr",
             Action::RerunLastBlock,
             "Rerun last block",

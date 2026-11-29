@@ -1193,6 +1193,7 @@ mod tests {
             params: serde_json::json!({}),
             state: ExecutionState::Idle,
             cached_result: None,
+            result_idx: 0,
         };
         assert_eq!(Dialect::from_block(&mk("db-postgres")), Dialect::Postgres);
         assert_eq!(Dialect::from_block(&mk("db-mysql")), Dialect::MySql);

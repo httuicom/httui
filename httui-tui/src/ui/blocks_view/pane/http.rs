@@ -133,7 +133,7 @@ fn render_http_response_region(
         return;
     }
     // Results live only in the in-memory pane Document; disk has none.
-    match block_node_from_pane(pane, file, block)
+    match block_node_from_pane(ctx.vault, pane, file, block)
         .or_else(|| load_block_node(ctx.vault, file, block))
     {
         Some(b) if b.cached_result.is_some() => {

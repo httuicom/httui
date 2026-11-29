@@ -130,16 +130,17 @@ pub(crate) fn run_focused_block(app: &mut App) {
         return;
     };
     let file_path_rel = file.path.clone();
-    let target_alias = block.alias.clone();
     let target_type = block.block_type.clone();
-    let abs_path = app.vault_path.join(&file_path_rel);
+    let ordinal = sel.block_idx;
 
-    // Load (or reload) the file into the pane's document if it
-    // doesn't already point at the bloc's file. Stale results from a
-    // previous file would carry over otherwise.
+    // Load the file into the pane's document only when it holds a
+    // different file: reloading the same one would drop unsaved DOC
+    // edits and re-hydrate results.
+    let vault = app.vault_path.clone();
     let needs_load = app
         .active_pane()
-        .map(|p| p.document_path.as_deref() != Some(abs_path.as_path()))
+        .and_then(|p| p.document_path.as_deref())
+        .map(|p| crate::app::vault_relative(&vault, p) != file_path_rel)
         .unwrap_or(true);
     if needs_load {
         // Load + hydrate via the shared helper so the loaded document
@@ -160,7 +161,7 @@ pub(crate) fn run_focused_block(app: &mut App) {
         };
         if let Some(p) = app.active_pane_mut() {
             p.document = Some(doc);
-            p.document_path = Some(abs_path);
+            p.document_path = Some(file_path_rel);
         }
     }
 
@@ -180,16 +181,7 @@ pub(crate) fn run_focused_block(app: &mut App) {
         let Some(doc) = pane.document.as_ref() else {
             return;
         };
-        let mut found = None;
-        for (idx, seg) in doc.segments().iter().enumerate() {
-            if let crate::buffer::Segment::Block(b) = seg {
-                if b.block_type == target_type && b.alias == target_alias {
-                    found = Some(idx);
-                    break;
-                }
-            }
-        }
-        match found {
+        match crate::app::block_segment(doc, ordinal, &target_type) {
             Some(s) => s,
             None => {
                 app.set_status(StatusKind::Error, "block not found in file");
@@ -264,34 +256,12 @@ pub(crate) fn sync_edit_to_doc_in_memory(app: &mut App) {
         EditField::HttpBody => "body",
         EditField::DbQuery => "query",
     };
-    // Find the matching segment in pane.document by (type, alias) —
-    // same key apply_run_block uses to identify the block.
-    let target = {
-        let Some(ws) = app.blocks_workspace.as_ref() else {
-            return;
-        };
-        let Some(sel) = app.active_pane().and_then(|p| p.block_selected) else {
-            return;
-        };
-        let Some(file) = ws.index.files.get(sel.file_idx) else {
-            return;
-        };
-        let Some(meta) = file.blocks.get(sel.block_idx) else {
-            return;
-        };
-        (meta.block_type.clone(), meta.alias.clone())
-    };
-    let Some(pane) = app.active_pane_mut() else {
+    let Some((idx, _)) = crate::app::selected_block_segment(app) else {
         return;
     };
-    let Some(doc) = pane.document.as_mut() else {
+    let Some(doc) = app.active_pane_mut().and_then(|p| p.document.as_mut()) else {
         return;
     };
-    let segment_idx = doc.segments().iter().position(|s| {
-        matches!(s, crate::buffer::Segment::Block(b)
-            if b.block_type == target.0 && b.alias == target.1)
-    });
-    let Some(idx) = segment_idx else { return };
     if let Some(b) = doc.block_at_mut(idx) {
         if let Some(obj) = b.params.as_object_mut() {
             obj.insert(field_key.to_string(), serde_json::Value::String(text));
@@ -304,30 +274,19 @@ pub(crate) fn sync_edit_to_doc_in_memory(app: &mut App) {
 /// a save first (edit → run → decide-to-save). `cached_result` lives
 /// on a separate field, so it survives. No-op without a draft.
 pub(crate) fn sync_draft_to_doc_in_memory(app: &mut App) {
-    let (bt, alias, params) = {
-        let Some(pane) = app.active_pane() else {
-            return;
-        };
-        let Some(draft) = pane.block_draft.as_ref() else {
-            return;
-        };
-        (
-            draft.block.block_type.clone(),
-            draft.block.alias.clone(),
-            draft.block.params.clone(),
-        )
-    };
-    let Some(pane) = app.active_pane_mut() else {
+    let Some(params) = app
+        .active_pane()
+        .and_then(|p| p.block_draft.as_ref())
+        .map(|d| d.block.params.clone())
+    else {
         return;
     };
-    let Some(doc) = pane.document.as_mut() else {
+    let Some((idx, _)) = crate::app::selected_block_segment(app) else {
         return;
     };
-    let idx = doc.segments().iter().position(|s| {
-        matches!(s, crate::buffer::Segment::Block(b)
-            if b.block_type == bt && b.alias == alias)
-    });
-    let Some(idx) = idx else { return };
+    let Some(doc) = app.active_pane_mut().and_then(|p| p.document.as_mut()) else {
+        return;
+    };
     if let Some(b) = doc.block_at_mut(idx) {
         b.params = params;
     }
@@ -498,5 +457,127 @@ mod tests {
         let (mut app, _d, _v) = fixture("plain\n").await;
         enter_edit(&mut app, EnterMode::Auto);
         assert!(app.active_pane().unwrap().block_edit.is_none());
+    }
+
+    const TWO_DB: &str = "```db-sqlite alias=db1 connection=nope\nSELECT 1\n```\n\n```db-sqlite alias=db1 connection=nope\nSELECT 2\n```\n";
+
+    fn select(app: &mut App, block_idx: usize, region: usize) {
+        let pane = app.active_pane_mut().unwrap();
+        pane.block_selected = Some(crate::app::BlockRef {
+            file_idx: 0,
+            block_idx,
+        });
+        pane.block_region = region;
+    }
+
+    fn query_of(app: &App, ordinal: usize) -> String {
+        let doc = app.active_pane().unwrap().document.as_ref().unwrap();
+        let idx = crate::app::block_segment(doc, ordinal, "db").unwrap();
+        doc.block_at(idx).unwrap().params["query"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn run_loads_the_file_and_parks_on_the_selected_ordinal() {
+        let (mut app, _d, _v) = fixture(TWO_DB).await;
+        {
+            let pane = app.active_pane_mut().unwrap();
+            pane.document = None;
+            pane.document_path = None;
+        }
+        select(&mut app, 1, 0);
+        // `connection=nope` fails pre-flight, so nothing is spawned.
+        run_focused_block(&mut app);
+        let pane = app.active_pane().unwrap();
+        assert_eq!(
+            pane.document_path.as_deref(),
+            Some(std::path::Path::new("note.md")),
+            "stored vault-relative, like DOC view"
+        );
+        let doc = pane.document.as_ref().unwrap();
+        let second = crate::app::block_segment(doc, 1, "db").unwrap();
+        assert_eq!(
+            doc.cursor(),
+            crate::buffer::Cursor::InBlock {
+                segment_idx: second,
+                offset: 0
+            },
+            "same-alias blocks: the second one, not the first"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn run_reports_a_block_missing_from_the_loaded_document() {
+        let (mut app, _d, _v) = fixture(TWO_DB).await;
+        app.active_pane_mut().unwrap().document =
+            Some(crate::buffer::Document::from_markdown("edited away\n").unwrap());
+        select(&mut app, 0, 0);
+        run_focused_block(&mut app);
+        assert!(format!("{:?}", app.status_message).contains("block not found in file"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn run_without_selection_reports_it() {
+        let (mut app, _d, _v) = fixture(TWO_DB).await;
+        run_focused_block(&mut app);
+        assert!(format!("{:?}", app.status_message).contains("no block selected"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn mid_edit_sync_writes_the_typed_query_into_draft_and_document() {
+        let (mut app, _d, _v) = fixture(TWO_DB).await;
+        select(&mut app, 1, 1);
+        enter_edit(&mut app, EnterMode::Insert);
+        assert!(app.active_pane().unwrap().block_edit.is_some());
+        let sub = app.document_mut().expect("edit sub-doc");
+        sub.set_cursor(crate::buffer::Cursor::InProse {
+            segment_idx: 0,
+            offset: "SELECT 2".len(),
+        });
+        for c in " + 40".chars() {
+            sub.insert_char_at_cursor(c);
+        }
+        sync_edit_to_doc_in_memory(&mut app);
+        let pane = app.active_pane().unwrap();
+        assert!(pane.block_edit.is_some(), "edit stays open (REPL-like)");
+        assert_eq!(pane.block_draft.as_ref().unwrap().query(), "SELECT 2 + 40");
+        assert_eq!(query_of(&app, 1), "SELECT 2 + 40");
+        assert_eq!(
+            query_of(&app, 0),
+            "SELECT 1",
+            "the same-alias sibling is untouched"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn field_for_focus_maps_regions_per_block_kind() {
+        let body = "```http alias=a\nGET https://x.com\nAccept: */*\n```\n\n```db-sqlite alias=q connection=c\nSELECT 1\n```\n";
+        let (mut app, _d, _v) = fixture(body).await;
+        let field = |app: &mut App, block_idx, region, col| {
+            select(app, block_idx, region);
+            app.active_pane_mut().unwrap().block_col = col;
+            field_for_focus(app)
+        };
+        assert!(matches!(field(&mut app, 0, 0, 1), Some(EditField::HttpUrl)));
+        assert!(matches!(
+            field(&mut app, 0, 1, 0),
+            Some(EditField::HttpHeaderKey(0))
+        ));
+        assert!(matches!(
+            field(&mut app, 0, 1, 1),
+            Some(EditField::HttpHeaderValue(0))
+        ));
+        assert!(matches!(
+            field(&mut app, 0, 2, 1),
+            Some(EditField::HttpBody)
+        ));
+        assert!(field(&mut app, 0, 3, 1).is_none(), "response is read-only");
+        assert!(matches!(field(&mut app, 1, 1, 1), Some(EditField::DbQuery)));
+        assert!(
+            field(&mut app, 1, 0, 1).is_none(),
+            "connection is picker-driven"
+        );
     }
 }

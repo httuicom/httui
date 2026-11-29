@@ -188,6 +188,10 @@ pub struct BlockNode {
     pub params: Value,
     pub state: ExecutionState,
     pub cached_result: Option<Value>,
+    /// Which statement's result the panel shows when `cached_result`
+    /// holds several (one per `;`-separated statement). Runtime-only;
+    /// readers clamp it, so a shorter new result never indexes out.
+    pub result_idx: usize,
 }
 
 impl BlockNode {
@@ -348,6 +352,7 @@ mod tests {
             params: json!({}),
             state: ExecutionState::Idle,
             cached_result: None,
+            result_idx: 0,
         }
     }
 
@@ -507,6 +512,7 @@ mod tests {
             params: p.params,
             state: ExecutionState::Idle,
             cached_result: None,
+            result_idx: 0,
         }
     }
 

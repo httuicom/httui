@@ -16,6 +16,8 @@ pub(super) struct ParsedView {
     pub connection: Option<String>,
     pub cached: String,
     pub cached_json: Option<serde_json::Value>,
+    /// Active statement of a multi-statement DB result.
+    pub result_idx: usize,
     pub raw: String,
 }
 
@@ -29,6 +31,7 @@ impl ParsedView {
             connection: None,
             cached: String::new(),
             cached_json: None,
+            result_idx: 0,
             raw: String::new(),
         }
     }
@@ -43,18 +46,12 @@ pub(super) fn load_view(
     // Run output never sits on disk (SQLite cache + in-memory
     // `BlockNode.cached_result`), so the pane document is the only
     // path the renderer can surface it from.
-    let cached_from_pane = pane.document.as_ref().and_then(|doc| {
-        for seg in doc.segments() {
-            if let crate::buffer::Segment::Block(b) = seg {
-                if b.block_type == block.block_type && b.alias == block.alias {
-                    return b
-                        .cached_result
-                        .as_ref()
-                        .map(|v| (serialize_cached_result(v), v.clone()));
-                }
-            }
-        }
-        None
+    let node = block_node_from_pane(vault_path, pane, file, block);
+    let result_idx = node.as_ref().map(|b| b.active_result_index()).unwrap_or(0);
+    let cached_from_pane = node.and_then(|b| {
+        b.cached_result
+            .as_ref()
+            .map(|v| (serialize_cached_result(v), v.clone()))
     });
     // Draft wins over disk so committed-but-unsaved edits show.
     if let Some(draft) = pane.block_draft.as_ref() {
@@ -65,6 +62,8 @@ pub(super) fn load_view(
             if let Some((c, json)) = cached_from_pane {
                 view.cached = c;
                 view.cached_json = Some(json);
+                view.result_idx = result_idx;
+                view.result_idx = result_idx;
             }
             return view;
         }
@@ -201,6 +200,7 @@ fn parsed_to_view(p: &httui_core::blocks::parser::ParsedBlock, raw: String) -> P
         connection,
         cached: String::new(),
         cached_json: None,
+        result_idx: 0,
         raw,
     }
 }
@@ -218,32 +218,18 @@ pub(super) fn block_node_id(file: &FileBlocks, block: &BlockMeta) -> crate::buff
 
 // `None` when the pane isn't on this file — caller falls back to disk.
 pub(super) fn block_node_from_pane(
+    vault: &Path,
     pane: &Pane,
     file: &FileBlocks,
     block: &BlockMeta,
 ) -> Option<crate::buffer::block::BlockNode> {
     let pane_path = pane.document_path.as_ref()?;
-    let pane_rel = if pane_path.is_absolute() {
-        pane_path.strip_prefix(pane_path.ancestors().last()?).ok()?
-    } else {
-        pane_path.as_path()
-    };
-    let target_rel = file.path.as_path();
-    let matches = pane_path.ends_with(target_rel)
-        || pane_rel.ends_with(target_rel)
-        || pane_path == target_rel;
-    if !matches {
+    if crate::app::vault_relative(vault, pane_path) != file.path {
         return None;
     }
     let doc = pane.document.as_ref()?;
-    for seg in doc.segments() {
-        if let crate::buffer::Segment::Block(b) = seg {
-            if b.block_type == block.block_type && b.alias == block.alias {
-                return Some(b.clone());
-            }
-        }
-    }
-    None
+    let idx = crate::app::block_segment(doc, file.ordinal_of(block)?, &block.block_type)?;
+    doc.block_at(idx).cloned()
 }
 
 // Disk read carries no `cached_result` — results only live in the

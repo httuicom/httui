@@ -284,6 +284,7 @@ mod tests {
             params: json!({}),
             state: ExecutionState::Idle,
             cached_result: Some(result),
+            result_idx: 0,
         }
     }
 
@@ -311,6 +312,7 @@ mod tests {
             params: json!({}),
             state: ExecutionState::Idle,
             cached_result: None,
+            result_idx: 0,
         };
         let lines = http_response_body_lines(&b);
         assert!(lines_text(&lines).contains("no body"));
@@ -457,6 +459,7 @@ mod tests {
             params: json!({}),
             state: ExecutionState::Idle,
             cached_result: None,
+            result_idx: 0,
         };
         assert!(lines_text(&http_response_raw_lines(&b)).contains("no response"));
     }
@@ -497,6 +500,7 @@ mod tests {
             params: json!({}),
             state: ExecutionState::Idle,
             cached_result: None,
+            result_idx: 0,
         };
         assert_eq!(http_response_panel_height(&b), 10);
     }

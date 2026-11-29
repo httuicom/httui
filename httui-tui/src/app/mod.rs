@@ -22,6 +22,7 @@ use crate::vim::VimState;
 // The blanket `pub use` re-exports keep every `crate::app::*` call
 // site resolving without edits.
 mod autosave;
+mod block_identity;
 mod blocks_view;
 mod event_loop;
 mod helpers;
@@ -33,6 +34,7 @@ mod impl_schema;
 mod modal_state;
 mod picker_state;
 mod result_tab;
+mod run_target;
 mod running;
 /// Settings page state (Keymaps / Theme / Editor sections).
 mod settings_page;
@@ -40,6 +42,7 @@ mod standard_state;
 mod status;
 mod tabbar;
 mod viewport;
+pub use block_identity::*;
 pub use blocks_view::*;
 pub use event_loop::run;
 pub(crate) use helpers::*;
@@ -168,6 +171,7 @@ pub struct App {
     /// snapshot save/load on quit + vault switch reuse the same
     /// store without re-walking the XDG resolution.
     pub user_config_path: PathBuf,
+    pub persist: crate::persist::PersistState,
 }
 
 impl App {
@@ -186,8 +190,7 @@ impl App {
         // own `user.toml` if the global config path can't be
         // resolved (HOME unset, sandbox test). Side-effect: tests
         // get a per-temp-dir user.toml automatically.
-        let user_config_path = httui_core::vault_config::user_store::default_user_config_path()
-            .unwrap_or_else(|_| resolved.vault.join("user.toml"));
+        let user_config_path = helpers::user_config_path_for(&resolved.vault);
         let environments_store = httui_core::vault_config::EnvironmentsStore::new(
             resolved.vault.clone(),
             user_config_path.clone(),
@@ -234,6 +237,7 @@ impl App {
             view: AppView::default(),
             blocks_workspace: None,
             user_config_path,
+            persist: crate::persist::PersistState::default(),
         };
         app.load_initial_document();
         app.refresh_active_env_name();

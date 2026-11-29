@@ -211,11 +211,24 @@ impl App {
         self.set_result_tab(block_id, next);
     }
 
-    /// Auto-pairing applies only where the user is typing CODE: a
-    /// block's raw body in DOC view, or a BLOCKS-view edit field.
-    /// Prose never pairs (apostrophes), and modals own their input.
+    /// Auto-pairing (and autoindent) applies wherever text is typed
+    /// into the document — prose and block bodies alike, as in
+    /// nvim-autopairs — or into a BLOCKS-view edit field. Result rows
+    /// are read-only, and modals own their input — except the SQL
+    /// completion popup, which forwards typed chars to the editor.
+    ///
+    /// Must not key off `Cursor::InBlock`: dispatch runs edits with the
+    /// block swapped in as a prose segment, so the cursor reads
+    /// `InProse` even inside a block body.
     pub fn auto_pairs_active(&self) -> bool {
-        if !self.config.editor.auto_pairs || self.modal.is_some() {
+        if !self.config.editor.auto_pairs {
+            return false;
+        }
+        if self
+            .modal
+            .as_ref()
+            .is_some_and(|m| !matches!(m, crate::modal::Modal::CompletionPopup(_)))
+        {
             return false;
         }
         if matches!(self.view, crate::app::AppView::Blocks) {
@@ -225,7 +238,7 @@ impl App {
                 .unwrap_or(false);
         }
         self.document()
-            .map(|d| matches!(d.cursor(), crate::buffer::Cursor::InBlock { .. }))
+            .map(|d| !matches!(d.cursor(), crate::buffer::Cursor::InBlockResult { .. }))
             .unwrap_or(false)
     }
 

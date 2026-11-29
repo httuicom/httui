@@ -63,11 +63,7 @@ pub(crate) fn apply_open_db_row_detail(app: &mut App) {
     }
     let is_error = matches!(
         block
-            .cached_result
-            .as_ref()
-            .and_then(|v| v.get("results"))
-            .and_then(|v| v.as_array())
-            .and_then(|a| a.first())
+            .active_result()
             .and_then(|r| r.get("kind"))
             .and_then(|v| v.as_str()),
         Some("error")
@@ -135,11 +131,7 @@ pub(crate) fn apply_close_db_row_detail(app: &mut App) {
 /// `Row N · M fields` when no alias is present.
 pub(crate) fn build_db_row_modal_title(block: &BlockNode, row: usize) -> String {
     let columns = block
-        .cached_result
-        .as_ref()
-        .and_then(|v| v.get("results"))
-        .and_then(|v| v.as_array())
-        .and_then(|a| a.first())
+        .active_result()
         .and_then(|r| r.get("columns"))
         .and_then(|v| v.as_array())
         .map(|a| a.len())
@@ -156,11 +148,7 @@ pub(crate) fn build_db_row_modal_title(block: &BlockNode, row: usize) -> String 
 /// space-indented value lines + blank separator) but emits a `String`
 /// so it can be parsed into a `Document` for the motion engine.
 pub(crate) fn build_db_row_body_text(block: &BlockNode, row: usize) -> Option<String> {
-    let cached = block.cached_result.as_ref()?;
-    let first = cached
-        .get("results")
-        .and_then(|v| v.as_array())
-        .and_then(|a| a.first())?;
+    let first = block.active_result()?;
     if first.get("kind").and_then(|v| v.as_str()) != Some("select") {
         return None;
     }
@@ -223,12 +211,7 @@ pub(crate) fn build_db_error_modal_title(block: &BlockNode) -> String {
 /// Falls back to a placeholder when the payload is malformed — keeps
 /// the modal openable so the user is never stuck.
 pub(crate) fn build_db_error_body_text(block: &BlockNode) -> String {
-    let first = block
-        .cached_result
-        .as_ref()
-        .and_then(|v| v.get("results"))
-        .and_then(|v| v.as_array())
-        .and_then(|a| a.first());
+    let first = block.active_result();
     let Some(first) = first else {
         return "(no error payload)".to_string();
     };
@@ -326,11 +309,7 @@ pub(crate) fn db_row_payload(
     let Segment::Block(block) = doc.segments().get(segment_idx)? else {
         return None;
     };
-    let cached = block.cached_result.as_ref()?;
-    let first = cached
-        .get("results")
-        .and_then(|v| v.as_array())
-        .and_then(|a| a.first())?;
+    let first = block.active_result()?;
     if first.get("kind").and_then(|v| v.as_str()) != Some("select") {
         return None;
     }
