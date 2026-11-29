@@ -12,6 +12,8 @@ pub(super) struct ParsedView {
     /// `(key, value, enabled)`. A disabled header (`# ` in the fence) carries
     /// `enabled == false`; the renderer shows it unchecked + struck through.
     pub headers: Vec<(String, String, bool)>,
+    /// Query parameters, same shape as `headers`.
+    pub params: Vec<(String, String, bool)>,
     pub body: String,
     pub connection: Option<String>,
     pub cached: String,
@@ -27,6 +29,7 @@ impl ParsedView {
             method: None,
             url: None,
             headers: Vec::new(),
+            params: Vec::new(),
             body: String::new(),
             connection: None,
             cached: String::new(),
@@ -155,29 +158,8 @@ fn parsed_to_view(p: &httui_core::blocks::parser::ParsedBlock, raw: String) -> P
         .get("url")
         .and_then(|v| v.as_str())
         .map(str::to_string);
-    let headers = p
-        .params
-        .get("headers")
-        .and_then(|v| v.as_array())
-        .map(|arr| {
-            arr.iter()
-                .map(|h| {
-                    let k = h
-                        .get("key")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("")
-                        .to_string();
-                    let v = h
-                        .get("value")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("")
-                        .to_string();
-                    let enabled = h.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true);
-                    (k, v, enabled)
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let headers = kv_rows(p.params.get("headers"));
+    let params = kv_rows(p.params.get("params"));
     let body = p
         .params
         .get("body")
@@ -196,6 +178,7 @@ fn parsed_to_view(p: &httui_core::blocks::parser::ParsedBlock, raw: String) -> P
         method,
         url,
         headers,
+        params,
         body,
         connection,
         cached: String::new(),
@@ -203,6 +186,21 @@ fn parsed_to_view(p: &httui_core::blocks::parser::ParsedBlock, raw: String) -> P
         result_idx: 0,
         raw,
     }
+}
+
+/// `[{key, value, enabled}]` rows (headers, query params) as
+/// `(key, value, enabled)`; `enabled` defaults to true.
+fn kv_rows(rows: Option<&serde_json::Value>) -> Vec<(String, String, bool)> {
+    let Some(arr) = rows.and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    arr.iter()
+        .map(|r| {
+            let text = |k: &str| r.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let enabled = r.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true);
+            (text("key"), text("value"), enabled)
+        })
+        .collect()
 }
 
 // Display path + line_start so same-alias blocks in different files
@@ -262,4 +260,28 @@ pub(super) fn load_block_node(
 
 pub(super) fn edit_cursor_row_col(edit: &RegionEdit) -> (usize, usize) {
     edit.cursor_row_col()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::kv_rows;
+
+    #[test]
+    fn kv_rows_reads_key_value_and_enabled() {
+        let rows = serde_json::json!([
+            {"key": "expand", "value": "plan"},
+            {"key": "limit", "value": "5", "enabled": false},
+            {"value": "orphan"}
+        ]);
+        assert_eq!(
+            kv_rows(Some(&rows)),
+            vec![
+                ("expand".into(), "plan".into(), true),
+                ("limit".into(), "5".into(), false),
+                (String::new(), "orphan".into(), true),
+            ]
+        );
+        assert!(kv_rows(None).is_empty());
+        assert!(kv_rows(Some(&serde_json::json!("not an array"))).is_empty());
+    }
 }

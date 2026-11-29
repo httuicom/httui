@@ -176,3 +176,39 @@ async fn the_query_editor_grows_the_same_way_in_a_db_block() {
     let rows = screen_rows(&mut app);
     assert_eq!(row_of(&rows, "Messages") - query, 14);
 }
+
+const PARAMS_NOTE: &str = "# api\n\n```http alias=get_user\nGET https://one.example/users/42?expand=plan&limit=5\nAccept: application/json\n```\n";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn query_params_show_in_the_request_card_while_the_url_is_focused() {
+    let (mut app, _d, _v) = app_in_blocks_on(Config::default(), PARAMS_NOTE).await;
+    app.active_pane_mut().unwrap().block_region = 0;
+    let rows = screen_rows(&mut app);
+    let tabs = row_of(&rows, "Params");
+    assert!(rows[tabs].contains("Headers"), "{}", rows[tabs]);
+    let expand = row_of(&rows, "expand");
+    assert!(rows[expand].contains("plan"), "{}", rows[expand]);
+    assert!(rows[row_of(&rows, "limit")].contains('5'));
+    assert!(expand > tabs, "params under the tab row");
+    assert!(
+        !rows[row_of(&rows, "get_user")].contains("expand"),
+        "the header URL stays without the query"
+    );
+
+    app.active_pane_mut().unwrap().block_region = 1;
+    let rows = screen_rows(&mut app);
+    assert!(rows.iter().any(|r| r.contains("Accept")));
+    assert!(
+        !rows.iter().any(|r| r.contains("expand")),
+        "Headers replace Params"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_params_the_url_focus_keeps_the_last_visited_tab() {
+    let (mut app, _d, _v) = app_in_blocks(Config::default()).await;
+    app.active_pane_mut().unwrap().block_region = 0;
+    let rows = screen_rows(&mut app);
+    assert!(rows.iter().any(|r| r.contains("Content-Type")), "Headers");
+    assert!(!rows.iter().any(|r| r.contains("(no query params)")));
+}

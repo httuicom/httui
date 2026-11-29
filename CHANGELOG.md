@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **TUI**: BLOCKS view shows a request's query parameters: with the URL line focused, the request card opens a `Params` tab (read-only; edit them on the URL or in DOC view).
 - **TUI**: the Settings page saves to the config file the TUI was started with (`--config`) instead of always writing the default `~/.config/httui/config.toml`.
 
 ## [0.4.8] - 2026-11-29

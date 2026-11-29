@@ -21,20 +21,26 @@ pub(super) fn render_http_regions(
         .filter(|e| matches!(e.field, EditField::HttpBody))
         .map(|e| e.current_text().split('\n').count())
         .unwrap_or_else(|| parsed.body.lines().count());
-    let input_rows = parsed.headers.len().max(body_rows).max(1) as u16;
+    let input_rows = parsed
+        .headers
+        .len()
+        .max(parsed.params.len())
+        .max(body_rows)
+        .max(1) as u16;
     let (req_area, resp_area) =
         super::super::layout::split_regions(frame, area, ctx.layout, input_rows);
     let chunks = [req_area, resp_area];
 
-    // Request region: accent rail + a Headers│Body tab row. The active
-    // tab follows the focused region (1=Headers, 2=Body); when focus is
-    // elsewhere (URL, Response) the card keeps showing the last tab
-    // the user visited instead of snapping back to Headers.
+    // Request region: Params │ Headers │ Body. Headers and Body follow
+    // their regions (1, 2). Params are the URL's query, so focus on the
+    // URL line (0) shows them when there are any; otherwise the card
+    // keeps the last tab the user visited.
     let req_focused = pane_focused && (region == 1 || region == 2);
     let active_cell = match region {
-        1 => 0,
-        2 => 1,
-        _ => pane.block_req_tab.min(1),
+        0 if !parsed.params.is_empty() => 0,
+        1 => 1,
+        2 => 2,
+        _ => 1 + pane.block_req_tab.min(1),
     };
     let inner = region_frame(frame, chunks[0], req_focused);
     if inner.width > 0 && inner.height > 0 {
@@ -46,12 +52,18 @@ pub(super) fn render_http_regions(
             frame,
             parts[0],
             "Request",
-            &["Headers".to_string(), "Body".to_string()],
+            &[
+                "Params".to_string(),
+                "Headers".to_string(),
+                "Body".to_string(),
+            ],
             active_cell,
             req_focused,
         );
         if parts[1].height > 0 {
-            if active_cell == 1 {
+            if active_cell == 0 {
+                render_params_rows(frame, parts[1], &parsed.params);
+            } else if active_cell == 2 {
                 let body_caret = render_multiline_region(
                     frame,
                     parts[1],
@@ -92,6 +104,55 @@ pub(super) fn render_http_regions(
         ctx,
         running,
     );
+}
+
+/// Query parameters, read-only: `[x] key  value` rows aligned like
+/// Headers. They are edited on the URL (`?k=v`) or in DOC view.
+pub(super) fn render_params_rows(
+    frame: &mut Frame,
+    inner: Rect,
+    params: &[(String, String, bool)],
+) {
+    let muted = Style::default().fg(crate::ui::palette::muted());
+    if params.is_empty() {
+        let line = Line::from(Span::styled("  (no query params)", muted));
+        frame.render_widget(Paragraph::new(line), inner);
+        return;
+    }
+    let key_w = params
+        .iter()
+        .map(|(k, _, _)| k.chars().count())
+        .max()
+        .unwrap_or(0)
+        .max(8);
+    let lines: Vec<Line<'static>> = params
+        .iter()
+        .map(|(k, v, enabled)| {
+            let marker = if *enabled { "[x] " } else { "[ ] " };
+            let mut spans = vec![
+                Span::styled(marker, muted),
+                Span::styled(
+                    format!("{k:<key_w$}"),
+                    if *enabled {
+                        Style::default()
+                    } else {
+                        muted.add_modifier(Modifier::CROSSED_OUT)
+                    },
+                ),
+                Span::raw("  "),
+            ];
+            if *enabled {
+                spans.extend(refs_spans(v, false));
+            } else {
+                spans.push(Span::styled(
+                    v.clone(),
+                    muted.add_modifier(Modifier::CROSSED_OUT),
+                ));
+            }
+            Line::from(spans)
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(lines), inner);
 }
 
 /// `[3] RESPONSE` — tab strip (Body / Headers / Cookies / Timing / Raw)
