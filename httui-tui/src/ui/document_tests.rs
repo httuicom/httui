@@ -397,3 +397,56 @@ fn pan_scrolls_short_line_content_off_screen() {
     let (text, _b, _c) = render_panned(&d, 0, 20, None, 30, 3);
     assert!(!text.contains("short"), "content must scroll off: {text:?}");
 }
+
+/// A card scrolled one row past the top edge loses only its top border
+/// row — the rest stays where it was instead of re-flowing into a
+/// smaller box (which would paint a fresh top border on row 0).
+#[test]
+fn block_scrolled_past_the_top_is_clipped_not_squeezed() {
+    let md = "# t\n\n```http alias=a\nGET https://x.com\n```\n\nafter\n";
+    let d = doc(md);
+    let w = 50;
+    let seg = block_seg(&d);
+    let layout = crate::buffer::layout::layout_document(&d, w)
+        .into_iter()
+        .find(|l| l.segment_idx == seg)
+        .unwrap();
+    let row = |buf: &ratatui::buffer::Buffer, y: u16| -> String {
+        (0..w).map(|x| buf[(x, y)].symbol().to_string()).collect()
+    };
+
+    let (_, full, _) = render(&d, layout.y_start, None, w, 20);
+    let (_, scrolled, _) = render(&d, layout.y_start + 1, None, w, 20);
+
+    assert!(row(&full, 0).starts_with('╭'), "{}", row(&full, 0));
+    assert!(
+        !row(&scrolled, 0).starts_with('╭'),
+        "top border scrolled away: {}",
+        row(&scrolled, 0)
+    );
+    for y in 1..layout.height {
+        assert_eq!(
+            row(&scrolled, y - 1),
+            row(&full, y),
+            "row {y} shifted up intact"
+        );
+    }
+}
+
+/// A card cut by the bottom edge shows its top rows only — no bottom
+/// border squeezed into the last visible row.
+#[test]
+fn block_cut_by_the_bottom_edge_keeps_its_top_rows() {
+    let md = "```http alias=a\nGET https://x.com\n```\n";
+    let d = doc(md);
+    let w = 50;
+    let (_, full, _) = render(&d, 0, None, w, 20);
+    let (_, cut, _) = render(&d, 0, None, w, 3);
+    for y in 0..3 {
+        let a: String = (0..w).map(|x| full[(x, y)].symbol().to_string()).collect();
+        let b: String = (0..w).map(|x| cut[(x, y)].symbol().to_string()).collect();
+        assert_eq!(a, b, "row {y}");
+    }
+    let last: String = (0..w).map(|x| cut[(x, 2)].symbol().to_string()).collect();
+    assert!(!last.starts_with('╰'), "{last}");
+}

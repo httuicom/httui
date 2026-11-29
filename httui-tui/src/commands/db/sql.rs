@@ -159,63 +159,6 @@ pub fn compute_db_cache_hash(
     httui_core::block_results::compute_block_hash(&keyed, None, conn_id)
 }
 
-/// One-liner status (`⛁ cached · …`) driven by the deserialized cache
-/// `Value`. Errors with position get an ` at L:C` suffix matching
-/// `summarize_db_response`.
-pub fn db_summary_from_value(value: Option<&serde_json::Value>, elapsed: u64) -> String {
-    let Some(v) = value else {
-        return format!("ok · {elapsed}ms");
-    };
-    let results = v.get("results").and_then(|r| r.as_array());
-    let extras = match results.map(|r| r.len()).unwrap_or(0) {
-        0 | 1 => String::new(),
-        n => format!(" (+{} more)", n - 1),
-    };
-    let first = results.and_then(|r| r.first());
-    let kind = first.and_then(|f| f.get("kind")).and_then(|k| k.as_str());
-    match kind {
-        Some("select") => {
-            let rows = first
-                .and_then(|f| f.get("rows"))
-                .and_then(|r| r.as_array())
-                .map(|r| r.len())
-                .unwrap_or(0);
-            let has_more = first
-                .and_then(|f| f.get("has_more"))
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
-            let suffix = if has_more { "+" } else { "" };
-            format!("{rows}{suffix} rows · {elapsed}ms{extras}")
-        }
-        Some("mutation") => {
-            let affected = first
-                .and_then(|f| f.get("rows_affected"))
-                .and_then(|v| v.as_u64())
-                .unwrap_or(0);
-            format!("{affected} affected · {elapsed}ms{extras}")
-        }
-        Some("error") => first
-            .and_then(|f| f.get("message"))
-            .and_then(|v| v.as_str())
-            .map(|m| {
-                let pos = first
-                    .and_then(|f| f.get("line"))
-                    .and_then(|l| l.as_u64())
-                    .map(|line| {
-                        let col = first
-                            .and_then(|f| f.get("column"))
-                            .and_then(|c| c.as_u64())
-                            .unwrap_or(1);
-                        format!(" at {line}:{col}")
-                    })
-                    .unwrap_or_default();
-                format!("error: {m}{pos}{extras}")
-            })
-            .unwrap_or_else(|| format!("error · {elapsed}ms")),
-        _ => format!("ok · {elapsed}ms{extras}"),
-    }
-}
-
 /// Fire-and-forget save to the on-disk cache. Failure is logged but
 /// never surfaces — cache writes are best-effort. `alias` is optional
 /// — anonymous blocks still get a hash-keyed row but won't be findable

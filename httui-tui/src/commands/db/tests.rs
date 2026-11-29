@@ -210,65 +210,6 @@ fn cache_hash_changes_with_connection_id() {
     assert_ne!(h1, h2);
 }
 
-// ───────────── db_summary_from_value ─────────────
-
-#[test]
-fn db_summary_from_value_handles_select_with_extras() {
-    let value = serde_json::json!({
-        "results": [
-            { "kind": "select", "rows": [{}, {}, {}], "has_more": false },
-            { "kind": "select", "rows": [{}], "has_more": false },
-        ],
-        "stats": { "elapsed_ms": 0 }
-    });
-    let s = db_summary_from_value(Some(&value), 12);
-    assert_eq!(s, "3 rows · 12ms (+1 more)");
-}
-
-#[test]
-fn db_summary_from_value_describes_mutation() {
-    let value = serde_json::json!({
-        "results": [{ "kind": "mutation", "rows_affected": 7 }],
-        "stats": { "elapsed_ms": 0 }
-    });
-    let s = db_summary_from_value(Some(&value), 4);
-    assert_eq!(s, "7 affected · 4ms");
-}
-
-#[test]
-fn db_summary_from_value_appends_line_column_for_error() {
-    // Postgres returns byte `position`; executor enriches into
-    // `(line, column)`. Summary surfaces where the parser tripped.
-    let value = serde_json::json!({
-        "results": [
-            {
-                "kind": "error",
-                "message": "syntax error at or near \"FORM\"",
-                "line": 2,
-                "column": 5
-            }
-        ],
-        "stats": { "elapsed_ms": 4 }
-    });
-    let s = db_summary_from_value(Some(&value), 4);
-    assert_eq!(s, "error: syntax error at or near \"FORM\" at 2:5");
-}
-
-#[test]
-fn db_summary_from_value_omits_position_when_absent() {
-    let value = serde_json::json!({
-        "results": [
-            {
-                "kind": "error",
-                "message": "connection lost"
-            }
-        ],
-        "stats": { "elapsed_ms": 0 }
-    });
-    let s = db_summary_from_value(Some(&value), 0);
-    assert_eq!(s, "error: connection lost");
-}
-
 // ───────────── resolve_block_refs (bind-params) ─────────────
 //
 // Security invariant: every `{{ref}}` value must leave the function

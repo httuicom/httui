@@ -129,17 +129,20 @@ fn render_segment_no_cursor(
             // the scroll position stable.
             let viewport_slot = result_viewport_top.get_mut(&layout.segment_idx);
             let result_tab = result_tabs.get(&b.id).copied().unwrap_or_default();
-            blocks::render_block_with_selection(
-                frame,
-                area,
-                b,
-                false,
-                None,
-                viewport_slot,
-                connection_names,
-                result_tab,
-                segment_pan(doc, layout.segment_idx, viewport_left),
-            );
+            let left = segment_pan(doc, layout.segment_idx, viewport_left);
+            super::clip::render_clipped(frame, area, layout.height, top_skip, |f, r| {
+                blocks::render_block_with_selection(
+                    f,
+                    r,
+                    b,
+                    false,
+                    None,
+                    viewport_slot,
+                    connection_names,
+                    result_tab,
+                    left,
+                );
+            });
         }
     }
 }
@@ -266,9 +269,9 @@ fn render_segment(
                 }
                 _ => None,
             };
-            // Block widgets ignore `top_skip` — they always render
-            // their full chrome; if partly off-screen the terminal
-            // clips for us.
+            // Cards lay out against their full height; a card cut by
+            // the viewport edge is rendered whole off-screen and only
+            // its visible rows are copied (see `clip`).
             //
             // For DB result blocks: hand the renderer a mut slot in
             // `result_viewport_top` so the table's scroll persists
@@ -281,75 +284,83 @@ fn render_segment(
             };
             let result_tab = result_tabs.get(&b.id).copied().unwrap_or_default();
             let body_left = segment_pan(doc, layout.segment_idx, viewport_left);
-            blocks::render_block_with_selection(
-                frame,
-                area,
-                b,
-                focused,
-                selected_row,
-                viewport_slot,
-                connection_names,
-                result_tab,
-                body_left,
-            );
-            if in_block {
-                if let Cursor::InBlock { offset, .. } = cursor {
-                    use crate::buffer::block::{raw_section_at, RawSection};
-                    // New card layout: top border → header bar →
-                    // fence header → body → fence closer → footer
-                    // bar → bottom border. Fence header sits at
-                    // `area.y + 2` (one past the chrome header bar);
-                    // body at `area.y + 3..`; closer at
-                    // `area.y + area.height - 3` (one above the
-                    // chrome footer bar).
-                    let raw = &b.raw;
-                    let line_idx = raw.char_to_line(offset.min(raw.len_chars()));
-                    let line_start = raw.line_to_char(line_idx);
-                    let col = offset.saturating_sub(line_start);
-                    let max_x = area.x.saturating_add(area.width.saturating_sub(2));
-                    match raw_section_at(raw, offset) {
-                        RawSection::Body { line, .. } => {
-                            let cursor_x = crate::buffer::viewport2d::display_col(
-                                raw.line(line_idx).chars(),
-                                col,
-                            );
-                            cursor::render_inblock_cursor(frame, area, line, cursor_x, body_left);
-                        }
-                        RawSection::Header => {
-                            let x = area
-                                .x
-                                .saturating_add(1)
-                                .saturating_add(col as u16)
-                                .min(max_x);
-                            let y = area.y.saturating_add(2);
-                            frame.set_cursor_position((x, y));
-                        }
-                        RawSection::Closer => {
-                            let x = area
-                                .x
-                                .saturating_add(1)
-                                .saturating_add(col as u16)
-                                .min(max_x);
-                            // HTTP and DB blocks paint the closer
-                            // between raw input and the result
-                            // panel — its row is `area.y + 3 +
-                            // body_lines` (border + header bar +
-                            // fence header + body). Other block
-                            // types still paint the closer one row
-                            // above the footer bar.
-                            let y = if b.is_http() || b.is_db() {
-                                let body_height =
-                                    crate::buffer::block::body_line_count(&b.raw).max(1) as u16;
-                                area.y.saturating_add(3 + body_height)
-                            } else {
-                                area.y.saturating_add(area.height.saturating_sub(3))
-                            };
-                            frame.set_cursor_position((x, y));
-                        }
-                    }
-                }
+            super::clip::render_clipped(frame, area, layout.height, top_skip, |f, r| {
+                blocks::render_block_with_selection(
+                    f,
+                    r,
+                    b,
+                    focused,
+                    selected_row,
+                    viewport_slot,
+                    connection_names,
+                    result_tab,
+                    body_left,
+                );
+            });
+            if let (true, Cursor::InBlock { offset, .. }) = (in_block, cursor) {
+                place_block_caret(frame, area, top_skip, layout.height, b, offset, body_left);
             }
         }
+    }
+}
+
+/// Park the terminal caret inside a block card. Rows are relative to
+/// the card's top: border, header bar, fence header (row 2), body
+/// (rows 3..), and the closer — right under the body for HTTP/DB cards
+/// (their result panel follows), else one row above the footer bar.
+/// A caret on a row scrolled out of the viewport is not drawn.
+fn place_block_caret(
+    frame: &mut Frame,
+    area: Rect,
+    top_skip: u16,
+    full_height: u16,
+    b: &crate::buffer::block::BlockNode,
+    offset: usize,
+    body_left: u16,
+) {
+    use crate::buffer::block::{raw_section_at, RawSection};
+    if area.width <= 1 || full_height <= 4 {
+        return;
+    }
+    let raw = &b.raw;
+    let line_idx = raw.char_to_line(offset.min(raw.len_chars()));
+    let col = offset.saturating_sub(raw.line_to_char(line_idx));
+    let max_x = area.x.saturating_add(area.width.saturating_sub(2));
+    let fence_x = || {
+        Some(
+            area.x
+                .saturating_add(1)
+                .saturating_add(col as u16)
+                .min(max_x),
+        )
+    };
+    let (x, rel_y) = match raw_section_at(raw, offset) {
+        RawSection::Body { line, .. } => {
+            let cursor_x = crate::buffer::viewport2d::display_col(raw.line(line_idx).chars(), col);
+            let x = crate::buffer::viewport2d::project_x(
+                cursor_x,
+                body_left,
+                area.x.saturating_add(1),
+                area.width.saturating_sub(2),
+            );
+            let rel_y = 3u16
+                .saturating_add(line as u16)
+                .min(full_height.saturating_sub(3));
+            (x, rel_y)
+        }
+        RawSection::Header => (fence_x(), 2),
+        RawSection::Closer => {
+            let rel_y = if b.is_http() || b.is_db() {
+                let body_height = crate::buffer::block::body_line_count(raw).max(1) as u16;
+                3 + body_height
+            } else {
+                full_height.saturating_sub(3)
+            };
+            (fence_x(), rel_y)
+        }
+    };
+    if let (Some(x), Some(y)) = (x, super::clip::visible_row(area, top_skip, rel_y)) {
+        frame.set_cursor_position((x, y));
     }
 }
 

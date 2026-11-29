@@ -112,8 +112,20 @@ const SECTIONS: &[Section] = &[
         title: "Block operations",
         entries: &[
             Entry {
+                chord: "r  (Alt-R)",
+                label: "run block under the cursor",
+            },
+            Entry {
                 chord: "Enter",
-                label: "run block / open result detail (on result row)",
+                label: "open result detail (on a result row)",
+            },
+            Entry {
+                chord: "gt / gT (on block)",
+                label: "cycle Result / Messages / Plan / Stats",
+            },
+            Entry {
+                chord: "g) / g(  (Alt-) / Alt-()",
+                label: "next / prev statement result (multi-statement DB)",
             },
             Entry {
                 chord: "Ctrl-C",
@@ -169,8 +181,16 @@ const SECTIONS: &[Section] = &[
         title: "Environments & connections",
         entries: &[
             Entry {
-                chord: "gE",
-                label: "open environment picker",
+                chord: "gV  (Alt-I)",
+                label: "variables & environments page (create / edit / secrets)",
+            },
+            Entry {
+                chord: "gC  (Alt-P)",
+                label: "connections page (create / edit / test)",
+            },
+            Entry {
+                chord: "gE  (Alt-E)",
+                label: "switch active environment",
             },
             Entry {
                 chord: "gc",
@@ -186,8 +206,12 @@ const SECTIONS: &[Section] = &[
         title: "Help & misc",
         entries: &[
             Entry {
-                chord: "g?",
+                chord: "g?  (Alt-?)",
                 label: "this help modal",
+            },
+            Entry {
+                chord: "Alt-,",
+                label: "settings (keymaps, theme, vim / standard)",
             },
             Entry {
                 chord: "gN",
@@ -336,5 +360,35 @@ fn compute_popup_rect(area: Rect) -> Rect {
         y,
         width,
         height,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::{backend::TestBackend, Terminal};
+
+    #[test]
+    fn help_lists_the_envs_and_connections_pages() {
+        let mut term = Terminal::new(TestBackend::new(120, 80)).unwrap();
+        term.draw(|f| render(f, f.area())).unwrap();
+        let buf = term.backend().buffer().clone();
+        let text: String = (0..buf.area.height)
+            .map(|y| {
+                (0..buf.area.width)
+                    .map(|x| buf[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        for needle in [
+            "gV  (Alt-I)",
+            "variables & environments page",
+            "gC  (Alt-P)",
+            "connections page",
+            "g) / g(",
+        ] {
+            assert!(text.contains(needle), "missing {needle:?} in help");
+        }
     }
 }

@@ -7,7 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Post-0.4.6 work lands here.
+Post-0.4.7 work lands here.
+
+## [0.4.7] - 2026-11-29
+
+### Changed
+
+- **TUI**: running a block always executes it. Saved results are only used to show each block's last result when a file is reopened; they are no longer served instead of running the query.
+- **TUI**: `gt` / `gT` on the result region of a block in BLOCKS view cycle Result / Messages / Plan / Stats instead of switching buffers.
+
+### Fixed
+
+- **TUI**: a block card scrolled past the top or bottom edge of the editor is clipped like text instead of being squeezed into a smaller box that re-flows on every scroll step.
+- **TUI**: `httui --version` and the status bar report the released version instead of `0.1.0`.
+- **TUI**: the help modal (`g?`) lists the variables & environments page (`gV` / `Alt-I`) and the connections page (`gC` / `Alt-P`), shows `r` as the run key, and documents result tab and statement switching.
 
 ## [0.4.6] - 2026-11-29
 

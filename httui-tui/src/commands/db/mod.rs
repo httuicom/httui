@@ -5,8 +5,6 @@
 //! - SQL query classification helpers (`is_cacheable_query`,
 //!   `is_writing_query`, `is_unscoped_destructive`)
 //! - Cache key derivation (`compute_db_cache_hash`) and async save
-//! - The on-screen status formatter for cached results
-//!   (`db_summary_from_value`)
 //! - Connection slug → UUID resolver (`resolve_connection_id_sync`)
 //! - Ref / bind resolution (`resolve_block_refs` and friends)
 //! - Env vars + connection lookup (`load_active_env_vars`,

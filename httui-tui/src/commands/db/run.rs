@@ -7,9 +7,8 @@ use crate::buffer::block::ExecutionState;
 use crate::buffer::Segment;
 
 use super::{
-    compute_db_cache_hash, db_summary_from_value, is_cacheable_query, is_unscoped_destructive,
-    is_writing_query, load_active_env_vars, resolve_block_refs, resolve_connection_id,
-    writing_statement_verb,
+    compute_db_cache_hash, is_cacheable_query, is_unscoped_destructive, is_writing_query,
+    load_active_env_vars, resolve_block_refs, resolve_connection_id, writing_statement_verb,
 };
 
 // ───────────── executor params + response summary ─────────────
@@ -306,22 +305,14 @@ pub fn run_db_block_inner(
         return;
     }
 
-    // Cache check — only for read queries; mutations always
-    // re-execute. Pulls the active pane's file path (cache is
-    // per-file) and computes the same hash recipe the desktop uses
-    // (`raw_query` + only the env vars referenced in the body, then
-    // `compute_block_hash`). Hit → set state to `Cached`, paint the
-    // ⛁ summary, skip the spawn entirely. Miss → keep `cache_key`
-    // so `handle_db_block_result` writes on success.
+    // A run always executes — the cache only feeds the result back on
+    // reopen (`block_hydrate`). `cache_key` marks where a successful
+    // read-only result gets saved for that: same hash recipe as the
+    // desktop (`raw_query` + only the env vars the body references).
     //
-    // EXPLAIN bypasses the cache entirely: the output is dialect-
-    // specific, small, and stat-sensitive (the same EXPLAIN can
-    // produce different plans across runs as the planner re-costs).
-    // Caching it would either pollute the main query's cache slot
-    // or need a separate slot, neither of which is worth shipping.
-    // Override changes the target server — same SQL against staging
-    // vs prod must NOT share a cache slot. Bypass while active; the
-    // original hash resolves normally once cleared.
+    // EXPLAIN output is dialect-specific and stat-sensitive — never
+    // saved. A session override changes the target server, so the
+    // same SQL against staging vs prod must not share a slot.
     let has_override = app.session_overrides.is_active(&connection_id);
     let cache_key: Option<(String, String)> = if as_explain || has_override {
         None
@@ -343,37 +334,6 @@ pub fn run_db_block_inner(
             None
         }
     };
-    if let Some((fp, hash)) = cache_key.as_ref() {
-        let app_pool = app.pool_manager.app_pool().clone();
-        let fp_owned = fp.clone();
-        let hash_owned = hash.clone();
-        let cached =
-            tokio::task::block_in_place(|| {
-                tokio::runtime::Handle::current().block_on(
-                    httui_core::block_results::get_block_result(&app_pool, &fp_owned, &hash_owned),
-                )
-            })
-            .ok()
-            .flatten();
-        if let Some(row) = cached {
-            if row.status == "success" {
-                if let Ok(value) = serde_json::from_str::<serde_json::Value>(&row.response) {
-                    let summary = db_summary_from_value(Some(&value), row.elapsed_ms as u64);
-                    if let Some(doc) = app.tabs.active_document_mut() {
-                        if let Some(b) = doc.block_at_mut(segment_idx) {
-                            b.state = ExecutionState::Cached;
-                            b.cached_result = Some(value);
-                        }
-                    }
-                    app.set_status(StatusKind::Info, format!("⛁ cached · {summary}"));
-                    // No AppEvent for cache hits; advance the chain ourselves.
-                    crate::commands::refs::on_block_complete(app, segment_idx, true);
-                    return;
-                }
-            }
-        }
-    }
-
     // Flip state to `Running` so the renderer paints the spinner /
     // yellow border. Skipped for EXPLAIN — the original query's
     // output stays visible while the plan loads in the background;
@@ -661,6 +621,77 @@ mod tests {
         };
         let s = summarize_db_response(&resp);
         assert!(s.contains("ok"), "got {s}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn run_always_executes_even_with_a_saved_result() {
+        let data = TempDir::new().unwrap();
+        let vault = TempDir::new().unwrap();
+        let db = vault.path().join("data.db");
+        std::fs::write(
+            vault.path().join("connections.toml"),
+            format!(
+                "version = \"1\"\n\n[connections.local]\ntype = \"sqlite\"\npath = \"{}\"\nread_only = false\n",
+                db.display()
+            ),
+        )
+        .unwrap();
+        let md = "```db-sqlite alias=q connection=local\nSELECT 1 AS n\n```\n";
+        let note = vault.path().join("note.md");
+        std::fs::write(&note, md).unwrap();
+        let pool = init_db(data.path()).await.unwrap();
+        // A result saved by a previous run of the exact same query.
+        let hash = compute_db_cache_hash("SELECT 1 AS n", Some("local"), &Default::default());
+        httui_core::block_results::save_block_result_with_alias(
+            &pool,
+            "note.md",
+            &hash,
+            Some("q"),
+            "success",
+            r#"{"results":[{"kind":"select","rows":[{"n":"stale"}]}]}"#,
+            1,
+            None,
+        )
+        .await
+        .unwrap();
+        let resolved = ResolvedVault {
+            vault: vault.path().to_path_buf(),
+        };
+        let mut app = App::new(Config::default(), resolved, pool);
+        app.tabs.tabs = vec![TabState::new(Pane::new(
+            Document::from_markdown(md).unwrap(),
+            note,
+        ))];
+        app.tabs.active = 0;
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        app.event_sender = Some(tx);
+        let idx = app
+            .document()
+            .unwrap()
+            .segments()
+            .iter()
+            .position(|s| matches!(s, Segment::Block(_)))
+            .unwrap();
+        run_db_block_inner(&mut app, idx, false, None, false);
+        let block = app.document().unwrap().block_at(idx).unwrap().clone();
+        assert!(
+            matches!(block.state, crate::buffer::block::ExecutionState::Running),
+            "the query is dispatched, not served from the saved row: {:?}",
+            block.state
+        );
+        assert!(app.running_query.is_some());
+        let rq = app.running_query.as_ref().unwrap();
+        assert_eq!(
+            rq.cache_key.as_ref().map(|(f, h)| (f.as_str(), h.as_str())),
+            Some(("note.md", hash.as_str())),
+            "the fresh result still gets saved for the next reopen"
+        );
+        // The real query runs and reports back.
+        let ev = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+            .await
+            .expect("query finished")
+            .expect("event");
+        assert!(matches!(ev, crate::event::AppEvent::DbBlockResult { .. }));
     }
 
     #[tokio::test(flavor = "multi_thread")]
