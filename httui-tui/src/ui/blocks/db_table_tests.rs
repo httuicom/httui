@@ -16,6 +16,7 @@ fn db_block(result: Option<serde_json::Value>) -> BlockNode {
             ExecutionState::Idle
         },
         cached_result: result,
+        result_idx: 0,
     }
 }
 
@@ -62,16 +63,17 @@ fn db_summary_error_includes_position_suffix() {
 }
 
 #[test]
-fn db_summary_multi_result_appends_more_suffix() {
-    let b = db_block(Some(json!({
+fn db_summary_multi_result_shows_the_active_statement() {
+    let mut b = db_block(Some(json!({
         "stats": {"elapsed_ms": 1},
         "results": [
             {"kind": "select", "rows": [], "has_more": false},
-            {"kind": "select", "rows": [], "has_more": false},
+            {"kind": "mutation", "rows_affected": 2},
         ],
     })));
-    let s = db_summary(&b).unwrap();
-    assert!(s.contains("(+1 more)"));
+    assert_eq!(db_summary(&b).unwrap(), "0 rows · 1ms · 1/2");
+    b.result_idx = 1;
+    assert_eq!(db_summary(&b).unwrap(), "2 affected · 1ms · 2/2");
 }
 
 #[test]

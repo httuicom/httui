@@ -245,6 +245,7 @@ pub fn show_ref_preview(app: &mut App) {
             app.pool_manager.app_pool(),
             &mut segments_above,
             &env_vars,
+            &app.vault_path,
             &key,
         );
     }
@@ -262,19 +263,8 @@ fn focused_block_segment_idx(app: &App) -> Option<usize> {
     if !matches!(app.view, crate::app::AppView::Blocks) {
         return None;
     }
-    let pane = app.active_pane()?;
-    pane.block_edit.as_ref()?;
-    let sel = pane.block_selected?;
-    let ws = app.blocks_workspace.as_ref()?;
-    let file = ws.index.files.get(sel.file_idx)?;
-    let meta = file.blocks.get(sel.block_idx)?;
-    let block_type = meta.block_type.as_str();
-    let alias = meta.alias.as_deref();
-    let doc = pane.document.as_ref()?;
-    doc.segments().iter().position(|s| match s {
-        Segment::Block(b) => b.block_type.as_str() == block_type && b.alias.as_deref() == alias,
-        _ => false,
-    })
+    app.active_pane()?.block_edit.as_ref()?;
+    crate::app::selected_block_segment(app).map(|(idx, _)| idx)
 }
 
 /// The pane's `document_path` is the same `PathBuf` the runtime
@@ -413,6 +403,7 @@ mod applier_tests {
             params: serde_json::json!({}),
             state: ExecutionState::Idle,
             cached_result: None,
+            result_idx: 0,
         });
         assert!(segment_text(&seg).contains("GET /"));
     }
@@ -436,6 +427,7 @@ mod tests {
             params: json!({}),
             state: ExecutionState::Idle,
             cached_result: cached,
+            result_idx: 0,
         })
     }
 

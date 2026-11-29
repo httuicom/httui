@@ -364,10 +364,19 @@ pub(crate) fn apply_confirm_block_template_picker(app: &mut App) {
                 && rope.len_chars() > 0
                 && rope.char(rope.len_chars() - 1) != '\n'
         };
+        let text = tpl.text_with_unique_alias(
+            doc.segments()
+                .iter()
+                .filter_map(|s| match s {
+                    Segment::Block(b) => b.alias.as_deref(),
+                    _ => None,
+                })
+                .collect::<Vec<_>>(),
+        );
         let to_insert: String = if needs_leading_newline {
-            format!("\n{}", tpl.text)
+            format!("\n{text}")
         } else {
-            tpl.text.to_string()
+            text
         };
         doc.insert_text_in_segment(segment_idx, line_offset_for_insert, &to_insert);
         // Promote the typed fence into a `Segment::Block`. After this

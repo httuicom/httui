@@ -114,6 +114,7 @@ impl App {
         if !force && tab_has_dirty(&self.tabs.tabs[active]) {
             return Err("no write since last change (add ! to override)".into());
         }
+        crate::persist::remember_before_last_close(self);
         let removed = self.tabs.tabs.remove(active);
         let removed_path = removed
             .active_leaf()

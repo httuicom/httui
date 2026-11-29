@@ -1,215 +1,194 @@
-//! Rehydrate `BlockNode.cached_result` on document load.
+//! Rehydrate `BlockNode.cached_result` from the `block_results`
+//! SQLite table (the same one the desktop writes), so a reopened file
+//! shows each block's last result without a re-run, and `{{alias.…}}`
+//! refs resolve against captured values.
 //!
-//! Each `Segment::Block` in the just-parsed `Document` is keyed back
-//! against `block_results` (the same SQLite table the desktop writes)
-//! and, when a row exists, the deserialized response is restored to
-//! the in-memory node so the BLOCKS view's Response/Result cards
-//! paint without a re-run and so `{{alias.body.…}}` autocomplete can
-//! materialize the captured value.
+//! A block finds its row by content hash — the key the runners write
+//! under — so two blocks sharing an alias (templates default to
+//! `db1` / `req1`) never pick up each other's result. The alias lookup
+//! is only a fallback, and only for an alias that is unique in the
+//! document.
 //!
-//! Best-effort: a missing row / serialization failure / pool error is
-//! swallowed (logged via `tracing::warn`), the block keeps
-//! `cached_result = None`. The function never errors.
+//! Best-effort: a missing row / bad JSON / pool error leaves
+//! `cached_result` as it was. Never errors.
 
 use std::collections::HashMap;
 use std::path::Path;
 
 use sqlx::sqlite::SqlitePool;
 
+use crate::buffer::block::BlockNode;
 use crate::buffer::{Document, Segment};
 
-/// Walk `doc`'s blocks and load any persisted response into
-/// `cached_result`. `file_path` is the canonical key used by the
-/// runners (relative or absolute — caller's choice, both clients use
-/// the same shape).
+/// Cache keys a document's rows may live under: the vault-relative
+/// path (what the runners write) first, then the absolute path older
+/// BLOCKS-view runs used.
+pub fn file_keys(vault: &Path, path: &Path) -> Vec<String> {
+    let rel = crate::app::vault_relative(vault, path);
+    let abs = vault.join(&rel);
+    let mut keys = vec![rel.to_string_lossy().into_owned()];
+    let abs = abs.to_string_lossy().into_owned();
+    if abs != keys[0] {
+        keys.push(abs);
+    }
+    keys
+}
+
 pub async fn hydrate_document(
     pool: &SqlitePool,
     doc: &mut Document,
     env_vars: &HashMap<String, String>,
-    file_path: &Path,
+    vault: &Path,
+    path: &Path,
 ) {
-    let _ = env_vars; // alias-keyed lookup ignores env folding
-    let file_key = file_path.to_string_lossy().to_string();
-    let segment_count = doc.segments().len();
-    for idx in 0..segment_count {
-        let alias = match doc.segments().get(idx) {
-            Some(Segment::Block(b)) => match b.alias.as_deref() {
-                Some(a) if !a.trim().is_empty() => a.to_string(),
-                _ => continue,
-            },
-            _ => continue,
-        };
-        let row = match httui_core::block_results::get_latest_block_result_by_alias(
-            pool, &file_key, &alias,
-        )
-        .await
-        {
-            Ok(row) => row,
-            Err(e) => {
-                tracing::warn!("hydrate: latest_by_alias {file_key} failed: {e}");
-                continue;
-            }
-        };
-        let Some(cached) = row else { continue };
-        let value: serde_json::Value = match serde_json::from_str(&cached.response) {
-            Ok(v) => v,
-            Err(e) => {
-                tracing::warn!("hydrate: parse cached body failed: {e}");
-                continue;
-            }
-        };
+    let found = lookup_all(pool, doc.segments(), env_vars, vault, path).await;
+    for (idx, value) in found {
         if let Some(b) = doc.block_at_mut(idx) {
             b.cached_result = Some(value);
+            b.result_idx = 0;
         }
     }
 }
 
-#[allow(dead_code)]
-fn compute_hash_for(
-    block: &crate::buffer::block::BlockNode,
+/// Same lookup over an owned segment snapshot (ref resolution and the
+/// ref popup work on copies of the document).
+pub async fn hydrate_segments(
+    pool: &SqlitePool,
+    segments: &mut [Segment],
     env_vars: &HashMap<String, String>,
-) -> Option<String> {
-    if block.block_type == "http" {
-        let method = block
-            .params
-            .get("method")
-            .and_then(|v| v.as_str())
-            .unwrap_or("GET")
-            .to_string();
-        let url = block
-            .params
-            .get("url")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
-        let params = enabled_pairs(block.params.get("params"));
-        let headers = enabled_pairs(block.params.get("headers"));
-        let body = block
-            .params
-            .get("body")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
+    vault: &Path,
+    path: &Path,
+) {
+    let found = lookup_all(pool, segments, env_vars, vault, path).await;
+    for (idx, value) in found {
+        if let Some(Segment::Block(b)) = segments.get_mut(idx) {
+            b.cached_result = Some(value);
+            b.result_idx = 0;
+        }
+    }
+}
+
+async fn lookup_all(
+    pool: &SqlitePool,
+    segments: &[Segment],
+    env_vars: &HashMap<String, String>,
+    vault: &Path,
+    path: &Path,
+) -> Vec<(usize, serde_json::Value)> {
+    let keys = file_keys(vault, path);
+    let mut alias_count: HashMap<&str, usize> = HashMap::new();
+    for seg in segments {
+        if let Segment::Block(b) = seg {
+            if let Some(a) = b.alias.as_deref().filter(|a| !a.trim().is_empty()) {
+                *alias_count.entry(a).or_default() += 1;
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (idx, seg) in segments.iter().enumerate() {
+        let Segment::Block(b) = seg else { continue };
+        let unique_alias = b
+            .alias
+            .as_deref()
+            .filter(|a| alias_count.get(a).copied() == Some(1));
+        if let Some(value) = lookup(pool, &keys, b, env_vars, unique_alias).await {
+            out.push((idx, value));
+        }
+    }
+    out
+}
+
+async fn lookup(
+    pool: &SqlitePool,
+    keys: &[String],
+    block: &BlockNode,
+    env_vars: &HashMap<String, String>,
+    unique_alias: Option<&str>,
+) -> Option<serde_json::Value> {
+    if let Some(hash) = compute_hash_for(block, env_vars) {
+        for key in keys {
+            match httui_core::block_results::get_block_result(pool, key, &hash).await {
+                Ok(Some(row)) => return parse(&row.response),
+                Ok(None) => {}
+                Err(e) => tracing::warn!("hydrate: get_block_result {key} failed: {e}"),
+            }
+        }
+    }
+    let alias = unique_alias?;
+    for key in keys {
+        match httui_core::block_results::get_latest_block_result_by_alias(pool, key, alias).await {
+            Ok(Some(row)) => return parse(&row.response),
+            Ok(None) => {}
+            Err(e) => tracing::warn!("hydrate: latest_by_alias {key} failed: {e}"),
+        }
+    }
+    None
+}
+
+fn parse(response: &str) -> Option<serde_json::Value> {
+    serde_json::from_str(response)
+        .map_err(|e| tracing::warn!("hydrate: parse cached body failed: {e}"))
+        .ok()
+}
+
+/// The hash the runners store a block's result under — HTTP via
+/// `commands::http` cache inputs, DB via `compute_db_cache_hash` over
+/// the trimmed query and the block's connection id.
+fn compute_hash_for(block: &BlockNode, env_vars: &HashMap<String, String>) -> Option<String> {
+    if block.is_http() {
+        let (method, url, params, headers, body) =
+            crate::commands::http::http_cache_inputs_of(block);
         return Some(httui_core::block_results::compute_http_cache_hash(
             &method, &url, &params, &headers, &body, env_vars,
         ));
     }
-    if block.block_type.starts_with("db") {
-        let body = block
-            .params
-            .get("query")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
+    if block.is_db() {
+        let query = block.params.get("query").and_then(|v| v.as_str())?.trim();
         let conn_id = block
             .params
-            .get("connection")
-            .or_else(|| block.params.get("connection_id"))
-            .and_then(|v| v.as_str())
-            .map(str::to_string);
+            .get("connection_id")
+            .or_else(|| block.params.get("connection"))
+            .and_then(|v| v.as_str())?;
         return Some(crate::commands::db::compute_db_cache_hash(
-            &body,
-            conn_id.as_deref(),
+            query,
+            Some(conn_id),
             env_vars,
         ));
     }
     None
 }
 
-#[allow(dead_code)]
-fn enabled_pairs(value: Option<&serde_json::Value>) -> Vec<(String, String)> {
-    let Some(arr) = value.and_then(|v| v.as_array()) else {
-        return Vec::new();
-    };
-    arr.iter()
-        .filter(|item| {
-            item.get("enabled")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(true)
-        })
-        .map(|item| {
-            let k = item
-                .get("key")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            let v = item
-                .get("value")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            (k, v)
-        })
-        .filter(|(k, _)| !k.is_empty())
-        .collect()
-}
-
-/// Re-attach `cached_result` to each block in an owned `segments`
-/// vec by looking up the canonical hash in `block_results`. Used by
-/// the ref-completion path so the popup sees the latest captured
-/// value even when another pane (or this same pane in a different
-/// session) just refreshed it. Best-effort — skips on any error.
-pub async fn hydrate_segments(
-    pool: &SqlitePool,
-    segments: &mut [crate::buffer::Segment],
-    env_vars: &HashMap<String, String>,
-    file_path: &Path,
-) {
-    let _ = env_vars; // alias-keyed lookup ignores env folding
-    let file_key = file_path.to_string_lossy().to_string();
-    for seg in segments.iter_mut() {
-        let crate::buffer::Segment::Block(b) = seg else {
-            continue;
-        };
-        let Some(alias) = b.alias.as_deref().filter(|a| !a.trim().is_empty()) else {
-            continue;
-        };
-        let row = match httui_core::block_results::get_latest_block_result_by_alias(
-            pool, &file_key, alias,
-        )
-        .await
-        {
-            Ok(r) => r,
-            Err(_) => continue,
-        };
-        let Some(cached) = row else { continue };
-        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&cached.response) {
-            b.cached_result = Some(value);
-        }
-    }
-}
-
 pub fn hydrate_segments_blocking(
     pool: &SqlitePool,
-    segments: &mut [crate::buffer::Segment],
+    segments: &mut [Segment],
     env_vars: &HashMap<String, String>,
-    file_path: &Path,
+    vault: &Path,
+    path: &Path,
 ) {
     if tokio::runtime::Handle::try_current().is_err() {
         return;
     }
     tokio::task::block_in_place(|| {
         tokio::runtime::Handle::current()
-            .block_on(hydrate_segments(pool, segments, env_vars, file_path))
+            .block_on(hydrate_segments(pool, segments, env_vars, vault, path))
     });
 }
 
-/// Sync wrapper for callers that live on the dispatch thread (event
-/// loop, document loader). Swallows the panic path of
-/// `block_in_place` outside a Tokio runtime by treating it as "no
-/// hydration this load" — the next event with a runtime context will
-/// pick it up.
+/// Sync wrapper for callers on the dispatch thread (event loop,
+/// document loader). Outside a Tokio runtime it skips hydration.
 pub fn hydrate_document_blocking(
     pool: &SqlitePool,
     doc: &mut Document,
     env_vars: &HashMap<String, String>,
-    file_path: &Path,
+    vault: &Path,
+    path: &Path,
 ) {
     if tokio::runtime::Handle::try_current().is_err() {
         return;
     }
     tokio::task::block_in_place(|| {
-        tokio::runtime::Handle::current().block_on(hydrate_document(pool, doc, env_vars, file_path))
+        tokio::runtime::Handle::current()
+            .block_on(hydrate_document(pool, doc, env_vars, vault, path))
     });
 }
 
@@ -251,7 +230,14 @@ mod tests {
         .await
         .unwrap();
 
-        hydrate_document(&pool, &mut doc, &envs, &file_path).await;
+        hydrate_document(
+            &pool,
+            &mut doc,
+            &envs,
+            std::path::Path::new("/v"),
+            &file_path,
+        )
+        .await;
 
         let cached = doc
             .segments()
@@ -270,24 +256,19 @@ mod tests {
         let envs: HashMap<String, String> = HashMap::new();
         let md = "```http alias=ping\nGET https://nowhere\n```\n";
         let mut doc = Document::from_markdown(md).unwrap();
-        hydrate_document(&pool, &mut doc, &envs, std::path::Path::new("api.md")).await;
+        hydrate_document(
+            &pool,
+            &mut doc,
+            &envs,
+            std::path::Path::new("/v"),
+            std::path::Path::new("api.md"),
+        )
+        .await;
         let has_cache = doc.segments().iter().any(|s| match s {
             Segment::Block(b) => b.cached_result.is_some(),
             _ => false,
         });
         assert!(!has_cache);
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn enabled_pairs_filters_disabled_and_empty() {
-        let v = serde_json::json!([
-            {"key": "Accept", "value": "json"},
-            {"key": "X-Off", "value": "v", "enabled": false},
-            {"key": "", "value": "noop"},
-        ]);
-        let out = enabled_pairs(Some(&v));
-        assert_eq!(out, vec![("Accept".into(), "json".into())]);
-        assert!(enabled_pairs(None).is_empty());
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -304,6 +285,7 @@ mod tests {
             params: serde_json::json!({}),
             state: crate::buffer::block::ExecutionState::Idle,
             cached_result: None,
+            result_idx: 0,
         };
         assert!(compute_hash_for(&node, &HashMap::new()).is_none());
     }
@@ -328,11 +310,113 @@ mod tests {
         )
         .await
         .unwrap();
-        hydrate_document(&pool, &mut doc, &envs, std::path::Path::new("api.md")).await;
+        hydrate_document(
+            &pool,
+            &mut doc,
+            &envs,
+            std::path::Path::new("/v"),
+            std::path::Path::new("api.md"),
+        )
+        .await;
         let has_cache = doc.segments().iter().any(|s| match s {
             Segment::Block(b) => b.cached_result.is_some(),
             _ => false,
         });
         assert!(!has_cache);
+    }
+
+    fn cached_by_segment(doc: &Document) -> Vec<Option<serde_json::Value>> {
+        doc.segments()
+            .iter()
+            .filter_map(|s| match s {
+                Segment::Block(b) => Some(b.cached_result.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    async fn save(pool: &SqlitePool, key: &str, hash: &str, alias: &str, body: &str) {
+        save_block_result_with_alias(pool, key, hash, Some(alias), "success", body, 1, None)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn same_alias_db_blocks_each_get_their_own_result() {
+        let (pool, _tmp) = pool().await;
+        let envs: HashMap<String, String> = HashMap::new();
+        let md = "```db-postgres alias=db1 connection=c\nSELECT 1\n```\n\n```db-postgres alias=db1 connection=c\nSELECT 2\n```\n\n```db-postgres alias=db1 connection=c\nSELECT 3\n```\n";
+        let mut doc = Document::from_markdown(md).unwrap();
+        let h1 = crate::commands::db::compute_db_cache_hash("SELECT 1", Some("c"), &envs);
+        let h3 = crate::commands::db::compute_db_cache_hash("SELECT 3", Some("c"), &envs);
+        save(
+            &pool,
+            "api.md",
+            &h1,
+            "db1",
+            r#"{"results":[{"kind":"select","rows":[{"n":1}]}]}"#,
+        )
+        .await;
+        save(
+            &pool,
+            "api.md",
+            &h3,
+            "db1",
+            r#"{"results":[{"kind":"select","rows":[{"n":3}]}]}"#,
+        )
+        .await;
+
+        hydrate_document(&pool, &mut doc, &envs, Path::new("/v"), Path::new("api.md")).await;
+
+        let got = cached_by_segment(&doc);
+        assert_eq!(got[0].as_ref().unwrap()["results"][0]["rows"][0]["n"], 1);
+        assert!(
+            got[1].is_none(),
+            "never-run block stays empty, not db1's latest"
+        );
+        assert_eq!(got[2].as_ref().unwrap()["results"][0]["rows"][0]["n"], 3);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn alias_fallback_only_for_a_unique_alias() {
+        let (pool, _tmp) = pool().await;
+        let envs: HashMap<String, String> = HashMap::new();
+        // Row saved under a hash no block matches (query edited since).
+        save(&pool, "api.md", "stale-hash", "solo", r#"{"status":200}"#).await;
+        save(&pool, "api.md", "stale-hash-2", "dup", r#"{"status":201}"#).await;
+        let md = "```http alias=solo\nGET https://a\n```\n\n```http alias=dup\nGET https://b\n```\n\n```http alias=dup\nGET https://c\n```\n";
+        let mut doc = Document::from_markdown(md).unwrap();
+        hydrate_document(&pool, &mut doc, &envs, Path::new("/v"), Path::new("api.md")).await;
+        let got = cached_by_segment(&doc);
+        assert_eq!(got[0].as_ref().unwrap()["status"], 200);
+        assert!(
+            got[1].is_none() && got[2].is_none(),
+            "duplicated alias never spreads"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn rows_under_the_absolute_path_still_hydrate() {
+        let (pool, _tmp) = pool().await;
+        let envs: HashMap<String, String> = HashMap::new();
+        let hash =
+            compute_http_cache_hash("GET", "https://example.com/health", &[], &[], "", &envs);
+        save(&pool, "/v/api.md", &hash, "ping", r#"{"status":204}"#).await;
+        let md = "```http alias=ping\nGET https://example.com/health\n```\n";
+        let mut doc = Document::from_markdown(md).unwrap();
+        hydrate_document(&pool, &mut doc, &envs, Path::new("/v"), Path::new("api.md")).await;
+        assert_eq!(cached_by_segment(&doc)[0].as_ref().unwrap()["status"], 204);
+    }
+
+    #[test]
+    fn file_keys_lists_relative_then_absolute() {
+        assert_eq!(
+            file_keys(Path::new("/v"), Path::new("/v/a/b.md")),
+            vec!["a/b.md".to_string(), "/v/a/b.md".to_string()]
+        );
+        assert_eq!(
+            file_keys(Path::new("/v"), Path::new("a/b.md")),
+            vec!["a/b.md".to_string(), "/v/a/b.md".to_string()]
+        );
     }
 }

@@ -171,8 +171,7 @@ impl App {
                 connections_store.clone(),
                 pool.clone(),
             ));
-        let user_config_path = httui_core::vault_config::user_store::default_user_config_path()
-            .unwrap_or_else(|_| canonical.join("user.toml"));
+        let user_config_path = super::helpers::user_config_path_for(&canonical);
         let environments_store = httui_core::vault_config::EnvironmentsStore::new(
             canonical.clone(),
             user_config_path.clone(),
@@ -182,10 +181,9 @@ impl App {
         // Save snapshot of the outgoing vault BEFORE the rewrite — a
         // captured-after state would already point at the new vault's
         // tabs/blocks_workspace.
-        let outgoing_snap = crate::persist::capture(self);
         let outgoing_vault = self.vault_path.clone();
-        let store = httui_core::vault_config::UserStore::with_path(self.user_config_path.clone());
-        crate::persist::save_snapshot(&store, &outgoing_vault, outgoing_snap);
+        crate::persist::save(self, &outgoing_vault);
+        self.persist = crate::persist::PersistState::default();
 
         self.vault_path = canonical;
         self.user_config_path = user_config_path;
@@ -217,9 +215,7 @@ impl App {
         self.load_initial_document();
         self.refresh_active_env_name();
 
-        let restore_store =
-            httui_core::vault_config::UserStore::with_path(self.user_config_path.clone());
-        if let Some(snap) = crate::persist::load_snapshot(&restore_store, &self.vault_path) {
+        if let Some(snap) = crate::persist::load(self) {
             crate::persist::restore(self, &snap);
         }
 

@@ -27,7 +27,10 @@ pub fn handle_db_block_result(
     // `apply_run_block` decided this was a cacheable read. Take it
     // *before* clearing the slot so the success branch below can
     // write back without re-deriving the hash.
-    let cache_key = app.running_query.take().and_then(|q| q.cache_key);
+    let (cache_key, doc_key) = match app.running_query.take() {
+        Some(q) => (q.cache_key, q.doc_key),
+        None => (None, None),
+    };
 
     // Snapshot history-relevant metadata once, before we descend into
     // the per-kind match. Block fields (alias, query, connection)
@@ -52,7 +55,7 @@ pub fn handle_db_block_result(
                     matches!(response.results.first(), Some(DbResult::Error { .. }));
                 let summary = summarize_db_response(&response);
                 let value = serde_json::to_value(&response).ok();
-                if let Some(doc) = app.tabs.active_document_mut() {
+                if let Some(doc) = app.run_target_document_mut(doc_key.as_deref()) {
                     if let Some(b) = doc.block_at_mut(segment_idx) {
                         b.state = if first_was_error {
                             ExecutionState::Error(summary.clone())
@@ -122,7 +125,7 @@ pub fn handle_db_block_result(
                     },
                 };
                 let value = serde_json::to_value(&synthetic).ok();
-                if let Some(doc) = app.tabs.active_document_mut() {
+                if let Some(doc) = app.run_target_document_mut(doc_key.as_deref()) {
                     if let Some(b) = doc.block_at_mut(segment_idx) {
                         b.state = ExecutionState::Error(msg.clone());
                         b.cached_result = value;
@@ -160,38 +163,28 @@ pub fn handle_db_block_result(
                         return;
                     }
                 };
-                let new_total = if let Some(doc) = app.tabs.active_document_mut() {
-                    if let Some(b) = doc.block_at_mut(segment_idx) {
-                        if let Some(cached) = b.cached_result.as_mut() {
-                            if let Some(first) = cached
-                                .get_mut("results")
-                                .and_then(|v| v.as_array_mut())
-                                .and_then(|a| a.first_mut())
-                            {
-                                if let Some(rows) =
-                                    first.get_mut("rows").and_then(|v| v.as_array_mut())
-                                {
-                                    rows.extend(new_rows);
-                                    let total = rows.len();
-                                    if let Some(slot) = first.get_mut("has_more") {
-                                        *slot = serde_json::Value::Bool(new_has_more);
-                                    }
-                                    total
-                                } else {
-                                    0
-                                }
-                            } else {
-                                0
-                            }
-                        } else {
-                            0
+                // Pages extend the result set the user is paging through
+                // (load-more only ever re-runs that one statement).
+                let new_total = app
+                    .run_target_document_mut(doc_key.as_deref())
+                    .and_then(|doc| doc.block_at_mut(segment_idx))
+                    .and_then(|b| {
+                        let idx = b.active_result_index();
+                        let result = b
+                            .cached_result
+                            .as_mut()?
+                            .get_mut("results")?
+                            .as_array_mut()?
+                            .get_mut(idx)?;
+                        let rows = result.get_mut("rows")?.as_array_mut()?;
+                        rows.extend(new_rows);
+                        let total = rows.len();
+                        if let Some(slot) = result.get_mut("has_more") {
+                            *slot = serde_json::Value::Bool(new_has_more);
                         }
-                    } else {
-                        0
-                    }
-                } else {
-                    0
-                };
+                        Some(total)
+                    })
+                    .unwrap_or(0);
                 let suffix = if new_has_more { "+" } else { "" };
                 app.set_status(StatusKind::Info, format!("loaded {new_total}{suffix} rows"));
             }
@@ -211,11 +204,10 @@ pub fn handle_db_block_result(
                 let first_was_error =
                     matches!(response.results.first(), Some(DbResult::Error { .. }));
                 let block_id = app
-                    .tabs
-                    .active_document()
+                    .run_target_document_mut(doc_key.as_deref())
                     .and_then(|d| d.block_at(segment_idx))
                     .map(|b| b.id);
-                if let Some(doc) = app.tabs.active_document_mut() {
+                if let Some(doc) = app.run_target_document_mut(doc_key.as_deref()) {
                     if let Some(b) = doc.block_at_mut(segment_idx) {
                         let target = b.cached_result.get_or_insert_with(|| {
                             serde_json::json!({
@@ -295,30 +287,24 @@ pub(crate) fn load_more_db_block(app: &mut App, segment_idx: usize) -> Result<()
         return Err("not a DB block".into());
     }
 
-    let cached = block
+    block
         .cached_result
         .as_ref()
         .ok_or_else(|| "no result cached yet".to_string())?;
-    let first = cached
-        .get("results")
-        .and_then(|v| v.as_array())
-        .and_then(|a| a.first())
+    let active = block
+        .active_result()
         .ok_or_else(|| "result has no rows".to_string())?;
-    if first.get("kind").and_then(|v| v.as_str()) != Some("select") {
+    if crate::buffer::db_result::kind_of(active) != "select" {
         return Err("not a select result".into());
     }
-    let has_more = first
+    let has_more = active
         .get("has_more")
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
     if !has_more {
         return Err("no more rows".into());
     }
-    let current_offset = first
-        .get("rows")
-        .and_then(|v| v.as_array())
-        .map(|a| a.len() as u64)
-        .unwrap_or(0);
+    let current_offset = block.active_rows().len() as u64;
 
     let raw_query = block
         .params
@@ -327,6 +313,13 @@ pub(crate) fn load_more_db_block(app: &mut App, segment_idx: usize) -> Result<()
         .unwrap_or("")
         .trim()
         .to_string();
+    // Page only the statement on screen: re-sending the whole script
+    // with an offset would re-execute every other statement — mutations
+    // included — on each page.
+    let raw_query = httui_core::db::sql_scanner::split_statements(&raw_query)
+        .into_iter()
+        .nth(block.active_result_index())
+        .unwrap_or(raw_query);
     if raw_query.is_empty() {
         return Err("empty SQL".into());
     }
@@ -468,6 +461,7 @@ mod tests {
             started_at: Instant::now(),
             kind: RunningKind::Run,
             cache_key: None,
+            doc_key: None,
             bytes_received: 0,
             http_cache_meta: None,
         }
@@ -674,6 +668,7 @@ mod tests {
             started_at: Instant::now(),
             kind: RunningKind::Run,
             cache_key: None,
+            doc_key: None,
             bytes_received: 0,
             http_cache_meta: None,
         });

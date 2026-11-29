@@ -81,8 +81,7 @@ pub fn load_and_hydrate(
     } else {
         std::collections::HashMap::new()
     };
-    let abs = vault.join(file_rel);
-    crate::block_hydrate::hydrate_document_blocking(pool, &mut doc, &env_vars, &abs);
+    crate::block_hydrate::hydrate_document_blocking(pool, &mut doc, &env_vars, vault, file_rel);
     Ok(doc)
 }
 

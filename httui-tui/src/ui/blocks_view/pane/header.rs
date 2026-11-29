@@ -192,35 +192,76 @@ fn run_summary(
     is_http: bool,
 ) -> Option<(String, ratatui::style::Color, Option<String>)> {
     let json = parsed.cached_json.as_ref()?;
-    let obj = json.as_object()?;
-    let latency = obj
-        .get("elapsed_ms")
-        .or_else(|| obj.get("total_ms"))
-        .and_then(|v| v.as_u64())
-        .map(|ms| format!("{ms}ms"));
     if is_http {
-        let status = obj.get("status").and_then(|s| s.as_i64())?;
+        let status = json.get("status").and_then(|s| s.as_i64())?;
         let color = match status {
             200..=299 => crate::ui::palette::success(),
             300..=399 => crate::ui::palette::accent(),
             _ => crate::ui::palette::amber(),
         };
-        Some((status.to_string(), color, latency))
-    } else {
-        let rows = obj
-            .get("results")
-            .and_then(|r| r.as_array())
-            .and_then(|arr| arr.first())
-            .and_then(|r| r.get("rows"))
-            .and_then(|r| r.as_array())
-            .map(|r| r.len());
-        let label = match rows {
-            Some(1) => "1 row".to_string(),
-            Some(n) => format!("{n} rows"),
-            None => "done".to_string(),
+        let badge = match json.get("status_text").and_then(|t| t.as_str()) {
+            Some(text) if !text.is_empty() => format!("{status} {text}"),
+            _ => status.to_string(),
         };
-        Some((label, crate::ui::palette::popup_border_accent(), latency))
+        let elapsed = json
+            .pointer("/timing/total_ms")
+            .or_else(|| json.get("elapsed_ms"))
+            .and_then(|v| v.as_u64())
+            .map(|ms| format!("{ms}ms"));
+        let size = json
+            .get("size_bytes")
+            .and_then(|v| v.as_u64())
+            .map(super::view::format_bytes);
+        let detail = match (elapsed, size) {
+            (Some(e), Some(s)) => Some(format!("{e} · {s}")),
+            (e, s) => e.or(s),
+        };
+        return Some((badge, color, detail));
     }
+    use crate::buffer::db_result;
+    let count = db_result::results_of(json).len();
+    let active = db_result::result_at(json, parsed.result_idx)?;
+    let (label, color) = match db_result::kind_of(active) {
+        "select" => {
+            let n = db_result::rows_of(active).len();
+            let more = if active.get("has_more").and_then(|v| v.as_bool()) == Some(true) {
+                "+"
+            } else {
+                ""
+            };
+            let noun = if n == 1 && more.is_empty() {
+                "row"
+            } else {
+                "rows"
+            };
+            (
+                format!("{n}{more} {noun}"),
+                crate::ui::palette::popup_border_accent(),
+            )
+        }
+        "mutation" => {
+            let n = active
+                .get("rows_affected")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0);
+            (format!("{n} affected"), crate::ui::palette::success())
+        }
+        "error" => ("error".to_string(), crate::ui::palette::error()),
+        _ => return None,
+    };
+    let label = if count > 1 {
+        format!(
+            "{label} · {}/{count}",
+            db_result::clamp_index(json, parsed.result_idx) + 1
+        )
+    } else {
+        label
+    };
+    let elapsed = json
+        .pointer("/stats/elapsed_ms")
+        .and_then(|v| v.as_u64())
+        .map(|ms| format!("{ms}ms"));
+    Some((label, color, elapsed))
 }
 
 #[cfg(test)]
@@ -231,11 +272,16 @@ mod tests {
     #[test]
     fn run_summary_colors_status_by_class() {
         let mut pv = ParsedView::empty();
-        pv.cached_json = Some(serde_json::json!({"status": 201, "elapsed_ms": 318}));
+        pv.cached_json = Some(serde_json::json!({
+            "status": 201,
+            "status_text": "Created",
+            "size_bytes": 2150,
+            "timing": {"total_ms": 318}
+        }));
         let (badge, color, latency) = run_summary(&pv, true).expect("http summary");
-        assert_eq!(badge, "201");
+        assert_eq!(badge, "201 Created");
         assert_eq!(color, palette::success());
-        assert_eq!(latency.as_deref(), Some("318ms"));
+        assert_eq!(latency.as_deref(), Some("318ms · 2.1kb"));
 
         pv.cached_json = Some(serde_json::json!({"status": 500}));
         let (_, color, _) = run_summary(&pv, true).expect("http summary");
@@ -246,10 +292,31 @@ mod tests {
     fn run_summary_counts_db_rows() {
         let mut pv = ParsedView::empty();
         pv.cached_json = Some(serde_json::json!({
-            "results": [{"rows": [{"id": 1}, {"id": 2}, {"id": 3}]}]
+            "results": [{"kind": "select", "rows": [{"id": 1}, {"id": 2}, {"id": 3}]}],
+            "stats": {"elapsed_ms": 12}
         }));
-        let (badge, _, _) = run_summary(&pv, false).expect("db summary");
+        let (badge, _, elapsed) = run_summary(&pv, false).expect("db summary");
         assert_eq!(badge, "3 rows");
+        assert_eq!(elapsed.as_deref(), Some("12ms"));
+    }
+
+    #[test]
+    fn run_summary_follows_the_active_statement() {
+        let mut pv = ParsedView::empty();
+        pv.cached_json = Some(serde_json::json!({
+            "results": [
+                {"kind": "select", "rows": [{"id": 1}], "has_more": true},
+                {"kind": "mutation", "rows_affected": 4},
+                {"kind": "error", "message": "boom"}
+            ]
+        }));
+        assert_eq!(run_summary(&pv, false).unwrap().0, "1+ rows · 1/3");
+        pv.result_idx = 1;
+        assert_eq!(run_summary(&pv, false).unwrap().0, "4 affected · 2/3");
+        pv.result_idx = 2;
+        let (badge, color, _) = run_summary(&pv, false).unwrap();
+        assert_eq!(badge, "error · 3/3");
+        assert_eq!(color, palette::error());
     }
 
     #[test]

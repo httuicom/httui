@@ -285,6 +285,7 @@ mod tests {
             params: json!({"connection": conn, "query": "SELECT 1"}),
             state: ExecutionState::Idle,
             cached_result: None,
+            result_idx: 0,
         }
     }
 

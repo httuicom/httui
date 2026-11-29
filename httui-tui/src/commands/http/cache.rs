@@ -33,6 +33,12 @@ pub(super) fn http_block_cache_inputs(app: &App, segment_idx: usize) -> Option<H
     if !block.is_http() {
         return None;
     }
+    Some(http_cache_inputs_of(block))
+}
+
+/// Cache inputs straight off an HTTP block — shared with hydration so
+/// reads compute the exact hash the runner wrote.
+pub(crate) fn http_cache_inputs_of(block: &crate::buffer::block::BlockNode) -> HttpCacheInputs {
     let method = block
         .params
         .get("method")
@@ -53,7 +59,7 @@ pub(super) fn http_block_cache_inputs(app: &App, segment_idx: usize) -> Option<H
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string();
-    Some((method, url, params, headers, body))
+    (method, url, params, headers, body)
 }
 
 fn enabled_kv_pairs(value: Option<&serde_json::Value>) -> Vec<(String, String)> {

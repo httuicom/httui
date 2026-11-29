@@ -8,6 +8,7 @@ mod history;
 pub mod refs;
 mod result;
 
+pub(crate) use cache::http_cache_inputs_of;
 use cache::{http_block_cache_inputs, is_mutation_method, persist_http_cache_async};
 use result::{
     active_file_path_string, http_response_to_json, record_history_async, snapshot_block_meta,
@@ -57,6 +58,7 @@ pub fn apply_run_http_block(app: &mut App, segment_idx: usize) {
             app.pool_manager.app_pool(),
             &mut segments_snapshot,
             &env_vars,
+            &app.vault_path,
             &abs,
         );
     }
@@ -165,6 +167,7 @@ pub fn apply_run_http_block(app: &mut App, segment_idx: usize) {
         started_at: Instant::now(),
         kind: RunningKind::Run,
         cache_key: None,
+        doc_key: app.active_doc_key(),
         bytes_received: 0,
         http_cache_meta,
     });
@@ -200,7 +203,10 @@ pub fn handle_http_block_result(
     // Take the running query (clears the running slot) and consume
     // the pre-spawn cache snapshot — that's the source of truth for
     // file_path/alias/inputs at the moment the run was dispatched.
-    let http_cache_meta = app.running_query.take().and_then(|rq| rq.http_cache_meta);
+    let (http_cache_meta, doc_key) = match app.running_query.take() {
+        Some(rq) => (rq.http_cache_meta, rq.doc_key),
+        None => (None, None),
+    };
 
     // History insert still uses live `app` state — alias/url/size
     // here are for the run-history table, not the response cache.
@@ -208,7 +214,7 @@ pub fn handle_http_block_result(
     let (block_alias, method, url_canonical, request_size) =
         snapshot_block_meta(app, segment_idx).unwrap_or_default();
 
-    let Some(doc) = app.tabs.active_document_mut() else {
+    let Some(doc) = app.run_target_document_mut(doc_key.as_deref()) else {
         return;
     };
     let Some(b) = doc.block_at_mut(segment_idx) else {
@@ -450,6 +456,7 @@ mod tests {
             started_at: Instant::now(),
             kind: RunningKind::Run,
             cache_key: None,
+            doc_key: None,
             bytes_received: 0,
             http_cache_meta: None,
         });
@@ -474,6 +481,7 @@ mod tests {
             started_at: Instant::now(),
             kind: RunningKind::Run,
             cache_key: None,
+            doc_key: None,
             bytes_received: 0,
             http_cache_meta: None,
         });

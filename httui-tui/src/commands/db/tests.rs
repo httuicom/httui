@@ -292,6 +292,50 @@ fn resolve_block_refs_replaces_refs_with_question_marks() {
 }
 
 #[test]
+fn resolve_block_refs_keeps_non_ascii_sql_intact() {
+    let md = "```http alias=upstream\nGET /users/7\n```\n\n```db-postgres alias=q\nSELECT 1\n```\n";
+    let mut doc = make_doc(md);
+    let blocks = block_indices(&doc);
+    set_cache(&mut doc, blocks[0], serde_json::json!({ "id": 7 }));
+    let (sql, binds) = resolve_block_refs(
+        doc.segments(),
+        blocks[1],
+        "SELECT 'São Paulo', 'ação' WHERE id = {{upstream.id}} -- ç {{ unclosed",
+        &empty_env(),
+    )
+    .expect("resolves");
+    assert_eq!(
+        sql,
+        "SELECT 'São Paulo', 'ação' WHERE id = ? -- ç {{ unclosed"
+    );
+    assert_eq!(binds, vec![serde_json::json!(7)]);
+}
+
+#[test]
+fn multi_statement_classifiers_judge_every_statement() {
+    use super::{is_cacheable_query, is_unscoped_destructive, is_writing_query};
+    assert!(is_writing_query("SELECT 1; DELETE FROM t WHERE id = 1"));
+    assert!(!is_cacheable_query("SELECT 1; DELETE FROM t WHERE id = 1"));
+    assert!(is_unscoped_destructive("SELECT 1; DELETE FROM t"));
+    assert!(!is_unscoped_destructive(
+        "SELECT 1; DELETE FROM t WHERE id = 1"
+    ));
+    assert!(is_cacheable_query("SELECT 1; SELECT ';' AS semi"));
+    assert!(!is_writing_query("SELECT 1; -- DELETE FROM t\nSELECT 2"));
+    use super::sql::writing_statement_verb;
+    assert_eq!(
+        writing_statement_verb("SELECT 1; UPDATE t SET a = 1 WHERE id = 1").as_deref(),
+        Some("UPDATE")
+    );
+    assert_eq!(
+        writing_statement_verb("INSERT INTO t VALUES (1); DELETE FROM t").as_deref(),
+        Some("DELETE"),
+        "the unscoped destructive statement wins"
+    );
+    assert_eq!(writing_statement_verb("SELECT 1"), None);
+}
+
+#[test]
 fn resolve_block_refs_blocks_sql_injection_via_string_value() {
     // Injection payload returned by an upstream block: the
     // single-quote-and-DROP must NOT escape into the SQL string.

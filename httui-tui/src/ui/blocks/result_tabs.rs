@@ -22,7 +22,7 @@ pub(super) fn render_result_separator(frame: &mut Frame, area: Rect) {
 }
 
 /// Strip of chip-styled tabs for multi-statement results.
-pub(super) fn render_result_subtabs(frame: &mut Frame, area: Rect, b: &BlockNode, selected: usize) {
+pub(crate) fn render_result_subtabs(frame: &mut Frame, area: Rect, b: &BlockNode, selected: usize) {
     let Some(results) = b
         .cached_result
         .as_ref()
@@ -92,16 +92,29 @@ pub(crate) fn render_result_tab_bar_for(
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
-/// Pull a `DbResult::Error` (kind == "error") off `results[0]` and
-/// format it as a red banner block. Returns `None` when the first
-/// result isn't an error (Result tab keeps its normal rendering path).
+/// One-line summary for a `DbResult::Mutation` active result —
+/// mutations have no rows, so the Result tab would otherwise be blank.
+pub(crate) fn build_mutation_lines(b: &BlockNode) -> Option<Vec<Line<'static>>> {
+    let active = b.active_result()?;
+    if crate::buffer::db_result::kind_of(active) != "mutation" {
+        return None;
+    }
+    let affected = active
+        .get("rows_affected")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    let noun = if affected == 1 { "row" } else { "rows" };
+    Some(vec![Line::from(Span::styled(
+        format!(" {affected} {noun} affected"),
+        Style::default().fg(crate::ui::palette::accent()),
+    ))])
+}
+
+/// Format the active result as a red banner block when it is a
+/// `DbResult::Error`. `None` otherwise (Result tab keeps its normal
+/// rendering path).
 pub(crate) fn build_error_lines(b: &BlockNode) -> Option<Vec<Line<'static>>> {
-    let first = b
-        .cached_result
-        .as_ref()?
-        .get("results")?
-        .as_array()?
-        .first()?;
+    let first = b.active_result()?;
     if first.get("kind").and_then(|v| v.as_str()) != Some("error") {
         return None;
     }
@@ -298,6 +311,7 @@ mod tests {
             params: json!({}),
             state: ExecutionState::Idle,
             cached_result: result,
+            result_idx: 0,
         }
     }
 

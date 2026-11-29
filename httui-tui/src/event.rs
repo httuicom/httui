@@ -113,6 +113,7 @@ impl EventLoop {
         let handle = tokio::spawn(async move {
             run_event_loop(crossterm::event::EventStream::new(), tx_clone, tick_rate).await;
         });
+        spawn_quit_on_signal(tx.clone());
         Ok(Self {
             rx,
             tx,
@@ -138,6 +139,28 @@ impl EventLoop {
     pub fn sender(&self) -> mpsc::UnboundedSender<AppEvent> {
         self.tx.clone()
     }
+}
+
+/// Closing the terminal (SIGHUP) or `kill` (SIGTERM) becomes a normal
+/// `Quit`, so the exit path still flushes dirty buffers and the session.
+fn spawn_quit_on_signal(tx: mpsc::UnboundedSender<AppEvent>) {
+    #[cfg(unix)]
+    tokio::spawn(async move {
+        use tokio::signal::unix::{signal, SignalKind};
+        let (Ok(mut hup), Ok(mut term)) = (
+            signal(SignalKind::hangup()),
+            signal(SignalKind::terminate()),
+        ) else {
+            return;
+        };
+        tokio::select! {
+            _ = hup.recv() => {}
+            _ = term.recv() => {}
+        }
+        let _ = tx.send(AppEvent::Quit);
+    });
+    #[cfg(not(unix))]
+    let _ = tx;
 }
 
 /// Drive the terminal event loop: forward each event from `stream`

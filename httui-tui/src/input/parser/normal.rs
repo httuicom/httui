@@ -280,6 +280,16 @@ pub fn parse_normal(state: &mut VimState, key: KeyEvent) -> Action {
             state.take_count();
             return Action::JumpPrevBlock;
         }
+        // `g)` / `g(` — next / previous statement result of a
+        // multi-statement DB block (statement ≈ vim's sentence `)`).
+        if let KeyCode::Char(')') = code {
+            state.take_count();
+            return Action::ResultSetNext;
+        }
+        if let KeyCode::Char('(') = code {
+            state.take_count();
+            return Action::ResultSetPrev;
+        }
         // `gN` — open the block-template picker. Capital N to dodge
         // vim's `gn` (find next match) motion.
         if let KeyCode::Char('N') = code {

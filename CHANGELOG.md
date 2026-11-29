@@ -7,7 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Post-0.4.5 work lands here.
+Post-0.4.6 work lands here.
+
+## [0.4.6] - 2026-11-29
+
+### Added
+
+- **TUI**: switch between the results of a multi-statement DB block (`SELECT …; UPDATE …; SELECT …`) with `g)` / `g(` in vim mode or `Alt+)` / `Alt+(` in standard mode (rebindable as `result_set_next` / `result_set_prev`). DOC and BLOCKS views show the same statement strip, a `Results (N)` tab and an `i/n` marker in the summary.
+- **Desktop**: alias definition, references and rename for `{{refs}}` via the language server ([#97](https://github.com/httuicom/httui/pull/97)); secret env vars are flagged in the `{{ref}}` highlight ([#98](https://github.com/httuicom/httui/pull/98)).
+- **Desktop**: crash viewer panel with global panic capture ([#100](https://github.com/httuicom/httui/pull/100)) and local, opt-in feature-usage telemetry dashboard ([#99](https://github.com/httuicom/httui/pull/99)).
+- **Desktop**: grammar-driven HTTP fence highlighting ([#90](https://github.com/httuicom/httui/pull/90), [#91](https://github.com/httuicom/httui/pull/91)); `httui-lsp` ships on Windows ([#89](https://github.com/httuicom/httui/pull/89)).
+
+### Changed
+
+- **TUI**: the session is restored in full on reopen — every tab, pane split, open document, cursor and scroll position, in both DOC and BLOCKS views. It is saved continuously (so closing the terminal or `kill` still restores) to `tui-session.toml` next to `user.toml`; the old `tui_view_state` entries in `user.toml` are no longer read.
+- **TUI**: auto-closing pairs follow nvim-autopairs — they now apply in prose too (an apostrophe after a word stays single), work while the SQL completion popup is open, and Enter between `{}`, `[]` or `()` opens an indented line. Enter keeps the current line's indentation.
+- **TUI**: block templates (`gN`) pick a free alias (`db2`, `req3`, …) instead of always inserting `db1` / `req1`.
+- **Desktop**: skip full-document rescans for tables and merge conflicts ([#94](https://github.com/httuicom/httui/pull/94)); httui-lang pinned to 0.2.7 ([#95](https://github.com/httuicom/httui/pull/95), [#96](https://github.com/httuicom/httui/pull/96)).
+
+### Fixed
+
+- **TUI**: running one DB block no longer makes its result show up in other blocks. Blocks are identified by position instead of alias, cached results are matched by content hash on reopen (the alias is only a fallback when unique), and a result finishing after you switched tab or pane lands in the document that ran it.
+- **TUI**: multi-statement results are no longer stuck on the first statement — the table, row detail, export, row navigation and summaries follow the selected statement, and a leading mutation shows `N rows affected` instead of hiding the panel.
+- **TUI**: loading more rows re-runs only the statement on screen; it used to re-execute the whole block, mutations included.
+- **TUI**: the write confirmation, read-only guard and result cache inspect every statement — `SELECT 1; DELETE FROM t` now asks before running and is never served from cache.
+- **TUI**: non-ASCII text in SQL (`'São Paulo'`) reaches the database intact.
+- **TUI**: auto-closing pairs fired in vim insert mode inside block bodies only in theory — never in practice.
+- **TUI**: the BLOCKS-view header shows HTTP status text, latency and size, and DB row/affected counts with elapsed time.
 
 ## [0.4.5] - 2026-06-11
 

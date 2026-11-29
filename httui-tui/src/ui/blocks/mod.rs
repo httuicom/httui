@@ -538,6 +538,7 @@ mod tests {
             }),
             state: ExecutionState::Idle,
             cached_result: None,
+            result_idx: 0,
         };
         let lines = e2e_body(&b);
         assert!(lines.len() >= 3); // base + 2 steps
@@ -579,6 +580,7 @@ mod tests {
             params: json!({}),
             state: ExecutionState::Idle,
             cached_result: None,
+            result_idx: 0,
         };
         assert_eq!(raw_body_text(&b), "SELECT 1\nFROM t");
         // Degenerate (single-line rope) → empty.
@@ -597,6 +599,7 @@ mod tests {
             params: json!({"key": "val"}),
             state: ExecutionState::Idle,
             cached_result: None,
+            result_idx: 0,
         };
         let lines = generic_body(&b);
         let text: String = lines[0].spans.iter().map(|s| s.content.as_ref()).collect();
@@ -647,6 +650,7 @@ mod tests {
             params: json!({}),
             state: ExecutionState::Idle,
             cached_result: None,
+            result_idx: 0,
         }
     }
 

@@ -132,6 +132,8 @@ pub fn standard_actions() -> Vec<ActionSpec> {
         spec("run_block", "alt+r", Action::RunBlock),
         spec("rerun_last_block", "alt+.", Action::RerunLastBlock),
         spec("jump_next_block", "alt+down", Action::JumpNextBlock),
+        spec("result_set_next", "alt+)", Action::ResultSetNext),
+        spec("result_set_prev", "alt+(", Action::ResultSetPrev),
         spec("jump_prev_block", "alt+up", Action::JumpPrevBlock),
         // BLOCKS-view-only chords. Distinct actions from `run_block` /
         // cancel so the bare-letter defaults can't shadow typing in
@@ -288,6 +290,8 @@ pub fn is_editor_global_shortcut(action: Action) -> bool {
             | Action::ExplainBlock
             | Action::JumpNextBlock
             | Action::JumpPrevBlock
+            | Action::ResultSetNext
+            | Action::ResultSetPrev
             | Action::OpenHelp
             | Action::OpenTabPicker
             | Action::OpenEnvironmentPicker

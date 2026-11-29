@@ -13,7 +13,11 @@ use httui_core::executor::http::types::HttpResponse;
 pub(super) fn active_file_path_string(app: &App) -> Option<String> {
     let tab = app.tabs.tabs.get(app.tabs.active())?;
     let path = tab.active_leaf().document_path.as_ref()?;
-    Some(path.to_string_lossy().to_string())
+    Some(
+        crate::app::vault_relative(&app.vault_path, path)
+            .to_string_lossy()
+            .into_owned(),
+    )
 }
 
 /// Pull `(alias, method, url+query, request_size)` out of the

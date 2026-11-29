@@ -272,29 +272,29 @@ pub fn resolve_block_refs(
     let mut binds: Vec<serde_json::Value> = Vec::new();
     let bytes = query.as_bytes();
     let mut i = 0usize;
+    // Text between placeholders is copied as `&str` slices (`{` is
+    // ASCII, so every split lands on a char boundary) — copying byte
+    // by byte as `char` mangled any non-ASCII SQL (`'São Paulo'`).
+    let mut verbatim_from = 0usize;
     while i < bytes.len() {
-        // `{{` opens a placeholder. Anything else is copied verbatim.
+        // `{{` opens a placeholder; an unclosed one stays verbatim.
         if i + 1 < bytes.len() && bytes[i] == b'{' && bytes[i + 1] == b'{' {
-            let close = match find_close_marker(&bytes[i + 2..]) {
-                Some(rel) => i + 2 + rel,
-                None => {
-                    out.push('{');
-                    i += 1;
-                    continue;
-                }
+            let Some(close) = find_close_marker(&bytes[i + 2..]).map(|rel| i + 2 + rel) else {
+                i += 1;
+                continue;
             };
-            let inner = std::str::from_utf8(&bytes[i + 2..close])
-                .map_err(|_| "invalid utf-8 inside reference".to_string())?
-                .trim();
+            out.push_str(&query[verbatim_from..i]);
+            let inner = query[i + 2..close].trim();
             let value = resolve_one_ref(segments, current_segment, inner, env_vars)?;
             out.push('?');
             binds.push(value);
             i = close + 2;
+            verbatim_from = i;
         } else {
-            out.push(bytes[i] as char);
             i += 1;
         }
     }
+    out.push_str(&query[verbatim_from..]);
     Ok((out, binds))
 }
 

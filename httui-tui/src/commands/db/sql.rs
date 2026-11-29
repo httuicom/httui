@@ -22,9 +22,59 @@ pub fn strip_leading_sql_comments(query: &str) -> &str {
     s
 }
 
+/// The `;`-separated statements of a block, as the executor runs them.
+/// The classifiers below judge EVERY statement: `SELECT 1; DELETE …`
+/// is a write, needs the confirm, and must never be served from cache.
+fn statements(query: &str) -> Vec<String> {
+    let stmts = httui_core::db::sql_scanner::split_statements(query);
+    if stmts.is_empty() {
+        vec![query.to_string()]
+    } else {
+        stmts
+    }
+}
+
 /// Read-only statements cache (SELECT/EXPLAIN/WITH/SHOW/PRAGMA/DESC);
-/// anything else (UPDATE/DELETE/INSERT/DDL) bypasses the cache.
+/// a block with any other statement (UPDATE/DELETE/INSERT/DDL) bypasses
+/// the cache.
 pub fn is_cacheable_query(query: &str) -> bool {
+    statements(query).iter().all(|s| stmt_is_cacheable(s))
+}
+
+/// Read-only gate uses this — strict allowlist, true when any statement
+/// writes. Anything not recognized as a write counts as a read (safer
+/// default: let a weird read through rather than block one).
+pub fn is_writing_query(query: &str) -> bool {
+    statements(query).iter().any(|s| stmt_is_writing(s))
+}
+
+/// Any statement is an `UPDATE`/`DELETE` without a `WHERE` clause — the
+/// kind of slip that nukes an entire table.
+pub fn is_unscoped_destructive(query: &str) -> bool {
+    statements(query)
+        .iter()
+        .any(|s| stmt_is_unscoped_destructive(s))
+}
+
+/// Leading verb of the statement the write confirm is about — the
+/// unscoped destructive one when there is one, else the first write.
+/// `SELECT 1; DELETE FROM t` names `DELETE`, not `SELECT`.
+pub fn writing_statement_verb(query: &str) -> Option<String> {
+    let stmts = statements(query);
+    let target = stmts
+        .iter()
+        .find(|s| stmt_is_unscoped_destructive(s))
+        .or_else(|| stmts.iter().find(|s| stmt_is_writing(s)))?;
+    Some(
+        strip_leading_sql_comments(target)
+            .chars()
+            .take_while(|c| c.is_ascii_alphabetic())
+            .collect::<String>()
+            .to_ascii_uppercase(),
+    )
+}
+
+fn stmt_is_cacheable(query: &str) -> bool {
     let s = strip_leading_sql_comments(query);
     let first_word: String = s.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
     matches!(
@@ -33,10 +83,7 @@ pub fn is_cacheable_query(query: &str) -> bool {
     )
 }
 
-/// Read-only gate uses this — strict allowlist. Anything not
-/// recognized as a write counts as a read (safer default: let a weird
-/// read through rather than block one).
-pub fn is_writing_query(query: &str) -> bool {
+fn stmt_is_writing(query: &str) -> bool {
     let s = strip_leading_sql_comments(query);
     let first_word: String = s.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
     matches!(
@@ -56,10 +103,8 @@ pub fn is_writing_query(query: &str) -> bool {
     )
 }
 
-/// `UPDATE`/`DELETE` without a `WHERE` clause — the kind of slip that
-/// nukes an entire table. Word-boundary aware so `whereabouts` doesn't
-/// register as `WHERE`.
-pub fn is_unscoped_destructive(query: &str) -> bool {
+/// Word-boundary aware so `whereabouts` doesn't register as `WHERE`.
+fn stmt_is_unscoped_destructive(query: &str) -> bool {
     let s = strip_leading_sql_comments(query);
     let first_word: String = s.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
     let kind = first_word.to_ascii_uppercase();

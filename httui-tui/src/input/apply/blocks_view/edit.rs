@@ -130,16 +130,17 @@ pub(crate) fn run_focused_block(app: &mut App) {
         return;
     };
     let file_path_rel = file.path.clone();
-    let target_alias = block.alias.clone();
     let target_type = block.block_type.clone();
-    let abs_path = app.vault_path.join(&file_path_rel);
+    let ordinal = sel.block_idx;
 
-    // Load (or reload) the file into the pane's document if it
-    // doesn't already point at the bloc's file. Stale results from a
-    // previous file would carry over otherwise.
+    // Load the file into the pane's document only when it holds a
+    // different file: reloading the same one would drop unsaved DOC
+    // edits and re-hydrate results.
+    let vault = app.vault_path.clone();
     let needs_load = app
         .active_pane()
-        .map(|p| p.document_path.as_deref() != Some(abs_path.as_path()))
+        .and_then(|p| p.document_path.as_deref())
+        .map(|p| crate::app::vault_relative(&vault, p) != file_path_rel)
         .unwrap_or(true);
     if needs_load {
         // Load + hydrate via the shared helper so the loaded document
@@ -160,7 +161,7 @@ pub(crate) fn run_focused_block(app: &mut App) {
         };
         if let Some(p) = app.active_pane_mut() {
             p.document = Some(doc);
-            p.document_path = Some(abs_path);
+            p.document_path = Some(file_path_rel);
         }
     }
 
@@ -180,16 +181,7 @@ pub(crate) fn run_focused_block(app: &mut App) {
         let Some(doc) = pane.document.as_ref() else {
             return;
         };
-        let mut found = None;
-        for (idx, seg) in doc.segments().iter().enumerate() {
-            if let crate::buffer::Segment::Block(b) = seg {
-                if b.block_type == target_type && b.alias == target_alias {
-                    found = Some(idx);
-                    break;
-                }
-            }
-        }
-        match found {
+        match crate::app::block_segment(doc, ordinal, &target_type) {
             Some(s) => s,
             None => {
                 app.set_status(StatusKind::Error, "block not found in file");
@@ -264,34 +256,12 @@ pub(crate) fn sync_edit_to_doc_in_memory(app: &mut App) {
         EditField::HttpBody => "body",
         EditField::DbQuery => "query",
     };
-    // Find the matching segment in pane.document by (type, alias) —
-    // same key apply_run_block uses to identify the block.
-    let target = {
-        let Some(ws) = app.blocks_workspace.as_ref() else {
-            return;
-        };
-        let Some(sel) = app.active_pane().and_then(|p| p.block_selected) else {
-            return;
-        };
-        let Some(file) = ws.index.files.get(sel.file_idx) else {
-            return;
-        };
-        let Some(meta) = file.blocks.get(sel.block_idx) else {
-            return;
-        };
-        (meta.block_type.clone(), meta.alias.clone())
-    };
-    let Some(pane) = app.active_pane_mut() else {
+    let Some((idx, _)) = crate::app::selected_block_segment(app) else {
         return;
     };
-    let Some(doc) = pane.document.as_mut() else {
+    let Some(doc) = app.active_pane_mut().and_then(|p| p.document.as_mut()) else {
         return;
     };
-    let segment_idx = doc.segments().iter().position(|s| {
-        matches!(s, crate::buffer::Segment::Block(b)
-            if b.block_type == target.0 && b.alias == target.1)
-    });
-    let Some(idx) = segment_idx else { return };
     if let Some(b) = doc.block_at_mut(idx) {
         if let Some(obj) = b.params.as_object_mut() {
             obj.insert(field_key.to_string(), serde_json::Value::String(text));
@@ -304,30 +274,19 @@ pub(crate) fn sync_edit_to_doc_in_memory(app: &mut App) {
 /// a save first (edit → run → decide-to-save). `cached_result` lives
 /// on a separate field, so it survives. No-op without a draft.
 pub(crate) fn sync_draft_to_doc_in_memory(app: &mut App) {
-    let (bt, alias, params) = {
-        let Some(pane) = app.active_pane() else {
-            return;
-        };
-        let Some(draft) = pane.block_draft.as_ref() else {
-            return;
-        };
-        (
-            draft.block.block_type.clone(),
-            draft.block.alias.clone(),
-            draft.block.params.clone(),
-        )
-    };
-    let Some(pane) = app.active_pane_mut() else {
+    let Some(params) = app
+        .active_pane()
+        .and_then(|p| p.block_draft.as_ref())
+        .map(|d| d.block.params.clone())
+    else {
         return;
     };
-    let Some(doc) = pane.document.as_mut() else {
+    let Some((idx, _)) = crate::app::selected_block_segment(app) else {
         return;
     };
-    let idx = doc.segments().iter().position(|s| {
-        matches!(s, crate::buffer::Segment::Block(b)
-            if b.block_type == bt && b.alias == alias)
-    });
-    let Some(idx) = idx else { return };
+    let Some(doc) = app.active_pane_mut().and_then(|p| p.document.as_mut()) else {
+        return;
+    };
     if let Some(b) = doc.block_at_mut(idx) {
         b.params = params;
     }
