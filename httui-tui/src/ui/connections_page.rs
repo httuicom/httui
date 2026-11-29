@@ -135,13 +135,8 @@ fn render_sidebar(
 
     let list = List::new(items)
         .style(bg)
-        .highlight_style(
-            Style::default()
-                .bg(crate::ui::palette::selection_bg())
-                .fg(crate::ui::palette::foreground())
-                .add_modifier(Modifier::BOLD),
-        )
-        .highlight_symbol("▌");
+        .highlight_style(crate::ui::modal_frame::selected_row())
+        .highlight_symbol("");
 
     let mut list_state = ListState::default();
     list_state.select(Some(state.selected));

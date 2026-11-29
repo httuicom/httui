@@ -80,13 +80,8 @@ pub fn render(frame: &mut Frame, editor_area: Rect, qo: &QuickOpen) -> (u16, u16
     };
     let list = List::new(items)
         .style(bg_style)
-        .highlight_style(
-            Style::default()
-                .bg(super::palette::selection_bg())
-                .fg(crate::ui::palette::foreground())
-                .add_modifier(Modifier::BOLD),
-        )
-        .highlight_symbol("▸ ");
+        .highlight_style(crate::ui::modal_frame::selected_row())
+        .highlight_symbol("");
     let mut state = ListState::default();
     if !qo.filtered.is_empty() {
         state.select(Some(qo.selected.min(qo.filtered.len() - 1)));

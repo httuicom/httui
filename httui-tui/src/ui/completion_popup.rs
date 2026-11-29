@@ -10,7 +10,7 @@
 //! editor while the user is typing a single keyword.
 use ratatui::{
     layout::Rect,
-    style::{Modifier, Style},
+    style::Style,
     text::{Line, Span},
     widgets::{List, ListItem, ListState},
     Frame,
@@ -82,12 +82,9 @@ pub fn render(
             ]))
         })
         .collect();
-    let list = List::new(items).style(bg_style).highlight_style(
-        Style::default()
-            .bg(super::palette::selection_bg())
-            .fg(crate::ui::palette::foreground())
-            .add_modifier(Modifier::BOLD),
-    );
+    let list = List::new(items)
+        .style(bg_style)
+        .highlight_style(crate::ui::modal_frame::selected_row());
     let mut list_state = ListState::default();
     list_state.select(Some(
         state.selected.min(state.items.len().saturating_sub(1)),

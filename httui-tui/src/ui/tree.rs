@@ -125,14 +125,9 @@ pub fn render(
         .collect();
 
     let highlight_style = if focused {
-        Style::default()
-            .bg(crate::ui::palette::accent())
-            .fg(crate::ui::palette::popup_bg())
-            .add_modifier(Modifier::BOLD)
+        crate::ui::modal_frame::selected_row()
     } else {
-        Style::default()
-            .bg(crate::ui::palette::selection_bg())
-            .fg(crate::ui::palette::foreground())
+        crate::ui::modal_frame::selected_row_unfocused()
     };
 
     let list = List::new(items)

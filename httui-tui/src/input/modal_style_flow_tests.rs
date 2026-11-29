@@ -119,3 +119,37 @@ async fn help_settings_picker_form_and_detail_share_the_frame() {
         assert_shared_frame(&buf, title);
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lists_in_modals_select_with_the_sidebar_highlight() {
+    let (mut app, data, _v) = app().await;
+    let selected = crate::ui::modal_frame::selected_row();
+    app.modal = Some(Modal::TabPicker(TabPickerState {
+        entries: vec![
+            TabPickerEntry {
+                idx: 0,
+                label: "alpha.md".into(),
+                dirty: false,
+            },
+            TabPickerEntry {
+                idx: 1,
+                label: "beta.md".into(),
+                dirty: false,
+            },
+        ],
+        selected: 1,
+    }));
+    let buf = draw(&mut app);
+    let (x, y) = find(&buf, "beta.md");
+    assert_eq!(buf[(x, y)].bg, selected.bg.unwrap(), "picker row");
+    let (x, y) = find(&buf, "alpha.md");
+    assert_ne!(buf[(x, y)].bg, selected.bg.unwrap());
+
+    let mut page = SettingsPageState::new(data.path().join("c.toml"));
+    page.section = crate::app::SettingsSection::Editor;
+    app.modal = Some(Modal::Settings(page));
+    let buf = draw(&mut app);
+    let (x, y) = find(&buf, "Editor mode");
+    assert_eq!(buf[(x, y)].bg, selected.bg.unwrap(), "settings row");
+    assert_eq!(buf[(x, y)].fg, selected.fg.unwrap());
+}

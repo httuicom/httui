@@ -90,12 +90,9 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &VaultOpenPickerState
             ]))
         })
         .collect();
-    let list = List::new(items).style(bg_style).highlight_style(
-        Style::default()
-            .bg(super::palette::selection_bg())
-            .fg(crate::ui::palette::foreground())
-            .add_modifier(Modifier::BOLD),
-    );
+    let list = List::new(items)
+        .style(bg_style)
+        .highlight_style(crate::ui::modal_frame::selected_row());
     let mut list_state = ListState::default();
     list_state.select(Some(
         state.selected.min(state.entries.len().saturating_sub(1)),

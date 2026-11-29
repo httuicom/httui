@@ -50,12 +50,7 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &GitBranchPickerState
             ]))
         })
         .collect();
-    let list = List::new(items).highlight_style(
-        Style::default()
-            .bg(Color::Yellow)
-            .fg(crate::ui::palette::popup_bg())
-            .add_modifier(Modifier::BOLD),
-    );
+    let list = List::new(items).highlight_style(crate::ui::modal_frame::selected_row());
     let mut list_state = ListState::default();
     if !state.branches.is_empty() {
         list_state.select(Some(state.selected.min(state.branches.len() - 1)));

@@ -198,17 +198,14 @@ fn render_clone_var_list(frame: &mut Frame, area: Rect, state: &EnvCloneFormStat
         })
         .collect();
     let highlight = if focused {
-        Style::default()
-            .bg(crate::ui::palette::selection_bg())
-            .fg(crate::ui::palette::foreground())
-            .add_modifier(Modifier::BOLD)
+        crate::ui::modal_frame::selected_row()
     } else {
-        Style::default()
+        crate::ui::modal_frame::selected_row_unfocused()
     };
     let list = List::new(items)
         .style(Style::default().bg(crate::ui::palette::popup_bg()))
         .highlight_style(highlight)
-        .highlight_symbol(if focused { "▌" } else { " " });
+        .highlight_symbol("");
     let mut ls = ListState::default();
     ls.select(Some(state.selected_var));
     frame.render_stateful_widget(list, area, &mut ls);

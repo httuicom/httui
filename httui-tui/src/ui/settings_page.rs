@@ -112,34 +112,18 @@ fn render_editor(frame: &mut Frame, area: Rect, state: &SettingsPageState, rows:
     let mut lines: Vec<Line> = Vec::with_capacity(rows.len() + 2);
     lines.push(Line::from(""));
     for (idx, row) in rows.iter().enumerate() {
-        let is_selected = idx == cursor;
-        let prefix = if is_selected { "▶ " } else { "  " };
         let label_pad = " ".repeat(label_width.saturating_sub(row.label.chars().count()));
         let value_pad = " ".repeat(value_width.saturating_sub(row.value.chars().count()));
-
-        let row_style = if is_selected {
-            Style::default()
-                .bg(palette::selection_bg())
-                .fg(palette::accent())
-        } else {
-            Style::default()
-        };
-        let label_style = if is_selected {
-            row_style.add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(palette::secondary())
-        };
         let value_style = Style::default()
             .fg(palette::amber())
             .add_modifier(Modifier::BOLD);
-
-        let mut spans: Vec<Span> = vec![
-            Span::styled(format!("  {prefix}"), row_style),
-            Span::styled(row.label.clone(), label_style),
-            Span::styled(label_pad, row_style),
+        let mut spans: Vec<Span<'static>> = vec![
+            Span::raw("    "),
+            Span::styled(row.label.clone(), Style::default().fg(palette::secondary())),
+            Span::raw(label_pad),
             Span::raw("  "),
             Span::styled(row.value.clone(), value_style),
-            Span::styled(value_pad, row_style),
+            Span::raw(value_pad),
         ];
         if !row.hint.is_empty() {
             spans.push(Span::raw("  "));
@@ -148,7 +132,7 @@ fn render_editor(frame: &mut Frame, area: Rect, state: &SettingsPageState, rows:
                 Style::default().fg(palette::muted()),
             ));
         }
-        lines.push(Line::from(spans));
+        lines.push(row_line(spans, idx == cursor));
     }
     lines.push(Line::from(""));
     lines.push(Line::from(Span::styled(
@@ -166,29 +150,18 @@ fn render_theme(frame: &mut Frame, area: Rect, state: &SettingsPageState, rows: 
     let mut lines: Vec<Line> = Vec::with_capacity(rows.len() + 2);
     lines.push(Line::from(""));
     for (idx, row) in rows.iter().enumerate() {
-        let is_selected = idx == cursor;
-        let prefix = if is_selected { "▶ " } else { "  " };
         let suffix = if row.is_active { "  (active)" } else { "" };
-        let row_style = if is_selected {
-            Style::default()
-                .bg(palette::selection_bg())
-                .fg(palette::accent())
-        } else {
-            Style::default()
-        };
-        let label_style = if is_selected {
-            row_style.add_modifier(Modifier::BOLD)
-        } else if row.is_active {
+        let label_style = if row.is_active {
             Style::default().fg(palette::accent())
         } else {
             Style::default().fg(palette::secondary())
         };
-        let active_style = Style::default().fg(palette::amber());
-        lines.push(Line::from(vec![
-            Span::styled(format!("  {prefix}"), row_style),
+        let spans = vec![
+            Span::raw("    "),
             Span::styled(row.name.clone(), label_style),
-            Span::styled(suffix, active_style),
-        ]));
+            Span::styled(suffix, Style::default().fg(palette::amber())),
+        ];
+        lines.push(row_line(spans, idx == cursor));
     }
     lines.push(Line::from(""));
     lines.push(Line::from(Span::styled(
@@ -228,7 +201,6 @@ fn render_keymaps(
     let mut lines: Vec<Line> = Vec::with_capacity(rows.len() + 2);
     for (idx, row) in rows.iter().enumerate().skip(scroll).take(visible) {
         let is_selected = idx == cursor;
-        let prefix = if is_selected { "▶ " } else { "  " };
         let name_pad = " ".repeat(name_width.saturating_sub(row.display.chars().count()));
         let chord_disp = if Some(row.name.as_str()) == capture_target {
             "press the new chord (Esc to cancel)".to_string()
@@ -239,35 +211,23 @@ fn render_keymaps(
         };
         let chord_pad = " ".repeat(chord_width.saturating_sub(chord_disp.chars().count()));
 
-        let row_style = if is_selected {
-            Style::default()
-                .bg(palette::selection_bg())
-                .fg(palette::accent())
-        } else {
-            Style::default()
-        };
-        let label_style = if is_selected {
-            row_style.add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(palette::secondary())
-        };
         let chord_style = if Some(row.name.as_str()) == capture_target {
             Style::default()
                 .fg(palette::amber())
                 .add_modifier(Modifier::BOLD)
-        } else if is_selected {
-            row_style
         } else {
             Style::default()
         };
-
-        let mut spans: Vec<Span> = vec![
-            Span::styled(prefix.to_string(), row_style),
-            Span::styled(row.display.clone(), label_style),
-            Span::styled(name_pad, row_style),
+        let mut spans: Vec<Span<'static>> = vec![
+            Span::raw("  "),
+            Span::styled(
+                row.display.clone(),
+                Style::default().fg(palette::secondary()),
+            ),
+            Span::raw(name_pad),
             Span::raw("  "),
             Span::styled(chord_disp, chord_style),
-            Span::styled(chord_pad, row_style),
+            Span::raw(chord_pad),
         ];
         if let Some(other) = row.conflict_with.as_deref() {
             spans.push(Span::raw("  "));
@@ -276,7 +236,7 @@ fn render_keymaps(
                 Style::default().fg(palette::amber()),
             ));
         }
-        lines.push(Line::from(spans));
+        lines.push(row_line(spans, is_selected));
 
         if is_selected {
             if let Some(cap) = state.capture.as_ref() {
@@ -285,7 +245,7 @@ fn render_keymaps(
                         Span::raw("    "),
                         Span::styled(
                             format!("✗ `{bad}` cannot be a binding"),
-                            Style::default().fg(ratatui::style::Color::Red),
+                            Style::default().fg(palette::error()),
                         ),
                     ]));
                 }
@@ -293,6 +253,21 @@ fn render_keymaps(
         }
     }
     frame.render_widget(Paragraph::new(lines), area);
+}
+
+/// A settings row; the selected one takes the shared selected-row
+/// highlight across the whole row, its text in the highlight's colors.
+fn row_line(spans: Vec<Span<'static>>, selected: bool) -> Line<'static> {
+    if !selected {
+        return Line::from(spans);
+    }
+    Line::from(
+        spans
+            .into_iter()
+            .map(|s| Span::raw(s.content))
+            .collect::<Vec<_>>(),
+    )
+    .style(crate::ui::modal_frame::selected_row())
 }
 
 fn scroll_offset(cursor: usize, visible: usize, total: usize) -> usize {
@@ -605,17 +580,32 @@ mod tests {
         })
         .unwrap();
         let buf = t.backend().buffer().clone();
-        let mut found = false;
-        for y in 0..buf.area.height {
-            for x in 0..buf.area.width {
-                let cell = buf.cell((x, y)).unwrap();
-                if cell.symbol() == "▶" {
-                    found = true;
-                    break;
-                }
-            }
-        }
-        assert!(found, "cursor caret missing from theme list");
+        let row = (0..buf.area.height)
+            .find(|&y| {
+                (0..buf.area.width)
+                    .map(|x| buf[(x, y)].symbol().to_string())
+                    .collect::<String>()
+                    .contains("default-light")
+            })
+            .expect("theme row");
+        let selected = crate::ui::modal_frame::selected_row();
+        let cell = &buf[(2, row)];
+        assert_eq!(cell.bg, selected.bg.unwrap(), "shared highlight on the row");
+        assert_eq!(cell.fg, selected.fg.unwrap());
+        let other = (0..buf.area.height)
+            .find(|&y| {
+                (0..buf.area.width)
+                    .map(|x| buf[(x, y)].symbol().to_string())
+                    .collect::<String>()
+                    .contains("default-dark")
+            })
+            .expect("other theme row");
+        assert_ne!(
+            buf[(2, other)].bg,
+            selected.bg.unwrap(),
+            "only the cursor row"
+        );
+        assert!((0..buf.area.width).all(|x| buf[(x, row)].symbol() != "▶"));
     }
 
     #[test]

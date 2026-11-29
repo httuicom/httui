@@ -56,6 +56,21 @@ pub fn modal_block<'a>(title: impl Into<Line<'a>>) -> Block<'a> {
         .style(panel_style())
 }
 
+/// The selected row of a focused list: the sidebar's highlight.
+pub fn selected_row() -> Style {
+    Style::default()
+        .bg(palette::accent())
+        .fg(palette::popup_bg())
+        .add_modifier(Modifier::BOLD)
+}
+
+/// The selected row of a list that doesn't have focus.
+pub fn selected_row_unfocused() -> Style {
+    Style::default()
+        .bg(palette::selection_bg())
+        .fg(palette::foreground())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -4,7 +4,7 @@
 
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
-    style::{Color, Modifier, Style},
+    style::{Color, Style},
     text::{Line, Span},
     widgets::{List, ListItem, ListState, Paragraph, Wrap},
     Frame,
@@ -40,12 +40,7 @@ fn render_list(frame: &mut Frame, area: Rect, state: &GitLogPageState) {
             ]))
         })
         .collect();
-    let list = List::new(items).highlight_style(
-        Style::default()
-            .bg(Color::Yellow)
-            .fg(crate::ui::palette::popup_bg())
-            .add_modifier(Modifier::BOLD),
-    );
+    let list = List::new(items).highlight_style(crate::ui::modal_frame::selected_row());
     let mut s = ListState::default();
     if !state.commits.is_empty() {
         s.select(Some(state.selected.min(state.commits.len() - 1)));

@@ -118,13 +118,8 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &ContentSearchState) 
     };
     let list = List::new(items)
         .style(bg_style)
-        .highlight_style(
-            Style::default()
-                .bg(Color::Rgb(40, 60, 40))
-                .fg(crate::ui::palette::foreground())
-                .add_modifier(Modifier::BOLD),
-        )
-        .highlight_symbol("▸ ");
+        .highlight_style(crate::ui::modal_frame::selected_row())
+        .highlight_symbol("");
     let mut list_state = ListState::default();
     if !state.results.is_empty() {
         list_state.select(Some(state.selected.min(state.results.len() - 1)));
