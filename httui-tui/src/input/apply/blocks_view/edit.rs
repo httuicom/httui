@@ -544,7 +544,11 @@ mod tests {
         assert!(pane.block_edit.is_some(), "edit stays open (REPL-like)");
         assert_eq!(pane.block_draft.as_ref().unwrap().query(), "SELECT 2 + 40");
         assert_eq!(query_of(&app, 1), "SELECT 2 + 40");
-        assert_eq!(query_of(&app, 0), "SELECT 1", "the same-alias sibling is untouched");
+        assert_eq!(
+            query_of(&app, 0),
+            "SELECT 1",
+            "the same-alias sibling is untouched"
+        );
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -557,11 +561,23 @@ mod tests {
             field_for_focus(app)
         };
         assert!(matches!(field(&mut app, 0, 0, 1), Some(EditField::HttpUrl)));
-        assert!(matches!(field(&mut app, 0, 1, 0), Some(EditField::HttpHeaderKey(0))));
-        assert!(matches!(field(&mut app, 0, 1, 1), Some(EditField::HttpHeaderValue(0))));
-        assert!(matches!(field(&mut app, 0, 2, 1), Some(EditField::HttpBody)));
+        assert!(matches!(
+            field(&mut app, 0, 1, 0),
+            Some(EditField::HttpHeaderKey(0))
+        ));
+        assert!(matches!(
+            field(&mut app, 0, 1, 1),
+            Some(EditField::HttpHeaderValue(0))
+        ));
+        assert!(matches!(
+            field(&mut app, 0, 2, 1),
+            Some(EditField::HttpBody)
+        ));
         assert!(field(&mut app, 0, 3, 1).is_none(), "response is read-only");
         assert!(matches!(field(&mut app, 1, 1, 1), Some(EditField::DbQuery)));
-        assert!(field(&mut app, 1, 0, 1).is_none(), "connection is picker-driven");
+        assert!(
+            field(&mut app, 1, 0, 1).is_none(),
+            "connection is picker-driven"
+        );
     }
 }

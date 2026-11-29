@@ -1101,7 +1101,10 @@ fn strip_leading_sql_comments_handles_unterminated_comments() {
     use super::strip_leading_sql_comments;
     assert_eq!(strip_leading_sql_comments("-- only a comment"), "");
     assert_eq!(strip_leading_sql_comments("/* never closed"), "");
-    assert_eq!(strip_leading_sql_comments("/* a */ -- b\n SELECT 1"), "SELECT 1");
+    assert_eq!(
+        strip_leading_sql_comments("/* a */ -- b\n SELECT 1"),
+        "SELECT 1"
+    );
 }
 
 #[test]
