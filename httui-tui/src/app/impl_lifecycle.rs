@@ -211,7 +211,6 @@ impl App {
         // Replace tabs + tree with a fresh post-bootstrap state.
         self.tabs = super::TabBar::default();
         self.tree = crate::tree::FileTree::default();
-        self.view = super::AppView::default();
         self.blocks_workspace = None;
         self.load_initial_document();
         self.refresh_active_env_name();

@@ -37,7 +37,7 @@ async fn reopen(app: &App, snap: &VaultSession) -> (App, TempDir) {
 }
 
 fn enter_blocks(app: &mut App) {
-    app.view = AppView::Blocks;
+    app.set_view(AppView::Blocks);
     app.blocks_workspace = Some(BlocksWorkspace::new(BlockIndex::build(&app.vault_path)));
 }
 
@@ -98,7 +98,7 @@ async fn doc_view_round_trips_tabs_splits_cursor_and_scroll() {
     let snap = capture(&app);
     let (app2, _d2) = reopen(&app, &snap).await;
 
-    assert!(matches!(app2.view, AppView::Doc));
+    assert!(matches!(app2.view(), AppView::Doc));
     assert_eq!(app2.tabs.tabs.len(), 2);
     assert_eq!(app2.tabs.active, 1);
     let tab0 = &app2.tabs.tabs[0];
@@ -173,7 +173,7 @@ async fn blocks_view_round_trips_selection_region_and_sidebar() {
     assert_eq!(sel.key.alias.as_deref(), Some("login"));
 
     let (app2, _d2) = reopen(&app, &snap).await;
-    assert!(matches!(app2.view, AppView::Blocks));
+    assert!(matches!(app2.view(), AppView::Blocks));
     assert!(app2.tree.block_index.is_some());
     assert!(app2.tree.visible);
     // Focus lands on the pane — Ctrl+W h/j/k/l need a non-Tree mode.
@@ -196,11 +196,11 @@ async fn blocks_selection_survives_a_session_that_ended_in_doc_view() {
         file_idx: 0,
         block_idx: 0,
     });
-    app.view = AppView::Doc;
+    app.set_view(AppView::Doc);
     let snap = capture(&app);
 
     let (app2, _d2) = reopen(&app, &snap).await;
-    assert!(matches!(app2.view, AppView::Doc));
+    assert!(matches!(app2.view(), AppView::Doc));
     assert!(app2.blocks_workspace.is_some());
     assert!(app2.tree.block_index.is_none(), "DOC tree lists files only");
     assert_eq!(
@@ -288,7 +288,7 @@ async fn restore_drops_selection_when_block_alias_missing() {
 
     let (app2, _d2) = reopen(&app, &snap).await;
     assert!(active_pane(&app2).block_selected.is_none());
-    assert!(matches!(app2.view, AppView::Blocks));
+    assert!(matches!(app2.view(), AppView::Blocks));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -461,6 +461,7 @@ fn session_file_toml_round_trips_nested_splits() {
                 ..SlotSnapshot::default()
             }],
             active_slot: 0,
+            view: Some("blocks".into()),
         }))
     };
     let mut file = SessionFile::default();

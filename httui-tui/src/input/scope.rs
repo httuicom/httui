@@ -71,6 +71,12 @@ pub fn active_scopes(app: &App) -> Vec<ScopeKind> {
 /// meta (switches which engine Editor delegates to), so it short-
 /// circuits the stack.
 pub fn dispatch(app: &mut App, key: KeyEvent) {
+    dispatch_key(app, key);
+    // The key may have moved focus to a pane in the other view.
+    app.sync_sidebar_mode();
+}
+
+fn dispatch_key(app: &mut App, key: KeyEvent) {
     if crate::input::route::is_toggle_editor_mode(&app.config.editor.toggle_mode_key, key) {
         crate::input::route::toggle_editor_mode(app);
         return;
@@ -194,7 +200,7 @@ fn handle_editor(app: &mut App, key: KeyEvent) -> KeyOutcome {
         // when the sidebar actually has focus — the vim engine in
         // the pane (NAV / EDIT) keeps `d`, `dw`, `dd` etc. for its
         // own operators.
-        if matches!(app.view, crate::app::AppView::Blocks) {
+        if matches!(app.view(), crate::app::AppView::Blocks) {
             if let Some(action) = crate::input::apply::blocks_view::resolve_tree_key(app, key) {
                 return KeyOutcome::Effect(action);
             }
@@ -207,7 +213,7 @@ fn handle_editor(app: &mut App, key: KeyEvent) -> KeyOutcome {
         crate::input::dispatch::dispatch(app, key);
         return KeyOutcome::Consumed;
     }
-    if matches!(app.view, crate::app::AppView::Blocks) {
+    if matches!(app.view(), crate::app::AppView::Blocks) {
         if let Some(action) = crate::input::apply::blocks_view::resolve_pane_key(app, key) {
             return KeyOutcome::Effect(action);
         }

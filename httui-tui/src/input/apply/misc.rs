@@ -138,7 +138,7 @@ pub(crate) fn apply_misc(app: &mut App, action: Action, recording: bool) {
             // same path Ctrl+S uses. Otherwise `:w` would try to
             // serialize the sub-doc (which is only the field text)
             // and leave the draft dirty.
-            if matches!(app.view, crate::app::AppView::Blocks) {
+            if matches!(app.view(), crate::app::AppView::Blocks) {
                 crate::input::dispatch::apply_action(
                     app,
                     crate::input::action::Action::BlocksSaveDraft,

@@ -326,6 +326,8 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
             crate::input::apply::settings_page::apply_settings_page(app, action)
         }
         Action::ToggleAppView
+        | Action::BlockOtherView
+        | Action::BlockOtherViewSplit
         | Action::BlocksPaneNextRegion
         | Action::BlocksPanePrevRegion
         | Action::BlocksPaneJumpRegion(_)

@@ -542,6 +542,7 @@ pub(crate) fn tree_open_in_split(app: &mut App, dir: crate::pane::SplitDir) {
         return;
     };
     let mut new_pane = tab.active_leaf().snapshot_clone();
+    new_pane.view = crate::app::AppView::Blocks;
     new_pane.block_selected = Some(target);
     new_pane.block_region = 0;
     new_pane.block_row = 0;
@@ -601,6 +602,84 @@ mod tests {
                 return;
             }
         }
+    }
+
+    fn leaf_views(app: &App) -> Vec<(crate::app::AppView, Option<BlockRef>)> {
+        app.active_tab()
+            .unwrap()
+            .root
+            .leaf_panes()
+            .iter()
+            .map(|p| (p.view, p.block_selected))
+            .collect()
+    }
+
+    const B: BlockRef = BlockRef {
+        file_idx: 0,
+        block_idx: 1,
+    };
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn sidebar_split_on_a_single_pane_opens_the_block_beside_it() {
+        use crate::app::AppView::Blocks;
+        let (mut app, _d, _v) = enter_blocks().await;
+        app.reveal_block(B);
+        tree_open_in_split(&mut app, crate::pane::SplitDir::Vertical);
+        assert_eq!(leaf_views(&app)[1], (Blocks, Some(B)));
+        assert_eq!(
+            app.active_pane().unwrap().block_selected,
+            Some(B),
+            "new pane focused"
+        );
+        assert_eq!(app.vim.mode, crate::vim::mode::Mode::Normal);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn picker_split_and_open_turn_a_doc_pane_into_blocks() {
+        use crate::app::AppView::{Blocks, Doc};
+        let (mut app, _d, _v) = enter_blocks().await;
+        crate::input::apply::window::apply_window_cmd(
+            &mut app,
+            crate::input::types::WindowCmd::SplitVertical,
+        );
+        app.set_view(Doc);
+        app.sync_sidebar_mode();
+        app.set_view(Blocks);
+        app.sync_sidebar_mode();
+        app.reveal_block(B);
+        tree_open_in_split(&mut app, crate::pane::SplitDir::Vertical);
+        let intent = app.blocks_workspace.as_ref().and_then(|w| w.pane_picker);
+        assert!(matches!(
+            intent.map(|i| i.action),
+            Some(PanePickerAction::SplitVertical)
+        ));
+        crate::input::apply::blocks_view::apply_blocks_view(
+            &mut app,
+            InputAction::BlocksPanePickerChoose(1),
+        );
+        assert_eq!(leaf_views(&app).len(), 3);
+        assert_eq!(
+            leaf_views(&app)[1],
+            (Blocks, Some(B)),
+            "split off the first pane"
+        );
+
+        // Open into a DOC pane: it switches to BLOCKS to show the block.
+        if let Some(tab) = app.active_tab_mut() {
+            tab.focused = vec![1];
+        }
+        app.set_view(Doc);
+        if let Some(ws) = app.blocks_workspace.as_mut() {
+            ws.pane_picker = Some(crate::app::PanePickerIntent {
+                target: B,
+                action: PanePickerAction::Open,
+            });
+        }
+        crate::input::apply::blocks_view::apply_blocks_view(
+            &mut app,
+            InputAction::BlocksPanePickerChoose(3),
+        );
+        assert_eq!(leaf_views(&app)[2].0, Blocks);
     }
 
     /// Multi-pane → arm picker with split intent (no split yet).

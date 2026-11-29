@@ -7,7 +7,7 @@ use crate::app::{App, AppView, StatusKind};
 use crate::buffer::{db_result, Cursor};
 
 pub(crate) fn cycle_result_set(app: &mut App, delta: isize) {
-    let switched = match app.view {
+    let switched = match app.view() {
         AppView::Blocks => cycle_in_blocks(app, delta),
         AppView::Doc => cycle_in_doc(app, delta),
     };

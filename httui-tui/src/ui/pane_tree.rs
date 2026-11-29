@@ -10,34 +10,54 @@ use ratatui::{
     Frame,
 };
 
-use crate::pane::{PaneNode, SplitDir};
+use crate::app::AppView;
+use crate::pane::{Pane, PaneNode, SplitDir};
 
-use super::blocks;
-use super::overlay::{self, VisualOverlay};
+use super::overlay;
 use super::{render_document, render_document_no_cursor};
 
-/// Recursively paint a pane tree into `area`. Each leaf's
-/// `viewport_height` is updated to match the rect it was given so
-/// motions like `Ctrl+D` know how far to jump on the next tick.
+/// What every leaf painter reads, DOC or BLOCKS. DOC leaves use the
+/// shared maps on `blocks` (connection names, result tabs, result
+/// scroll) plus the search / cursor flags here.
+pub(crate) struct PaneRenderCtx<'a> {
+    pub suppress_cursor: bool,
+    pub search_pattern: Option<&'a str>,
+    pub blocks: crate::ui::blocks_view::BlocksRenderCtx<'a>,
+}
+
+/// Recursively paint a pane tree into `area`, each leaf in its own
+/// view. Each leaf's `viewport_height` is updated to match the rect it
+/// was given so motions like `Ctrl+D` know how far to jump on the next
+/// tick.
 ///
 /// `focused_path` is the path from the current node to the focused
 /// leaf, or `None` if focus lives in another subtree. When the path is
 /// `Some([])` the current node *is* the focused leaf.
-#[allow(clippy::too_many_arguments)] // bundle into RenderContext if it grows further.
 pub(crate) fn render_pane_tree(
     frame: &mut Frame,
     area: Rect,
     node: &mut PaneNode,
     focused_path: Option<&[u8]>,
-    suppress_cursor: bool,
-    search_pattern: Option<&str>,
-    visual_overlay: Option<VisualOverlay>,
-    connection_names: &blocks::ConnectionNames,
-    result_viewport_top: &mut std::collections::HashMap<usize, u16>,
-    result_tabs: &std::collections::HashMap<
-        crate::buffer::block::BlockId,
-        crate::app::ResultPanelTab,
-    >,
+    ctx: &mut PaneRenderCtx<'_>,
+) {
+    // The pane picker numbers every leaf, DOC ones included: picking a
+    // DOC pane opens the block there in BLOCKS.
+    let picker = ctx
+        .blocks
+        .workspace
+        .is_some_and(|w| w.pane_picker.is_some());
+    let mut counter = 0usize;
+    walk(frame, area, node, focused_path, ctx, picker, &mut counter);
+}
+
+fn walk(
+    frame: &mut Frame,
+    area: Rect,
+    node: &mut PaneNode,
+    focused_path: Option<&[u8]>,
+    ctx: &mut PaneRenderCtx<'_>,
+    picker: bool,
+    counter: &mut usize,
 ) {
     if area.width == 0 || area.height == 0 {
         return;
@@ -47,53 +67,20 @@ pub(crate) fn render_pane_tree(
             pane.viewport_height = area.height;
             pane.viewport_width = area.width;
             let is_focused = matches!(focused_path, Some(p) if p.is_empty());
-            match pane.document.as_ref() {
-                Some(doc) => {
-                    if is_focused && !suppress_cursor {
-                        render_document(
-                            frame,
-                            area,
-                            doc,
-                            pane.viewport_top,
-                            pane.viewport_left,
-                            search_pattern,
-                            connection_names,
-                            result_viewport_top,
-                            result_tabs,
-                        );
-                    } else {
-                        render_document_no_cursor(
-                            frame,
-                            area,
-                            doc,
-                            pane.viewport_top,
-                            pane.viewport_left,
-                            search_pattern,
-                            connection_names,
-                            result_viewport_top,
-                            result_tabs,
-                        );
-                    }
-                    // Selection highlight only on the focused leaf —
-                    // visual mode is single-pane.
-                    if is_focused {
-                        if let Some(overlay) = visual_overlay {
-                            overlay::overlay_visual_selection(
-                                frame,
-                                area,
-                                doc,
-                                pane.viewport_top,
-                                pane.viewport_left,
-                                overlay,
-                            );
-                        }
-                    }
-                }
-                None => {
-                    // Empty pane — leave the area blank. A future iteration
-                    // could surface a `(no buffer)` hint here.
-                }
+            match pane.view {
+                AppView::Blocks => crate::ui::blocks_view::render_leaf(
+                    frame,
+                    area,
+                    pane,
+                    is_focused,
+                    &mut ctx.blocks,
+                ),
+                AppView::Doc => render_doc_leaf(frame, area, pane, is_focused, ctx),
             }
+            if picker {
+                crate::ui::blocks_view::paint_picker_overlay(frame, area, *counter + 1);
+            }
+            *counter += 1;
         }
         PaneNode::Split {
             direction,
@@ -105,9 +92,8 @@ pub(crate) fn render_pane_tree(
             draw_separator(frame, sep_rect, *direction);
             let (path_first, path_second) = match focused_path {
                 Some(p) if !p.is_empty() => {
-                    let head = p[0];
                     let rest = &p[1..];
-                    if head == 0 {
+                    if p[0] == 0 {
                         (Some(rest), None)
                     } else {
                         (None, Some(rest))
@@ -115,29 +101,60 @@ pub(crate) fn render_pane_tree(
                 }
                 _ => (None, None),
             };
-            render_pane_tree(
+            walk(frame, rect_a, first, path_first, ctx, picker, counter);
+            walk(frame, rect_b, second, path_second, ctx, picker, counter);
+        }
+    }
+}
+
+/// A DOC leaf: the document with its cursor (focused leaf, unless a
+/// prompt owns the cursor) and the visual selection. An empty pane
+/// stays blank.
+fn render_doc_leaf(
+    frame: &mut Frame,
+    area: Rect,
+    pane: &Pane,
+    is_focused: bool,
+    ctx: &mut PaneRenderCtx<'_>,
+) {
+    let Some(doc) = pane.document.as_ref() else {
+        return;
+    };
+    let b = &mut ctx.blocks;
+    if is_focused && !ctx.suppress_cursor {
+        render_document(
+            frame,
+            area,
+            doc,
+            pane.viewport_top,
+            pane.viewport_left,
+            ctx.search_pattern,
+            b.connection_names,
+            b.result_viewport_top,
+            b.result_tabs,
+        );
+    } else {
+        render_document_no_cursor(
+            frame,
+            area,
+            doc,
+            pane.viewport_top,
+            pane.viewport_left,
+            ctx.search_pattern,
+            b.connection_names,
+            b.result_viewport_top,
+            b.result_tabs,
+        );
+    }
+    if is_focused {
+        if let Some(overlay) = b.visual_overlay {
+            overlay::overlay_visual_selection(
                 frame,
-                rect_a,
-                first,
-                path_first,
-                suppress_cursor,
-                search_pattern,
-                visual_overlay,
-                connection_names,
-                result_viewport_top,
-                result_tabs,
-            );
-            render_pane_tree(
-                frame,
-                rect_b,
-                second,
-                path_second,
-                suppress_cursor,
-                search_pattern,
-                visual_overlay,
-                connection_names,
-                result_viewport_top,
-                result_tabs,
+                area,
+                doc,
+                pane.viewport_top,
+                pane.viewport_left,
+                overlay,
             );
         }
     }
@@ -259,7 +276,7 @@ mod tests {
     use std::collections::HashMap;
     use std::path::PathBuf;
 
-    type ConnectionNamesAlias = super::blocks::ConnectionNames;
+    type ConnectionNamesAlias = crate::ui::blocks::ConnectionNames;
 
     // ---- split_rect: pure math, no App / backend -------------------
 
@@ -346,27 +363,33 @@ mod tests {
         PaneNode::Leaf(Pane::new(doc(md), PathBuf::from("a.md")))
     }
 
-    fn render_tree(node: &mut PaneNode, focused: Option<&[u8]>, w: u16, h: u16) -> String {
+    /// Paint `node` with empty shared maps and no BLOCKS workspace.
+    fn paint(node: &mut PaneNode, focused: Option<&[u8]>, area: Rect, w: u16, h: u16) -> String {
         let backend = TestBackend::new(w, h);
         let mut terminal = Terminal::new(backend).unwrap();
         let names: ConnectionNamesAlias = HashMap::new();
         let mut rvt: HashMap<usize, u16> = HashMap::new();
         let result_tabs: HashMap<crate::buffer::block::BlockId, crate::app::ResultPanelTab> =
             HashMap::new();
+        let mut popup = None;
+        let vault = PathBuf::from("/tmp/vault");
         terminal
             .draw(|f| {
-                render_pane_tree(
-                    f,
-                    Rect::new(0, 0, w, h),
-                    node,
-                    focused,
-                    false,
-                    None,
-                    None,
-                    &names,
-                    &mut rvt,
-                    &result_tabs,
-                );
+                let mut ctx = PaneRenderCtx {
+                    suppress_cursor: false,
+                    search_pattern: None,
+                    blocks: crate::ui::blocks_view::BlocksRenderCtx {
+                        vault: &vault,
+                        workspace: None,
+                        connection_names: &names,
+                        result_tabs: &result_tabs,
+                        result_viewport_top: &mut rvt,
+                        visual_overlay: None,
+                        running: None,
+                        popup_cursor_cell: &mut popup,
+                    },
+                };
+                render_pane_tree(f, area, node, focused, &mut ctx);
             })
             .unwrap();
         let buf = terminal.backend().buffer().clone();
@@ -376,35 +399,40 @@ mod tests {
             .collect()
     }
 
+    fn render_tree(node: &mut PaneNode, focused: Option<&[u8]>, w: u16, h: u16) -> String {
+        paint(node, focused, Rect::new(0, 0, w, h), w, h)
+    }
+
     #[test]
     fn render_pane_tree_zero_area_is_a_noop() {
         let mut node = leaf_with_doc("hello\n");
-        // 0×0 area → early return, no panic, blank buffer.
-        let backend = TestBackend::new(1, 1);
-        let mut terminal = Terminal::new(backend).unwrap();
-        let names: ConnectionNamesAlias = HashMap::new();
-        let mut rvt: HashMap<usize, u16> = HashMap::new();
-        let result_tabs: HashMap<crate::buffer::block::BlockId, crate::app::ResultPanelTab> =
-            HashMap::new();
-        terminal
-            .draw(|f| {
-                render_pane_tree(
-                    f,
-                    Rect::new(0, 0, 0, 0),
-                    &mut node,
-                    Some(&[]),
-                    false,
-                    None,
-                    None,
-                    &names,
-                    &mut rvt,
-                    &result_tabs,
-                );
-            })
-            .unwrap();
-        // Nothing painted.
-        let buf = terminal.backend().buffer().clone();
-        assert_eq!(buf.cell((0, 0)).unwrap().symbol(), " ");
+        let text = paint(&mut node, Some(&[]), Rect::new(0, 0, 0, 0), 1, 1);
+        assert_eq!(text, " ", "nothing painted");
+    }
+
+    #[test]
+    fn each_leaf_paints_in_its_own_view() {
+        let mut blocks = Pane::new(doc("RIGHTDOC\n"), PathBuf::from("a.md"));
+        blocks.view = AppView::Blocks;
+        let mut node = PaneNode::Split {
+            direction: SplitDir::Vertical,
+            ratio: 0.5,
+            first: Box::new(leaf_with_doc("LEFTDOC\n")),
+            second: Box::new(PaneNode::Leaf(blocks)),
+        };
+        let text = render_tree(&mut node, Some(&[1]), 100, 8);
+        assert!(
+            text.contains("LEFTDOC"),
+            "DOC leaf paints its note: {text:?}"
+        );
+        assert!(
+            !text.contains("RIGHTDOC"),
+            "BLOCKS leaf hides the note: {text:?}"
+        );
+        assert!(
+            text.contains("Select a block"),
+            "BLOCKS empty state: {text:?}"
+        );
     }
 
     #[test]

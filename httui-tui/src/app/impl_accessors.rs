@@ -32,6 +32,18 @@ impl App {
         self.active_tab_mut().map(|t| t.active_leaf_mut())
     }
 
+    /// View of the focused pane: what keys, the sidebar and the status
+    /// bar act on. DOC when no pane exists.
+    pub fn view(&self) -> crate::app::AppView {
+        self.active_pane().map(|p| p.view).unwrap_or_default()
+    }
+
+    pub fn set_view(&mut self, view: crate::app::AppView) {
+        if let Some(pane) = self.active_pane_mut() {
+            pane.view = view;
+        }
+    }
+
     /// The document the vim engine should operate on right now. When
     /// the row-detail modal is open this returns the modal's body
     /// `Document`, so motions, search, visual, yank — every read
@@ -54,7 +66,7 @@ impl App {
         // search, visual, undo, every read pathway. Mirrors the
         // detail-modal redirect above. The redirect only activates
         // when `App.view` is `Blocks` so DOC view stays untouched.
-        if matches!(self.view, crate::app::AppView::Blocks) {
+        if matches!(self.view(), crate::app::AppView::Blocks) {
             if let Some(pane) = self.active_pane() {
                 if let Some(edit) = pane.block_edit.as_ref() {
                     return Some(&edit.doc);
@@ -90,7 +102,7 @@ impl App {
         // BLOCKS EDIT redirect — same logic as the read-only `document`
         // getter; the engine writes into the field's sub-Document,
         // commit flushes that into the draft on Esc.
-        if matches!(self.view, crate::app::AppView::Blocks)
+        if matches!(self.view(), crate::app::AppView::Blocks)
             && self.active_pane().is_some_and(|p| p.block_edit.is_some())
         {
             return self
@@ -245,7 +257,7 @@ impl App {
         {
             return false;
         }
-        if matches!(self.view, crate::app::AppView::Blocks) {
+        if matches!(self.view(), crate::app::AppView::Blocks) {
             return self
                 .active_pane()
                 .map(|p| p.block_edit.is_some())

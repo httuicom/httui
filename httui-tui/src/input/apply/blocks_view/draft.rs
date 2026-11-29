@@ -1,15 +1,5 @@
 use super::*;
 
-pub(crate) fn discard_all_drafts(app: &mut App) {
-    let Some(tab) = app.active_tab_mut() else {
-        return;
-    };
-    walk_panes_mut(&mut tab.root, &mut |pane| {
-        pane.block_draft = None;
-        pane.block_edit = None;
-    });
-}
-
 /// Ctrl+S: serialize every dirty pane in the focused tab back into its
 /// `.md` via `write_note`, then clear the draft. Saving is per-pane
 /// (not per-tab) so two panes editing different files both flush.
@@ -27,6 +17,7 @@ pub(crate) fn save_draft(app: &mut App) {
     }
     let vault = app.vault_path.clone();
     let mut saved = 0usize;
+    let mut written: Vec<std::path::PathBuf> = Vec::new();
     let mut failed: Vec<String> = Vec::new();
     for (path, line_start) in dirty {
         // Re-borrow per pane to satisfy the borrow checker — each pane
@@ -38,6 +29,10 @@ pub(crate) fn save_draft(app: &mut App) {
         match save_block_to_disk(&vault, &draft_path, line_start, &draft_block) {
             Ok(_) => {
                 saved += 1;
+                let rel = crate::app::vault_relative(&vault, &draft_path);
+                if !written.contains(&rel) {
+                    written.push(rel);
+                }
             }
             Err(e) => {
                 tracing::warn!(error = %e, "blocks-view save failed");
@@ -54,11 +49,6 @@ pub(crate) fn save_draft(app: &mut App) {
             format!("save failed: {}", failed.join("; ")),
         );
     } else if saved > 0 {
-        // Rebuild the index so the sidebar reflects fresh aliases /
-        // header counts after the save. Keep selection by ref.
-        if let Some(ws) = app.blocks_workspace.as_mut() {
-            ws.index = BlockIndex::build(&vault);
-        }
         app.set_status(
             StatusKind::Info,
             if saved == 1 {
@@ -67,6 +57,11 @@ pub(crate) fn save_draft(app: &mut App) {
                 format!("saved {saved} blocks")
             },
         );
+    }
+    // DOC panes on the same notes reload; the index (sidebar, cards)
+    // follows fresh aliases and positions. Selection is kept by ref.
+    for rel in written {
+        app.note_written(&rel);
     }
 }
 

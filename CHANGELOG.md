@@ -9,10 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **TUI**: DOC and BLOCKS are now per pane, so a note and one of its blocks can sit side by side. On a block in DOC, `go` (`Alt-O` in standard mode) shows it in BLOCKS in the same pane and `gO` (`Alt-V`) opens it in a new pane to the right; from a BLOCKS pane the same keys go back to the block's place in the note. The sidebar follows the focused pane (files beside DOC, blocks beside BLOCKS) and the session remembers each pane's view.
 - **TUI**: `httui update` installs the latest release from the terminal, without opening the desktop app. It replaces the macOS `.app` bundle or the AppImage in place, or hands the `.deb` / `.rpm` to `dpkg` / `rpm` through `sudo`. Downloads are checked against the desktop updater's signing key before anything is installed. `httui update --check` only reports whether a newer release exists, and `--force` reinstalls the current release. Other installs (Windows, `cargo install`, source builds) get a link to the release page.
+
+### Changed
+
+- **TUI**: `Alt-M` flips only the focused pane between DOC and BLOCKS instead of the whole window.
 
 ### Fixed
 
+- **TUI**: saving a note (`:w`) or a block (`Ctrl-S`) reloads the other panes showing the same note, keeping their cursor; panes with unsaved edits keep them and the status bar warns.
 - **TUI**: the response of a POST / PUT / PATCH / DELETE request is kept like a GET's, so reopening the note shows the block's last result instead of an empty response.
 
 ## [0.4.7] - 2026-11-29

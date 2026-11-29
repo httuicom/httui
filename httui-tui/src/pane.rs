@@ -70,6 +70,10 @@ pub struct Pane {
     /// the target slot into the pane. DOC view ignores this strip.
     pub block_tabs: Vec<BlockTab>,
     pub block_tab_active: usize,
+    /// How this pane renders and takes keys: the document (DOC) or the
+    /// selected block's cards (BLOCKS). Per pane, so a note and one of
+    /// its blocks can sit side by side.
+    pub view: crate::app::AppView,
 }
 
 // `BlockTab` + the BLOCKS-view tab-strip helpers (`swap_to_tab`,
@@ -96,6 +100,7 @@ impl Pane {
             block_draft: None,
             block_tabs: vec![BlockTab::empty()],
             block_tab_active: 0,
+            view: crate::app::AppView::Doc,
         }
     }
 
@@ -118,6 +123,7 @@ impl Pane {
             // starts empty and only gets populated on the first swap.
             block_tabs: vec![BlockTab::empty()],
             block_tab_active: 0,
+            view: crate::app::AppView::Doc,
         }
     }
 
@@ -196,6 +202,7 @@ impl Pane {
             // its own tab strip, independent from the source's.
             block_tabs: vec![BlockTab::empty()],
             block_tab_active: 0,
+            view: self.view,
         }
     }
 }

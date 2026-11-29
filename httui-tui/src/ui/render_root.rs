@@ -170,34 +170,15 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     // result table writes back its scroll offset).
     let active_idx = app.tabs.active;
     let workspace_snap = app.blocks_workspace.clone();
-    let running_snap = if matches!(app.view, crate::app::AppView::Blocks) {
-        crate::ui::running_chip_label(app)
-    } else {
-        None
-    };
+    let running_snap = crate::ui::running_chip_label(app);
     let mut popup_cursor_cell: Option<(u16, u16)> = None;
     let result_viewport_top = &mut app.result_viewport_top;
-    if matches!(app.view, crate::app::AppView::Blocks) {
-        if let Some(tab) = app.tabs.tabs.get_mut(active_idx) {
-            let focused = tab.focused.clone();
-            let mut ctx = crate::ui::blocks_view::BlocksRenderCtx {
-                vault: &vault,
-                workspace: workspace_snap.as_ref(),
-                connection_names: &connection_names,
-                result_tabs: &result_tabs_snapshot,
-                result_viewport_top,
-                visual_overlay,
-                running: running_snap,
-                popup_cursor_cell: &mut popup_cursor_cell,
-            };
-            crate::ui::blocks_view::render(frame, editor_area, &mut tab.root, &focused, &mut ctx);
-        }
-    } else if let Some(tab) = app.tabs.tabs.get_mut(active_idx) {
+    if let Some(tab) = app.tabs.tabs.get_mut(active_idx) {
         let focused = tab.focused.clone();
-        if matches!(tab.root, PaneNode::Leaf(ref p) if p.document.is_none())
+        if matches!(tab.root, PaneNode::Leaf(ref p) if p.document.is_none() && p.view == crate::app::AppView::Doc)
             && tab.leaf_count() == 1
         {
-            // Single empty leaf — keep the friendly "vault has no
+            // Single empty DOC leaf — keep the friendly "vault has no
             // files" placeholder.
             render_empty_state_inline(frame, editor_area, &vault);
             if let PaneNode::Leaf(ref mut p) = tab.root {
@@ -205,17 +186,26 @@ pub fn render(frame: &mut Frame, app: &mut App) {
                 p.viewport_width = editor_area.width;
             }
         } else {
+            let mut ctx = crate::ui::pane_tree::PaneRenderCtx {
+                suppress_cursor,
+                search_pattern: search_pattern.as_deref(),
+                blocks: crate::ui::blocks_view::BlocksRenderCtx {
+                    vault: &vault,
+                    workspace: workspace_snap.as_ref(),
+                    connection_names: &connection_names,
+                    result_tabs: &result_tabs_snapshot,
+                    result_viewport_top,
+                    visual_overlay,
+                    running: running_snap,
+                    popup_cursor_cell: &mut popup_cursor_cell,
+                },
+            };
             render_pane_tree(
                 frame,
                 editor_area,
                 &mut tab.root,
                 Some(focused.as_slice()),
-                suppress_cursor,
-                search_pattern.as_deref(),
-                visual_overlay,
-                &connection_names,
-                result_viewport_top,
-                &result_tabs_snapshot,
+                &mut ctx,
             );
         }
     } else {

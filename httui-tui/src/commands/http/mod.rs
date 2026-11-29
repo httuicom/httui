@@ -250,7 +250,7 @@ pub fn handle_http_block_result(
             // first line), so suppress the global toast there — the
             // global status bar is for app-wide signals, not block
             // output.
-            if !matches!(app.view, crate::app::AppView::Blocks) {
+            if !matches!(app.view(), crate::app::AppView::Blocks) {
                 app.set_status(
                     StatusKind::Info,
                     format!(
@@ -431,6 +431,63 @@ mod tests {
         let s = app.status_message.as_ref().expect("status");
         // Could be ref error or "no event sender" if test environment differs.
         assert!(s.text.contains("ghost") || s.text.contains("not found") || s.text.contains("URL"));
+    }
+
+    /// One-shot local HTTP server answering `200 OK` with a tiny JSON
+    /// body; returns its base URL.
+    async fn serve_once() -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            if let Ok((mut sock, _)) = listener.accept().await {
+                let mut buf = [0u8; 2048];
+                let _ = sock.read(&mut buf).await;
+                let body = "{\"ok\":true}";
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    /// Run the block against a local server and fold the result in,
+    /// with the focused pane in `view`.
+    async fn run_against_local_server(view: crate::app::AppView) -> App {
+        let url = serve_once().await;
+        let md = format!("```http alias=a\nGET {url}/x\n```\n");
+        let (mut app, idx, _d, _v) = app_with_block(&md).await;
+        app.set_view(view);
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        app.event_sender = Some(tx);
+        apply_run_http_block(&mut app, idx);
+        assert!(app.running_query.is_some(), "the run is in flight");
+        let outcome = loop {
+            match tokio::time::timeout(std::time::Duration::from_secs(10), rx.recv()).await {
+                Ok(Some(crate::event::AppEvent::HttpBlockResult { outcome, .. })) => break outcome,
+                Ok(Some(_)) => continue,
+                other => panic!("no result: {other:?}"),
+            }
+        };
+        handle_http_block_result(&mut app, idx, outcome);
+        app
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_run_reports_in_the_status_bar_only_in_doc_view() {
+        let doc = run_against_local_server(crate::app::AppView::Doc).await;
+        let msg = doc.status_message.as_ref().expect("DOC shows the toast");
+        assert!(msg.text.contains("200"), "{}", msg.text);
+        assert!(doc.running_query.is_none());
+
+        let blocks = run_against_local_server(crate::app::AppView::Blocks).await;
+        assert!(
+            blocks.status_message.is_none(),
+            "BLOCKS shows the summary in the response card instead"
+        );
     }
 
     #[tokio::test(flavor = "multi_thread")]

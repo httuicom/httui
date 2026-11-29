@@ -203,6 +203,23 @@ const SECTIONS: &[Section] = &[
         ],
     },
     Section {
+        title: "Views (DOC / BLOCKS, per pane)",
+        entries: &[
+            Entry {
+                chord: "Alt-M",
+                label: "flip the focused pane between DOC and BLOCKS",
+            },
+            Entry {
+                chord: "go  (Alt-O)",
+                label: "block under the cursor in the other view, this pane",
+            },
+            Entry {
+                chord: "gO  (Alt-V)",
+                label: "same, in a new pane to the right",
+            },
+        ],
+    },
+    Section {
         title: "Help & misc",
         entries: &[
             Entry {
@@ -387,6 +404,8 @@ mod tests {
             "gC  (Alt-P)",
             "connections page",
             "g) / g(",
+            "go  (Alt-O)",
+            "gO  (Alt-V)",
         ] {
             assert!(text.contains(needle), "missing {needle:?} in help");
         }

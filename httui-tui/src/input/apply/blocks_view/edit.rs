@@ -106,7 +106,7 @@ pub(crate) fn commit_edit(app: &mut App) {
 /// has no `block_edit`), so the executor / cache / refs machinery
 /// works without forking.
 pub(crate) fn run_focused_block(app: &mut App) {
-    if !matches!(app.view, AppView::Blocks) {
+    if !matches!(app.view(), AppView::Blocks) {
         return;
     }
     // Sync sub-doc → draft → pane.document in memory WITHOUT closing
@@ -414,7 +414,7 @@ mod tests {
         if let Some(leaf) = app.active_pane_mut() {
             *leaf = Pane::new(doc, PathBuf::from("note.md"));
         }
-        app.view = AppView::Blocks;
+        app.set_view(AppView::Blocks);
         app.blocks_workspace = Some(BlocksWorkspace::new(BlockIndex::build(&app.vault_path)));
         (app, data, vault)
     }
@@ -447,7 +447,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn run_focused_block_skips_in_doc_view() {
         let (mut app, _d, _v) = fixture("hello\n").await;
-        app.view = AppView::Doc;
+        app.set_view(AppView::Doc);
         run_focused_block(&mut app);
         // No panic — DOC view bails out before touching the runner.
     }

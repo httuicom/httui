@@ -19,26 +19,25 @@ use crate::pane_tabs::BlockTab;
 
 struct Ctx<'a> {
     vault: &'a Path,
+    /// View for panes saved without their own.
+    fallback_view: AppView,
     index: Option<&'a BlockIndex>,
     pool: &'a SqlitePool,
     env_store: &'a Arc<EnvironmentsStore>,
 }
 
 pub fn restore(app: &mut App, snap: &VaultSession) {
-    let target_view = if snap.last_view == VIEW_BLOCKS {
-        AppView::Blocks
-    } else {
-        AppView::Doc
-    };
+    let fallback_view = parse_view(Some(snap.last_view.as_str()));
     let vault = app.vault_path.clone();
     app.tree.visible = snap.sidebar_open;
 
-    // The block index resolves BLOCKS selections; it is needed even in
-    // DOC view so per-pane selections survive the next toggle.
-    let index = (matches!(target_view, AppView::Blocks)
-        || snap.blocks.is_some()
-        || snap.tabs.iter().any(|t| pane_has_block(&t.root)))
-    .then(|| BlockIndex::build(&vault));
+    // The block index resolves BLOCKS selections; it is needed even for
+    // DOC panes so their selections survive the next toggle.
+    let any_blocks =
+        fallback_view == AppView::Blocks || snap.tabs.iter().any(|t| pane_has_blocks_view(&t.root));
+    let index =
+        (any_blocks || snap.blocks.is_some() || snap.tabs.iter().any(|t| pane_has_block(&t.root)))
+            .then(|| BlockIndex::build(&vault));
 
     if let Some(index) = index.as_ref() {
         let mut ws = BlocksWorkspace::new(index.clone());
@@ -57,16 +56,13 @@ pub fn restore(app: &mut App, snap: &VaultSession) {
             }
         }
         app.blocks_workspace = Some(ws);
-        if matches!(target_view, AppView::Blocks) {
-            app.tree.block_index = Some(index.clone());
-        }
     }
-    app.view = target_view;
 
     let pool = app.pool_manager.app_pool().clone();
     let env_store = app.environments_store.clone();
     let ctx = Ctx {
         vault: &vault,
+        fallback_view,
         index: index.as_ref(),
         pool: &pool,
         env_store: &env_store,
@@ -89,7 +85,24 @@ pub fn restore(app: &mut App, snap: &VaultSession) {
     }
 
     app.tree.expanded = snap.tree_expanded.iter().cloned().collect();
+    app.tree.block_index = None;
+    app.sync_sidebar_mode();
     app.tree.refresh(&vault);
+}
+
+fn parse_view(name: Option<&str>) -> AppView {
+    if name == Some(VIEW_BLOCKS) {
+        AppView::Blocks
+    } else {
+        AppView::Doc
+    }
+}
+
+fn pane_has_blocks_view(node: &PaneSnapshot) -> bool {
+    match node {
+        PaneSnapshot::Leaf(leaf) => leaf.view.as_deref() == Some(VIEW_BLOCKS),
+        PaneSnapshot::Split(s) => pane_has_blocks_view(&s.first) || pane_has_blocks_view(&s.second),
+    }
 }
 
 fn pane_has_block(node: &PaneSnapshot) -> bool {
@@ -134,6 +147,10 @@ fn restore_pane(snap: &PaneSnapshot, ctx: &Ctx) -> PaneNode {
 
 fn restore_leaf(leaf: &LeafSnapshot, ctx: &Ctx) -> Pane {
     let mut pane = Pane::empty();
+    pane.view = match leaf.view.as_deref() {
+        Some(name) => parse_view(Some(name)),
+        None => ctx.fallback_view,
+    };
     if leaf.slots.is_empty() {
         return pane;
     }
@@ -185,7 +202,7 @@ fn restore_slot(snap: &SlotSnapshot, ctx: &Ctx) -> BlockTab {
 /// segment it pointed at no longer exists / changed kind. A result-row
 /// cursor comes back on the block itself: result rows are rebuilt from
 /// the cache and may not exist anymore.
-pub(super) fn clamp_cursor(doc: &Document, snap: CursorSnapshot) -> Option<Cursor> {
+pub(crate) fn clamp_cursor(doc: &Document, snap: CursorSnapshot) -> Option<Cursor> {
     let segment_idx = snap.segment as usize;
     let pos = snap.pos as usize;
     match (doc.segments().get(segment_idx)?, snap.kind) {
