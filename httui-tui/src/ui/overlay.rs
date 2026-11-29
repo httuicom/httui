@@ -22,6 +22,31 @@ pub(crate) struct VisualOverlay {
     pub linewise: bool,
 }
 
+/// The selection to paint for the focused editor surface: vim VISUAL /
+/// VISUAL LINE from the anchor on `VimState`, or the standard-mode
+/// Shift+arrow selection.
+pub(crate) fn current_visual_overlay(app: &crate::app::App) -> Option<VisualOverlay> {
+    use crate::vim::mode::Mode;
+    match (app.vim.mode, app.vim.visual_anchor) {
+        (Mode::Visual, Some(anchor)) => Some(VisualOverlay {
+            anchor,
+            linewise: false,
+        }),
+        (Mode::VisualLine, Some(anchor)) => Some(VisualOverlay {
+            anchor,
+            linewise: true,
+        }),
+        _ => crate::input::apply::standard_sel::standard_overlay_anchor(
+            app.config.editor.mode,
+            app.standard.anchor,
+        )
+        .map(|anchor| VisualOverlay {
+            anchor,
+            linewise: false,
+        }),
+    }
+}
+
 /// Paint a bg highlight under the active visual selection. Charwise:
 /// inclusive char range `[min, max]`. Linewise: every cell of every
 /// line from `min(line)` to `max(line)`. Cross-segment selections are

@@ -14,6 +14,7 @@ mod clone_form;
 /// route keys through the vim engine over a read-only sub-`Document`,
 /// so they live apart from the simple per-variant dispatch table.
 mod detail;
+mod form_keys;
 /// Git-specific modal handlers — split out of `handlers.rs` to keep
 /// that file under the size gate.
 mod git;
@@ -25,6 +26,7 @@ mod util;
 
 use crate::input::action::Action;
 use crossterm::event::KeyEvent;
+pub(crate) use form_keys::field_action as form_field_action;
 use handlers::*;
 use settings_handler::settings_page_handle_key;
 
@@ -211,16 +213,19 @@ impl Modal {
             Modal::EnvironmentPicker(_) => environment_picker_handle_key(key),
             Modal::ConnectionPicker(_) => connection_picker_handle_key(key),
             Modal::Connections(_) => connections_page_handle_key(key),
-            Modal::ConnectionForm(s) => connection_form_handle_key(s, key),
             Modal::EnvsPage(s) => envs_page_handle_key(s.focus, key),
-            Modal::EnvForm(_) => env_form_handle_key(key),
-            Modal::VarForm(s) => var_form_handle_key(s.focus, key),
-            Modal::EnvCloneForm(s) => clone_form::env_clone_form_handle_key(s.focus, key),
+            // Forms need the vim state to tell NORMAL from INSERT —
+            // routed through `handle_key_with_ctx`.
+            Modal::EnvForm(_)
+            | Modal::VarForm(_)
+            | Modal::EnvCloneForm(_)
+            | Modal::ConnectionForm(_)
+            | Modal::VaultCreateForm(_)
+            | Modal::VaultCloneForm(_)
+            | Modal::VaultMissingSecrets(_)
+            | Modal::DbSettings(_) => ModalOutcome::Continue,
             Modal::VaultPicker(_) => vault_picker_handle_key(key),
-            Modal::VaultCreateForm(s) => vault_create_form_handle_key(s.focus, key),
-            Modal::VaultCloneForm(s) => vault_clone_form_handle_key(s.focus, key),
             Modal::VaultOpenPicker(_) => vault_open_picker_handle_key(key),
-            Modal::VaultMissingSecrets(s) => vault_missing_secrets_handle_key(s.editing, key),
             Modal::DbRowDetail(_) | Modal::HttpResponseDetail(_) => ModalOutcome::Continue,
             Modal::Prompt(kind, _) => prompt_handle_key(*kind, key),
             Modal::ContentSearch(_) => {
@@ -234,9 +239,6 @@ impl Modal {
                     Some(action) => ModalOutcome::Emit(action),
                     None => ModalOutcome::Forward,
                 }
-            }
-            Modal::DbSettings(_) => {
-                ModalOutcome::Emit(crate::input::parser::modals::parse_db_settings_modal(key))
             }
             Modal::GitSetUpstreamConfirm(_) => git::set_upstream_confirm_handle_key(key),
             Modal::GitBranchPicker(_) => git::branch_picker_handle_key(key),
@@ -261,7 +263,45 @@ impl Modal {
         match self {
             Modal::DbRowDetail(_) => detail::db_row_handle_key(key, ctx),
             Modal::HttpResponseDetail(_) => detail::http_response_handle_key(key, ctx),
+            Modal::EnvForm(_) => env_form_handle_key(key, ctx),
+            Modal::VarForm(s) => var_form_handle_key(s.focus, key, ctx),
+            Modal::EnvCloneForm(s) => clone_form::env_clone_form_handle_key(s.focus, key, ctx),
+            Modal::ConnectionForm(s) => connection_form_handle_key(s.focus, key, ctx),
+            Modal::VaultCreateForm(_) => vault_create_form_handle_key(key, ctx),
+            Modal::VaultCloneForm(_) => vault_clone_form_handle_key(key, ctx),
+            Modal::VaultMissingSecrets(s) => vault_missing_secrets_handle_key(s.editing, key, ctx),
+            Modal::DbSettings(_) => db_settings_handle_key(key, ctx),
             _ => self.handle_key(key),
+        }
+    }
+
+    /// The open [`TextInput`] of a form's focused field — the engine
+    /// edits it through the `App::document_mut` redirect.
+    pub fn text_input(&self) -> Option<&crate::app::TextInput> {
+        match self {
+            Modal::EnvForm(s) => s.input.as_ref(),
+            Modal::VarForm(s) => s.input.as_ref(),
+            Modal::EnvCloneForm(s) => s.input.as_ref(),
+            Modal::ConnectionForm(s) => s.input.as_ref(),
+            Modal::VaultCreateForm(s) => s.input.as_ref(),
+            Modal::VaultCloneForm(s) => s.input.as_ref(),
+            Modal::VaultMissingSecrets(s) => s.input.as_ref(),
+            Modal::DbSettings(s) => s.input.as_ref(),
+            _ => None,
+        }
+    }
+
+    pub fn text_input_mut(&mut self) -> Option<&mut crate::app::TextInput> {
+        match self {
+            Modal::EnvForm(s) => s.input.as_mut(),
+            Modal::VarForm(s) => s.input.as_mut(),
+            Modal::EnvCloneForm(s) => s.input.as_mut(),
+            Modal::ConnectionForm(s) => s.input.as_mut(),
+            Modal::VaultCreateForm(s) => s.input.as_mut(),
+            Modal::VaultCloneForm(s) => s.input.as_mut(),
+            Modal::VaultMissingSecrets(s) => s.input.as_mut(),
+            Modal::DbSettings(s) => s.input.as_mut(),
+            _ => None,
         }
     }
 

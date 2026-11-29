@@ -21,6 +21,7 @@ pub fn render(
     frame: &mut Frame,
     editor_area: Rect,
     state: &VaultMissingSecretsState,
+    overlay: Option<crate::ui::VisualOverlay>,
 ) -> Option<(u16, u16)> {
     let popup = compute_popup_rect(editor_area, state);
     let bg_style = Style::default()
@@ -185,6 +186,13 @@ pub fn render(
     };
     frame.render_widget(Paragraph::new(footer).style(bg_style), footer_area);
 
+    if let Some(input) = state.input.as_ref() {
+        // Masked, like the env var form: never painted in clear.
+        let style = Style::default()
+            .fg(crate::ui::palette::foreground())
+            .bg(crate::ui::palette::popup_bg());
+        return crate::ui::render_field(frame, value_input_area, input, true, style, overlay);
+    }
     if state.editing {
         let buffer = focused_value;
         let x = value_input_area.x + buffer.chars().count() as u16;
@@ -267,10 +275,11 @@ mod tests {
             items: vec![row("API_TOKEN"), row("DB_PWD")],
             selected: 0,
             editing: false,
+            input: None,
         };
         terminal
             .draw(|f| {
-                render(f, f.area(), &state);
+                render(f, f.area(), &state, None);
             })
             .unwrap();
         let painted = dump(&terminal);
@@ -288,17 +297,22 @@ mod tests {
             items: vec![row_with_value("TOKEN", "abc")],
             selected: 0,
             editing: true,
+            input: Some(crate::app::TextInput::new(
+                "abc",
+                crate::app::EditSubMode::Insert,
+            )),
         };
         let mut cursor = None;
         terminal
             .draw(|f| {
-                cursor = render(f, f.area(), &state);
+                cursor = render(f, f.area(), &state, None);
             })
             .unwrap();
         assert!(cursor.is_some(), "cursor reported in editing mode");
         let painted = dump(&terminal);
         assert!(painted.contains("save"));
-        assert!(painted.contains("•"), "value masked with bullets");
+        assert!(painted.contains("•••"), "value masked with bullets");
+        assert!(!painted.contains("abc"), "never painted in clear");
     }
 
     #[test]
@@ -309,10 +323,11 @@ mod tests {
             items: vec![row("TOKEN")],
             selected: 0,
             editing: false,
+            input: None,
         };
         terminal
             .draw(|f| {
-                render(f, f.area(), &state);
+                render(f, f.area(), &state, None);
             })
             .unwrap();
         assert!(dump(&terminal).contains("(empty"));
@@ -328,10 +343,11 @@ mod tests {
             items: vec![saved_row],
             selected: 0,
             editing: false,
+            input: None,
         };
         terminal
             .draw(|f| {
-                render(f, f.area(), &state);
+                render(f, f.area(), &state, None);
             })
             .unwrap();
         let painted = dump(&terminal);
@@ -344,6 +360,7 @@ mod tests {
             items: vec![row("token-a"), row("token-b")],
             selected: 0,
             editing: false,
+            input: None,
         };
         let area = Rect {
             x: 0,

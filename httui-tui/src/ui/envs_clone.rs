@@ -21,6 +21,7 @@ pub fn render_env_clone_form(
     frame: &mut Frame,
     editor_area: Rect,
     state: &EnvCloneFormState,
+    overlay: Option<crate::ui::VisualOverlay>,
 ) -> Option<(u16, u16)> {
     let area = centered(editor_area, 64, 22);
     let bg = Style::default()
@@ -143,14 +144,17 @@ pub fn render_env_clone_form(
         .wrap(Wrap { trim: false });
     frame.render_widget(footer_p, footer_area);
 
-    if name_focused {
-        Some((
-            inner_pad.x + state.name.cursor_col() as u16,
-            inner_pad.y + 1,
-        ))
-    } else {
-        None
-    }
+    let input = state.input.as_ref()?;
+    let field = Rect {
+        x: inner_pad.x,
+        y: inner_pad.y.saturating_add(1),
+        width: inner_pad.width.saturating_sub(1),
+        height: 1,
+    };
+    let style = Style::default()
+        .fg(crate::ui::palette::foreground())
+        .bg(crate::ui::palette::popup_bg());
+    crate::ui::render_field(frame, field, input, false, style, overlay)
 }
 
 fn render_clone_var_list(frame: &mut Frame, area: Rect, state: &EnvCloneFormState, focused: bool) {
@@ -232,7 +236,7 @@ mod tests {
         let mut terminal = Terminal::new(backend).unwrap();
         terminal
             .draw(|f| {
-                render_env_clone_form(f, Rect::new(0, 0, w, h), state);
+                render_env_clone_form(f, Rect::new(0, 0, w, h), state, None);
             })
             .unwrap();
         let buf = terminal.backend().buffer().clone();
@@ -267,6 +271,7 @@ mod tests {
             selected_var: 0,
             focus: EnvCloneFormFocus::Name,
             error: None,
+            input: None,
         }
     }
 

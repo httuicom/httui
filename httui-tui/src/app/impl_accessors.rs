@@ -45,6 +45,10 @@ impl App {
         if let Some(state) = self.http_response_detail() {
             return Some(&state.doc);
         }
+        // A form field being edited (see `app::form_input`).
+        if let Some(input) = self.modal.as_ref().and_then(|m| m.text_input()) {
+            return Some(&input.doc);
+        }
         // BLOCKS EDIT: when the focused pane is editing a field, the
         // engine should see the field's sub-Document — vim motions,
         // search, visual, undo, every read pathway. Mirrors the
@@ -76,6 +80,13 @@ impl App {
         if self.http_response_detail().is_some() {
             return self.http_response_detail_mut().map(|s| &mut s.doc);
         }
+        if self.form_input_active() {
+            return self
+                .modal
+                .as_mut()
+                .and_then(|m| m.text_input_mut())
+                .map(|t| &mut t.doc);
+        }
         // BLOCKS EDIT redirect — same logic as the read-only `document`
         // getter; the engine writes into the field's sub-Document,
         // commit flushes that into the draft on Esc.
@@ -103,6 +114,9 @@ impl App {
         }
         if let Some(state) = self.http_response_detail() {
             return state.viewport_height;
+        }
+        if self.form_input_active() {
+            return 1;
         }
         self.active_pane().map(|p| p.viewport_height).unwrap_or(0)
     }

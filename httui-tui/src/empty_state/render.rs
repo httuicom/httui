@@ -26,8 +26,8 @@ pub fn render(frame: &mut Frame, state: &BootstrapState) -> Option<(u16, u16)> {
             render_cards(frame, area, state.selected_card);
             None
         }
-        Screen::Create(form) => crate::ui::vault_create_form::render(frame, area, form),
-        Screen::Clone(form) => crate::ui::vault_clone_form::render(frame, area, form),
+        Screen::Create(form) => crate::ui::vault_create_form::render(frame, area, form, None),
+        Screen::Clone(form) => crate::ui::vault_clone_form::render(frame, area, form, None),
         Screen::Open(picker) => {
             crate::ui::vault_open_picker::render(frame, area, picker);
             None

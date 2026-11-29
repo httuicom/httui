@@ -1,11 +1,48 @@
-//! V4 P5 (2026-05-23): clone-env form handlers. Extraído de
-//! `apply/envs_page.rs` pra manter cada arquivo abaixo do limite
-//! 600L do DoD (TUI Vim Monolith Split). Sem mudança de comportamento.
+//! Clone-env form: open, focus, checklist edits and submit.
 
-use crate::app::{App, CloneVarRow, EnvCloneFormFocus, EnvCloneFormState, StatusKind};
+use crate::app::form_input;
+use crate::app::{App, CloneVarRow, EditSubMode, EnvCloneFormFocus, EnvCloneFormState, StatusKind};
+use crate::input::action::Action;
 use crate::vim::lineedit::LineEdit;
-use crate::vim::mode::Mode;
 use httui_core::vault_config::SetVarInput;
+
+pub(crate) fn apply_clone(app: &mut App, action: Action) {
+    match action {
+        Action::OpenEnvCloneForm => open_env_clone_form(app),
+        Action::EnvCloneFormFocusToggle => {
+            let sub_mode = app.form_field_sub_mode();
+            with_clone_form(app, |f| {
+                form_input::refocus(f, sub_mode, |f| {
+                    f.focus = match f.focus {
+                        EnvCloneFormFocus::Name => EnvCloneFormFocus::Vars,
+                        EnvCloneFormFocus::Vars => EnvCloneFormFocus::Name,
+                    }
+                })
+            });
+            app.sync_form_vim_mode();
+        }
+        Action::EnvCloneFormMoveVarCursor(d) => with_clone_form(app, |f| {
+            if f.vars.is_empty() {
+                return;
+            }
+            let last = f.vars.len() as i64 - 1;
+            f.selected_var = ((f.selected_var as i64 + d as i64).clamp(0, last)) as usize;
+        }),
+        Action::EnvCloneFormToggleVar => with_clone_form(app, |f| {
+            if let Some(row) = f.vars.get_mut(f.selected_var) {
+                row.checked = !row.checked;
+            }
+        }),
+        Action::EnvCloneFormToggleAll => with_clone_form(app, |f| {
+            let any_unchecked = f.vars.iter().any(|v| !v.checked);
+            for row in &mut f.vars {
+                row.checked = any_unchecked;
+            }
+        }),
+        Action::EnvCloneFormSubmit => env_clone_form_submit(app),
+        _ => {}
+    }
+}
 
 pub(crate) fn with_clone_form(app: &mut App, f: impl FnOnce(&mut EnvCloneFormState)) {
     if let Some(crate::modal::Modal::EnvCloneForm(s)) = app.modal.as_mut() {
@@ -13,10 +50,9 @@ pub(crate) fn with_clone_form(app: &mut App, f: impl FnOnce(&mut EnvCloneFormSta
     }
 }
 
-/// Abre o clone form. Source = env selecionado na EnvsPage; nome
-/// destino pré-preenchido como `<source>-copy`; lista de vars vem do
-/// source com `checked = true` (default copia tudo).
-pub(crate) fn open_env_clone_form(app: &mut App) {
+/// Open the clone form for the env selected on the EnvsPage: target
+/// name prefilled as `<source>-copy`, every source var checked.
+fn open_env_clone_form(app: &mut App) {
     let source = if let Some(crate::modal::Modal::EnvsPage(s)) = app.modal.as_ref() {
         s.envs.get(s.selected_env).map(|e| e.name.clone())
     } else {
@@ -39,22 +75,25 @@ pub(crate) fn open_env_clone_form(app: &mut App) {
         })
         .collect();
     let default_name = format!("{source}-copy");
-    app.modal = Some(crate::modal::Modal::EnvCloneForm(EnvCloneFormState {
+    let mut state = EnvCloneFormState {
         source,
         name: LineEdit::from_str(default_name),
         vars: rows,
         selected_var: 0,
         focus: EnvCloneFormFocus::Name,
         error: None,
-    }));
-    app.vim.mode = Mode::Modal;
-    app.vim.reset_pending();
+        input: None,
+    };
+    form_input::open(&mut state, EditSubMode::Insert);
+    app.modal = Some(crate::modal::Modal::EnvCloneForm(state));
+    app.sync_form_vim_mode();
 }
 
 /// Cria env destino + bulk set_var apenas das vars marcadas.
 /// Per-var failures acumulam e são reportadas no status; o env já foi
 /// criado, então fechamos a modal mesmo no caso parcial.
-pub(crate) fn env_clone_form_submit(app: &mut App) {
+fn env_clone_form_submit(app: &mut App) {
+    with_clone_form(app, form_input::sync);
     let (name, source, picks) =
         if let Some(crate::modal::Modal::EnvCloneForm(s)) = app.modal.as_ref() {
             let picks: Vec<(String, String, bool)> = s

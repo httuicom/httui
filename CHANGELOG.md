@@ -15,11 +15,13 @@ Post-0.4.7 work lands here.
 
 - **TUI**: running a block always executes it. Saved results are only used to show each block's last result when a file is reopened; they are no longer served instead of running the query.
 - **TUI**: `gt` / `gT` on the result region of a block in BLOCKS view cycle Result / Messages / Plan / Stats instead of switching buffers.
+- **TUI**: every modal form field — env and variable forms, env clone, connection form, vault create / clone, pending secrets and block settings (`gs`) — is edited with the same input as BLOCKS view fields: vim motions and operators (`dd`, `cw`, `0` / `$`, `u`, visual…) or the standard-mode keys, with long values scrolling inside the field. In vim mode `Esc` first returns to NORMAL and `j` / `k` move between fields; `Esc` in NORMAL closes the form.
 
 ### Fixed
 
 - **TUI**: a block card scrolled past the top or bottom edge of the editor is clipped like text instead of being squeezed into a smaller box that re-flows on every scroll step.
 - **TUI**: `httui --version` and the status bar report the released version instead of `0.1.0`.
+- **TUI**: the status bar no longer marks the note as modified, or reports 0 blocks, while a form field is being typed in.
 - **TUI**: the help modal (`g?`) lists the variables & environments page (`gV` / `Alt-I`) and the connections page (`gC` / `Alt-P`), shows `r` as the run key, and documents result tab and statement switching.
 
 ## [0.4.6] - 2026-11-29

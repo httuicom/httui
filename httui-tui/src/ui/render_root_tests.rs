@@ -458,6 +458,10 @@ async fn db_settings_modal_paints() {
             input: crate::vim::lineedit::LineEdit::from_str("100"),
         }],
         focus: 0,
+        input: Some(crate::app::TextInput::new(
+            "100",
+            crate::app::EditSubMode::Insert,
+        )),
     }));
     let (text, _c) = render(&mut app, 70, 16);
     assert!(
@@ -736,6 +740,10 @@ async fn render_paints_env_form_and_var_form() {
         name: crate::vim::lineedit::LineEdit::from_str("dev"),
         editing: None,
         error: None,
+        input: Some(crate::app::TextInput::new(
+            "dev",
+            crate::app::EditSubMode::Insert,
+        )),
     }));
     let _ = render(&mut app, 80, 20);
     app.modal = Some(crate::modal::Modal::VarForm(crate::app::VarFormState {
@@ -746,6 +754,10 @@ async fn render_paints_env_form_and_var_form() {
         focus: crate::app::VarFormFocus::Key,
         editing: None,
         error: None,
+        input: Some(crate::app::TextInput::new(
+            "K",
+            crate::app::EditSubMode::Insert,
+        )),
     }));
     let _ = render(&mut app, 80, 20);
 }

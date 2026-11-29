@@ -139,9 +139,7 @@ pub(crate) fn apply_open_session_override_form(app: &mut App) {
             .unwrap_or_default();
     }
     form_state.focus = crate::app::ConnectionFormFocus::Host;
-    app.modal = Some(crate::modal::Modal::ConnectionForm(form_state));
-    app.vim.mode = Mode::Modal;
-    app.vim.reset_pending();
+    super::connection_form::show_form(app, form_state);
 }
 
 /// No-op when no override is set on the highlighted connection.
@@ -486,45 +484,15 @@ pub(crate) fn apply_pickers(app: &mut App, action: Action, _recording: bool) {
         Action::ConfirmVaultPicker => vm::apply_confirm_vault_picker(app),
         Action::OpenVaultCreateForm => vm::open_vault_create_form(app),
         Action::CloseVaultCreateForm => vm::apply_close_vault_create_form(app),
-        Action::VaultCreateFormFocusNext => {
-            vm::with_vault_create_form(app, |f| f.focus = f.focus.next())
+        Action::VaultCreateFormFocusNext | Action::VaultCreateFormFocusPrev => {
+            vm::vault_create_form_refocus(app)
         }
-        Action::VaultCreateFormFocusPrev => {
-            vm::with_vault_create_form(app, |f| f.focus = f.focus.prev())
-        }
-        Action::VaultCreateFormChar(c) => vm::with_vault_create_form(app, |f| match f.focus {
-            crate::app::VaultCreateFormFocus::Parent => f.parent.insert_char(c),
-            crate::app::VaultCreateFormFocus::Name => f.name.insert_char(c),
-        }),
-        Action::VaultCreateFormBackspace => vm::with_vault_create_form(app, |f| match f.focus {
-            crate::app::VaultCreateFormFocus::Parent => {
-                f.parent.delete_before();
-            }
-            crate::app::VaultCreateFormFocus::Name => {
-                f.name.delete_before();
-            }
-        }),
         Action::VaultCreateFormSubmit => vm::apply_vault_create_form_submit(app),
         Action::OpenVaultCloneForm => vm::open_vault_clone_form(app),
         Action::CloseVaultCloneForm => vm::apply_close_vault_clone_form(app),
-        Action::VaultCloneFormFocusNext => {
-            vm::with_vault_clone_form(app, |f| f.focus = f.focus.next())
+        Action::VaultCloneFormFocusNext | Action::VaultCloneFormFocusPrev => {
+            vm::vault_clone_form_refocus(app)
         }
-        Action::VaultCloneFormFocusPrev => {
-            vm::with_vault_clone_form(app, |f| f.focus = f.focus.prev())
-        }
-        Action::VaultCloneFormChar(c) => vm::with_vault_clone_form(app, |f| match f.focus {
-            crate::app::VaultCloneFormFocus::Url => f.url.insert_char(c),
-            crate::app::VaultCloneFormFocus::Parent => f.parent.insert_char(c),
-        }),
-        Action::VaultCloneFormBackspace => vm::with_vault_clone_form(app, |f| match f.focus {
-            crate::app::VaultCloneFormFocus::Url => {
-                f.url.delete_before();
-            }
-            crate::app::VaultCloneFormFocus::Parent => {
-                f.parent.delete_before();
-            }
-        }),
         Action::VaultCloneFormSubmit => vm::apply_vault_clone_form_submit(app),
         Action::OpenVaultOpenPicker => {
             if let Err(msg) = vm::open_vault_open_picker(app) {
@@ -542,23 +510,8 @@ pub(crate) fn apply_pickers(app: &mut App, action: Action, _recording: bool) {
         Action::MoveVaultMissingSecretsCursor(delta) => {
             vm::apply_move_vault_missing_secrets_cursor(app, delta)
         }
-        Action::VaultMissingSecretsEnterEdit => vm::with_missing_secrets(app, |s| s.editing = true),
-        Action::VaultMissingSecretsCancelEdit => vm::with_missing_secrets(app, |s| {
-            s.editing = false;
-            if let Some(row) = s.items.get_mut(s.selected) {
-                row.value = crate::vim::lineedit::LineEdit::new();
-            }
-        }),
-        Action::VaultMissingSecretsChar(c) => vm::with_missing_secrets(app, |s| {
-            if let Some(row) = s.items.get_mut(s.selected) {
-                row.value.insert_char(c);
-            }
-        }),
-        Action::VaultMissingSecretsBackspace => vm::with_missing_secrets(app, |s| {
-            if let Some(row) = s.items.get_mut(s.selected) {
-                row.value.delete_before();
-            }
-        }),
+        Action::VaultMissingSecretsEnterEdit => vm::apply_missing_secrets_enter_edit(app),
+        Action::VaultMissingSecretsCancelEdit => vm::apply_missing_secrets_cancel_edit(app),
         Action::VaultMissingSecretsSave => vm::apply_vault_missing_secrets_save(app),
         Action::VaultMissingSecretsSkip => vm::apply_vault_missing_secrets_skip(app),
         _ => unreachable!("apply_pickers: variante fora do grupo"),

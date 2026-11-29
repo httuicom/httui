@@ -67,7 +67,7 @@ pub use crate::input::parser::lineedit::{
 // `crate::input::parser::modals`; re-exported so `vim::dispatch`
 // and the in-file `mod tests` keep resolving them (tui-v2 vertical 1, fase 1 p3d).
 pub use crate::input::parser::modals::{
-    parse_content_search, parse_db_row_detail, parse_db_settings_modal, parse_http_response_detail,
+    parse_content_search, parse_db_row_detail, parse_http_response_detail,
 };
 
 // `parse_insert` now lives in `crate::input::parser::insert`.
@@ -708,83 +708,6 @@ mod tests {
         assert_eq!(
             parse_normal(&mut s, key(KeyCode::Char('s'))),
             Action::OpenDbSettingsModal
-        );
-    }
-
-    #[test]
-    fn settings_modal_routes_navigation_and_typing() {
-        use crossterm::event::{KeyEvent, KeyModifiers};
-        let mk = |mods, code| KeyEvent::new(code, mods);
-
-        // Tab/BackTab + arrows cycle focused field.
-        assert_eq!(
-            parse_db_settings_modal(mk(KeyModifiers::NONE, KeyCode::Tab)),
-            Action::DbSettingsFocusNext,
-        );
-        assert_eq!(
-            parse_db_settings_modal(mk(KeyModifiers::NONE, KeyCode::BackTab)),
-            Action::DbSettingsFocusPrev,
-        );
-        assert_eq!(
-            parse_db_settings_modal(mk(KeyModifiers::NONE, KeyCode::Down)),
-            Action::DbSettingsFocusNext,
-        );
-        assert_eq!(
-            parse_db_settings_modal(mk(KeyModifiers::NONE, KeyCode::Up)),
-            Action::DbSettingsFocusPrev,
-        );
-        // Enter saves; Esc / Ctrl-C cancel.
-        assert_eq!(
-            parse_db_settings_modal(mk(KeyModifiers::NONE, KeyCode::Enter)),
-            Action::ConfirmDbSettingsModal,
-        );
-        assert_eq!(
-            parse_db_settings_modal(mk(KeyModifiers::NONE, KeyCode::Esc)),
-            Action::CloseDbSettingsModal,
-        );
-        assert_eq!(
-            parse_db_settings_modal(mk(KeyModifiers::CONTROL, KeyCode::Char('c'))),
-            Action::CloseDbSettingsModal,
-        );
-        // Plain digit goes into the focused buffer.
-        assert_eq!(
-            parse_db_settings_modal(mk(KeyModifiers::NONE, KeyCode::Char('5'))),
-            Action::DbSettingsChar('5'),
-        );
-        assert_eq!(
-            parse_db_settings_modal(mk(KeyModifiers::SHIFT, KeyCode::Char('A'))),
-            Action::DbSettingsChar('A'),
-        );
-        // Control + char rejected — terminal-emulator chord like
-        // <C-x> shouldn't accidentally land in the input buffer.
-        assert_eq!(
-            parse_db_settings_modal(mk(KeyModifiers::CONTROL, KeyCode::Char('x'))),
-            Action::Noop,
-        );
-        // LineEdit ops route through dedicated actions.
-        assert_eq!(
-            parse_db_settings_modal(mk(KeyModifiers::NONE, KeyCode::Backspace)),
-            Action::DbSettingsBackspace,
-        );
-        assert_eq!(
-            parse_db_settings_modal(mk(KeyModifiers::NONE, KeyCode::Delete)),
-            Action::DbSettingsDelete,
-        );
-        assert_eq!(
-            parse_db_settings_modal(mk(KeyModifiers::NONE, KeyCode::Left)),
-            Action::DbSettingsCursorLeft,
-        );
-        assert_eq!(
-            parse_db_settings_modal(mk(KeyModifiers::NONE, KeyCode::Right)),
-            Action::DbSettingsCursorRight,
-        );
-        assert_eq!(
-            parse_db_settings_modal(mk(KeyModifiers::NONE, KeyCode::Home)),
-            Action::DbSettingsCursorHome,
-        );
-        assert_eq!(
-            parse_db_settings_modal(mk(KeyModifiers::NONE, KeyCode::End)),
-            Action::DbSettingsCursorEnd,
         );
     }
 

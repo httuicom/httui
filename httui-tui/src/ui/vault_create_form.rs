@@ -22,6 +22,7 @@ pub fn render(
     frame: &mut Frame,
     editor_area: Rect,
     state: &VaultCreateFormState,
+    overlay: Option<crate::ui::VisualOverlay>,
 ) -> Option<(u16, u16)> {
     let popup = centered_rect(editor_area, POPUP_WIDTH, POPUP_HEIGHT);
     let bg_style = Style::default()
@@ -142,6 +143,12 @@ pub fn render(
         VaultCreateFormFocus::Parent => (rows[1], state.parent.as_str()),
         VaultCreateFormFocus::Name => (rows[4], state.name.as_str()),
     };
+    if let Some(input) = state.input.as_ref() {
+        let style = Style::default()
+            .fg(crate::ui::palette::foreground())
+            .bg(crate::ui::palette::popup_bg());
+        return crate::ui::render_field(frame, input_row, input, false, style, overlay);
+    }
     let x = input_row.x + buffer.chars().count() as u16;
     let y = input_row.y;
     Some((x.min(input_row.x + input_row.width.saturating_sub(1)), y))
@@ -192,6 +199,7 @@ mod tests {
             name: LineEdit::from_str(name),
             focus,
             error: error.map(|s| s.to_string()),
+            input: None,
         }
     }
 
@@ -202,7 +210,7 @@ mod tests {
         let s = state_with("/tmp", "demo", VaultCreateFormFocus::Name, None);
         terminal
             .draw(|f| {
-                render(f, f.area(), &s);
+                render(f, f.area(), &s, None);
             })
             .unwrap();
         let painted = dump(&terminal);
@@ -219,7 +227,7 @@ mod tests {
         let s = state_with("/tmp", "demo", VaultCreateFormFocus::Name, Some("boom"));
         terminal
             .draw(|f| {
-                render(f, f.area(), &s);
+                render(f, f.area(), &s, None);
             })
             .unwrap();
         let painted = dump(&terminal);
@@ -233,7 +241,7 @@ mod tests {
         let s = state_with("", "", VaultCreateFormFocus::Parent, None);
         terminal
             .draw(|f| {
-                render(f, f.area(), &s);
+                render(f, f.area(), &s, None);
             })
             .unwrap();
         let painted = dump(&terminal);
@@ -248,10 +256,29 @@ mod tests {
         let mut cursor = None;
         terminal
             .draw(|f| {
-                cursor = render(f, f.area(), &s);
+                cursor = render(f, f.area(), &s, None);
             })
             .unwrap();
         assert!(cursor.is_some(), "cursor reported for focused field");
+    }
+
+    #[test]
+    fn open_input_draws_the_field_and_places_the_caret() {
+        let backend = TestBackend::new(80, 24);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let mut s = state_with("", "/tmp", VaultCreateFormFocus::Name, None);
+        s.input = Some(crate::app::TextInput::new(
+            "typed",
+            crate::app::EditSubMode::Insert,
+        ));
+        let mut cursor = None;
+        terminal
+            .draw(|f| {
+                cursor = render(f, f.area(), &s, None);
+            })
+            .unwrap();
+        assert!(dump(&terminal).contains("typed"));
+        assert!(cursor.is_some());
     }
 
     #[test]

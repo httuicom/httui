@@ -320,39 +320,36 @@ pub enum EditField {
 /// straight to `Insert`. `Esc` in INSERT (vim) flips back to NORMAL
 /// without committing; `Esc` in NORMAL (vim) or `Esc` (standard)
 /// commits the buffer + returns to NAV.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EditSubMode {
-    Normal,
-    Insert,
-}
+pub use super::text_input::{EditSubMode, TextInput};
 
-/// Edit state for the focused pane: which field is open + a sub-
-/// [`Document`] carrying the in-progress text. The full vim engine
-/// operates on `doc` via the [`App::document`]/`document_mut` redirect
-/// — same trick `DbRowDetail` uses — so every motion / operator /
-/// count / search / visual / undo lands here for free, no re-impl.
+/// Edit state for the focused pane: which BLOCKS field is open plus the
+/// shared [`TextInput`] editing it. Derefs to the input so `edit.doc`,
+/// `edit.sub_mode` and `edit.current_text()` read through.
 ///
 /// Lifecycle:
 /// - `Enter` (NAV) → spawn with field's current value as initial doc
 ///   text. Standard sub-mode = `Insert`; vim sub-mode = `Normal`.
 /// - `i`/`a`/`o` (NAV vim) → spawn directly in `Insert`.
 /// - `Esc` (vim INSERT) → flip to `Normal` (no commit).
-/// - `Esc` (vim NORMAL or standard INSERT) → commit
-///   `doc.to_markdown()` into the draft, clear edit, return to NAV.
+/// - `Esc` (vim NORMAL or standard INSERT) → commit into the draft,
+///   clear edit, return to NAV.
 /// - `Ctrl+C` → drop the doc without writing.
+#[derive(Debug)]
 pub struct RegionEdit {
     pub field: EditField,
-    pub doc: crate::buffer::Document,
-    pub sub_mode: EditSubMode,
+    pub input: TextInput,
 }
 
-impl std::fmt::Debug for RegionEdit {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("RegionEdit")
-            .field("field", &self.field)
-            .field("sub_mode", &self.sub_mode)
-            .field("doc_len", &self.doc.to_markdown().len())
-            .finish()
+impl std::ops::Deref for RegionEdit {
+    type Target = TextInput;
+    fn deref(&self) -> &TextInput {
+        &self.input
+    }
+}
+
+impl std::ops::DerefMut for RegionEdit {
+    fn deref_mut(&mut self) -> &mut TextInput {
+        &mut self.input
     }
 }
 
@@ -371,39 +368,22 @@ impl RegionEdit {
 
     fn with_sub_mode(field: EditField, initial: impl Into<String>, sub_mode: EditSubMode) -> Self {
         let initial: String = initial.into();
+        // Block bodies keep the markdown parse they always had (trailing
+        // newline folded away); INSERT lands at the end, NORMAL at the
+        // head — `vim file.txt` vs. typing into a form field.
         let mut doc = crate::buffer::Document::from_markdown(&initial)
-            .unwrap_or_else(|_| crate::buffer::Document::from_markdown("").unwrap());
-        // `Document::from_markdown` parks the cursor at offset 0 of
-        // the first segment. INSERT lands at the end (continuation),
-        // NORMAL keeps the head position (vim opens files at line 1
-        // column 1) — same UX convention as `vim file.txt` vs.
-        // typing into a form field.
+            .unwrap_or_else(|_| crate::buffer::Document::from_plain(""));
         if matches!(sub_mode, EditSubMode::Insert) {
             let last_segment_idx = doc.segments().len().saturating_sub(1);
-            let offset = initial.chars().rev().take_while(|c| *c != '\n').count();
-            let row_offset = initial.chars().count();
-            // Prose-only sub-doc: single segment. Use the full char
-            // count when there's no newline split; otherwise compute
-            // end-of-last-line offset.
-            let _ = offset;
             doc.set_cursor(crate::buffer::Cursor::InProse {
                 segment_idx: last_segment_idx,
-                offset: row_offset,
+                offset: initial.chars().count(),
             });
         }
         Self {
             field,
-            doc,
-            sub_mode,
+            input: TextInput { doc, sub_mode },
         }
-    }
-
-    /// Read the current buffer contents as a plain string. Strips
-    /// the trailing newline that `Document::to_markdown` always
-    /// appends so the saved value matches what the user typed.
-    pub fn current_text(&self) -> String {
-        let s = self.doc.to_markdown();
-        s.strip_suffix('\n').map(str::to_string).unwrap_or(s)
     }
 }
 

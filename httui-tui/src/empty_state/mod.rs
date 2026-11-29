@@ -349,6 +349,7 @@ mod tests {
             name: LineEdit::from_str("v"),
             focus: VaultCreateFormFocus::Name,
             error: None,
+            input: None,
         });
         match step(Some(AppEvent::Key(key(KeyCode::Enter))), &mut s) {
             StepResult::Activated(p) => {
@@ -370,6 +371,7 @@ mod tests {
             name: LineEdit::from_str("vault-via-loop"),
             focus: VaultCreateFormFocus::Name,
             error: None,
+            input: None,
         });
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<AppEvent>();
         tx.send(AppEvent::Key(key(KeyCode::Enter))).unwrap();

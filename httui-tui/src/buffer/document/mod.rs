@@ -107,6 +107,22 @@ impl Document {
         })
     }
 
+    /// A document holding `text` as a single prose run — no fence
+    /// parsing, so a field value that happens to contain ``` stays
+    /// text. Cursor at the start.
+    pub fn from_plain(text: &str) -> Self {
+        Self {
+            segments: vec![Segment::Prose(Rope::from_str(text))],
+            cursor: Cursor::InProse {
+                segment_idx: 0,
+                offset: 0,
+            },
+            next_block_id: 0,
+            dirty: false,
+            undo: UndoStack::new(),
+        }
+    }
+
     /// Serialize the document back to markdown. Parse → serialize →
     /// parse yields a semantically-equivalent document (same blocks,
     /// same order, same prose text) but is **not** guaranteed

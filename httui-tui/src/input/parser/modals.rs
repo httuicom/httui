@@ -162,45 +162,6 @@ pub fn parse_http_response_detail(state: &mut VimState, key: KeyEvent) -> Action
     }
 }
 
-/// Translate one key while the DB block settings modal is open.
-/// Mirrors `parse_fence_edit` but adds Tab/BackTab/Up/Down for
-/// switching the focused field, and routes typing into whichever
-/// LineEdit currently has focus. Same Esc/Enter contract as the
-/// other modals.
-pub fn parse_db_settings_modal(key: KeyEvent) -> Action {
-    let KeyEvent {
-        code, modifiers, ..
-    } = key;
-    match (modifiers, code) {
-        (_, KeyCode::Esc) => Action::CloseDbSettingsModal,
-        (KeyModifiers::CONTROL, KeyCode::Char('c')) => Action::CloseDbSettingsModal,
-        (_, KeyCode::Enter) => Action::ConfirmDbSettingsModal,
-        // Tab / Down — focus next field. BackTab (Shift-Tab) /
-        // Up — focus prev. We accept the arrow keys too because
-        // the form has only two stacked inputs and j/k aren't
-        // available (the LineEdit treats them as character input).
-        (_, KeyCode::Tab) => Action::DbSettingsFocusNext,
-        (_, KeyCode::Down) => Action::DbSettingsFocusNext,
-        (_, KeyCode::BackTab) => Action::DbSettingsFocusPrev,
-        (_, KeyCode::Up) => Action::DbSettingsFocusPrev,
-        // LineEdit ops on the focused input.
-        (_, KeyCode::Backspace) => Action::DbSettingsBackspace,
-        (_, KeyCode::Delete) => Action::DbSettingsDelete,
-        (_, KeyCode::Left) => Action::DbSettingsCursorLeft,
-        (_, KeyCode::Right) => Action::DbSettingsCursorRight,
-        (_, KeyCode::Home) => Action::DbSettingsCursorHome,
-        (_, KeyCode::End) => Action::DbSettingsCursorEnd,
-        // Plain printable char (no CONTROL) → insert into focused
-        // input. We allow SHIFT for capitals; CONTROL is rejected
-        // so terminal emulators that send `<C-x>` style chords
-        // don't accidentally land in the buffer.
-        (mods, KeyCode::Char(c)) if !mods.contains(KeyModifiers::CONTROL) => {
-            Action::DbSettingsChar(c)
-        }
-        _ => Action::Noop,
-    }
-}
-
 /// Translate one key while the content-search modal is open.
 /// Hybrid of `parse_quickopen` (typing into a LineEdit) and the
 /// list-picker pattern (j/k/arrows + Ctrl-n/p navigate selection).

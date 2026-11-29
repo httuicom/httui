@@ -67,14 +67,15 @@ pub(crate) fn route_standard(app: &mut App, key: KeyEvent) {
     use crate::input::action::Action;
     use crossterm::event::{KeyCode, KeyModifiers};
 
-    if app.standard.pending_window_chord {
+    let in_form = app.form_input_active();
+    if app.standard.pending_window_chord && !in_form {
         app.standard.pending_window_chord = false;
         if let Some(cmd) = decode_window_suffix(key) {
             crate::input::dispatch::apply_action(app, Action::Window(cmd), true);
         }
         return;
     }
-    if key.modifiers == KeyModifiers::CONTROL && key.code == KeyCode::Char('w') {
+    if key.modifiers == KeyModifiers::CONTROL && key.code == KeyCode::Char('w') && !in_form {
         app.standard.pending_window_chord = true;
         return;
     }
@@ -89,7 +90,7 @@ pub(crate) fn route_standard(app: &mut App, key: KeyEvent) {
     // Outside BLOCKS view we drop them here so the keystroke falls
     // back to the printable-char fallback (`r` types `r`, `.` types `.`).
     if matches!(action, Action::BlocksRunFocused | Action::BlocksCancelRun)
-        && !matches!(app.view, crate::app::AppView::Blocks)
+        && (in_form || !matches!(app.view, crate::app::AppView::Blocks))
     {
         if let crossterm::event::KeyCode::Char(c) = key.code {
             if !key
@@ -110,6 +111,16 @@ pub(crate) fn route_standard(app: &mut App, key: KeyEvent) {
     // Standard's only quit affordance (`:q` needs vim mode).
     let action = if matches!(action, Action::Copy) && app.standard.anchor.is_none() {
         Action::Quit
+    } else {
+        action
+    };
+
+    // A form field takes text editing only (no Quit, tabs, pickers…).
+    let action = if in_form {
+        match crate::modal::form_field_action(action) {
+            Some(a) => a,
+            None => return,
+        }
     } else {
         action
     };
@@ -168,10 +179,12 @@ pub(crate) fn route_standard(app: &mut App, key: KeyEvent) {
     // Mirror the vim dispatcher's post-action refresh so SQL/ref
     // completion works in standard mode too. The popup engine itself
     // is profile-agnostic.
-    if matches!(
-        action_for_refresh,
-        Action::InsertChar(_) | Action::DeleteBackward | Action::DeleteForward
-    ) {
+    if !in_form
+        && matches!(
+            action_for_refresh,
+            Action::InsertChar(_) | Action::DeleteBackward | Action::DeleteForward
+        )
+    {
         crate::input::apply::completion::refresh_completion_popup(app);
     }
 }

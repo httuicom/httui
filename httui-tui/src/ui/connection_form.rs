@@ -30,6 +30,7 @@ pub fn render(
     frame: &mut Frame,
     editor_area: Rect,
     state: &ConnectionFormState,
+    overlay: Option<crate::ui::VisualOverlay>,
 ) -> Option<(u16, u16)> {
     let popup = centered_rect(editor_area, POPUP_WIDTH, POPUP_HEIGHT);
     let bg_style = Style::default()
@@ -201,40 +202,27 @@ pub fn render(
         .wrap(Wrap { trim: false });
     frame.render_widget(para, bottom);
 
-    // Terminal cursor for the focused field. `render_root` calls
-    // `frame.set_cursor_position` with this; the terminal handles
-    // native blink. Cursor lives at the input row's column, offset
-    // by the prefix (2 cells) + the LineEdit's char-col.
-    let focused_input = match state.focus {
-        ConnectionFormFocus::Name => Some((pad(rows[1], 2), &state.name)),
-        ConnectionFormFocus::Host => {
-            let lr = horizontal_split(pad(rows[6], 2), 3);
-            Some((lr.0, &state.host))
-        }
-        ConnectionFormFocus::Port => {
-            let lr = horizontal_split(pad(rows[6], 2), 3);
-            Some((lr.1, &state.port))
-        }
-        ConnectionFormFocus::Database => Some((pad(rows[9], 2), &state.database_name)),
-        ConnectionFormFocus::Username => {
-            let lr = horizontal_split(pad(rows[12], 2), 3);
-            Some((lr.0, &state.username))
-        }
-        ConnectionFormFocus::Password => {
-            let lr = horizontal_split(pad(rows[12], 2), 3);
-            Some((lr.1, &state.password))
-        }
-        ConnectionFormFocus::Description => Some((pad(rows[15], 2), &state.description)),
-        ConnectionFormFocus::Driver | ConnectionFormFocus::Readonly => None,
+    // The focused field is drawn over its row by the shared field
+    // editor, which also yields the caret for the terminal cursor.
+    let input = state.input.as_ref()?;
+    let host_port = horizontal_split(pad(rows[6], 2), 3);
+    let user_pass = horizontal_split(pad(rows[12], 2), 3);
+    let area = match state.focus {
+        ConnectionFormFocus::Name => pad(rows[1], 2),
+        ConnectionFormFocus::Host => host_port.0,
+        ConnectionFormFocus::Port => host_port.1,
+        ConnectionFormFocus::Database => pad(rows[9], 2),
+        ConnectionFormFocus::Username => user_pass.0,
+        ConnectionFormFocus::Password => user_pass.1,
+        ConnectionFormFocus::Description => pad(rows[15], 2),
+        ConnectionFormFocus::Driver | ConnectionFormFocus::Readonly => return None,
     };
-    focused_input.map(|(area, edit)| {
-        let col = (edit.cursor_col() as u16).saturating_add(2); // "  " prefix
-        let x = area
-            .x
-            .saturating_add(col)
-            .min(area.x + area.width.saturating_sub(1));
-        (x, area.y)
-    })
+    let masked = state.focus == ConnectionFormFocus::Password;
+    let field_style = Style::default()
+        .fg(crate::ui::palette::foreground())
+        .bg(crate::ui::palette::popup_bg());
+    // Same two-cell prefix `input_widget` leaves before the text.
+    crate::ui::render_field(frame, pad(area, 2), input, masked, field_style, overlay)
 }
 
 fn label_widget(label: &str, focused: bool) -> Paragraph<'static> {
@@ -461,7 +449,7 @@ mod tests {
         let mut cursor = None;
         terminal
             .draw(|f| {
-                cursor = render(f, Rect::new(0, 0, w, h), state);
+                cursor = render(f, Rect::new(0, 0, w, h), state, None);
             })
             .unwrap();
         let buf = terminal.backend().buffer().clone();
@@ -509,10 +497,13 @@ mod tests {
     fn render_returns_cursor_position_when_text_field_focused() {
         let mut state = ConnectionFormState::new();
         state.focus = ConnectionFormFocus::Name;
-        // Insert two chars so the cursor advances to column 2.
-        state.name.insert_char('a');
-        state.name.insert_char('b');
-        let (_, cursor) = render_form(&state, 80, 28);
+        // Two chars typed: the caret sits after them, at column 2.
+        state.input = Some(crate::app::TextInput::new(
+            "ab",
+            crate::app::EditSubMode::Insert,
+        ));
+        let (text, cursor) = render_form(&state, 80, 28);
+        assert!(text.contains("ab"), "the open field shows its text: {text}");
         let (cx, _cy) = cursor.expect("cursor pos should be returned");
         // Popup is centered (62 wide in 80 → starts at x=9); inside the
         // popup the form has a 1-cell border + 2-cell indent + 2-cell
@@ -542,6 +533,20 @@ mod tests {
             "password should be masked: {text}"
         );
         assert!(!text.contains("hunter2"), "raw password leaked: {text}");
+    }
+
+    #[test]
+    fn render_masks_the_open_password_field() {
+        let mut state = ConnectionFormState::new();
+        state.focus = ConnectionFormFocus::Password;
+        state.input = Some(crate::app::TextInput::new(
+            "hunter2",
+            crate::app::EditSubMode::Insert,
+        ));
+        let (text, cursor) = render_form(&state, 80, 28);
+        assert!(text.contains("•••••••"), "{text}");
+        assert!(!text.contains("hunter2"), "raw password leaked: {text}");
+        assert!(cursor.is_some());
     }
 
     #[test]

@@ -1,9 +1,6 @@
 //! Per-surface key handlers extracted from `modal::mod`.
 
-use crate::app::{
-    BlocksUnsavedPromptFocus, BlocksUnsavedPromptState, ConnectionFormState, EnvsPaneFocus,
-    VarFormFocus, VaultCloneFormFocus, VaultCreateFormFocus,
-};
+use crate::app::{BlocksUnsavedPromptFocus, BlocksUnsavedPromptState, EnvsPaneFocus, VarFormFocus};
 use crate::input::action::Action;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -48,25 +45,24 @@ pub(super) fn blocks_unsaved_prompt_handle_key(
     }
 }
 
-pub(super) fn vault_missing_secrets_handle_key(editing: bool, key: KeyEvent) -> ModalOutcome {
+pub(super) fn vault_missing_secrets_handle_key(
+    editing: bool,
+    key: KeyEvent,
+    ctx: &super::ModalKeyCtx<'_>,
+) -> ModalOutcome {
+    use super::form_keys::{classify, outcome, FormActions};
+    if editing {
+        let actions = FormActions {
+            submit: Action::VaultMissingSecretsSave,
+            cancel: Action::VaultMissingSecretsCancelEdit,
+            next: None,
+            prev: None,
+        };
+        return outcome(classify(key, ctx, true), &actions);
+    }
     let KeyEvent {
         code, modifiers, ..
     } = key;
-    if editing {
-        return match (modifiers, code) {
-            (_, KeyCode::Esc) => ModalOutcome::Emit(Action::VaultMissingSecretsCancelEdit),
-            (KeyModifiers::CONTROL, KeyCode::Char('c')) => {
-                ModalOutcome::Emit(Action::VaultMissingSecretsCancelEdit)
-            }
-            (KeyModifiers::CONTROL, KeyCode::Char('v')) => ModalOutcome::Emit(Action::PasteSystem),
-            (_, KeyCode::Enter) => ModalOutcome::Emit(Action::VaultMissingSecretsSave),
-            (_, KeyCode::Backspace) => ModalOutcome::Emit(Action::VaultMissingSecretsBackspace),
-            (mods, KeyCode::Char(c)) if !mods.contains(KeyModifiers::CONTROL) => {
-                ModalOutcome::Emit(Action::VaultMissingSecretsChar(c))
-            }
-            _ => ModalOutcome::Continue,
-        };
-    }
     // Browse mode.
     match (modifiers, code) {
         (_, KeyCode::Esc) | (KeyModifiers::CONTROL, KeyCode::Char('c')) => {
@@ -130,120 +126,83 @@ pub(super) fn vault_picker_handle_key(key: KeyEvent) -> ModalOutcome {
 }
 
 pub(super) fn vault_create_form_handle_key(
-    focus: VaultCreateFormFocus,
     key: KeyEvent,
+    ctx: &super::ModalKeyCtx<'_>,
 ) -> ModalOutcome {
-    let KeyEvent {
-        code, modifiers, ..
-    } = key;
-    let _ = focus;
-    match (modifiers, code) {
-        (_, KeyCode::Esc) | (KeyModifiers::CONTROL, KeyCode::Char('c')) => {
-            ModalOutcome::Emit(Action::CloseVaultCreateForm)
-        }
-        (KeyModifiers::CONTROL, KeyCode::Char('v')) => ModalOutcome::Emit(Action::PasteSystem),
-        (_, KeyCode::Enter) => ModalOutcome::Emit(Action::VaultCreateFormSubmit),
-        (_, KeyCode::Tab) | (_, KeyCode::Down) => {
-            ModalOutcome::Emit(Action::VaultCreateFormFocusNext)
-        }
-        (_, KeyCode::BackTab) | (_, KeyCode::Up) => {
-            ModalOutcome::Emit(Action::VaultCreateFormFocusPrev)
-        }
-        (_, KeyCode::Backspace) => ModalOutcome::Emit(Action::VaultCreateFormBackspace),
-        (mods, KeyCode::Char(c)) if !mods.contains(KeyModifiers::CONTROL) => {
-            ModalOutcome::Emit(Action::VaultCreateFormChar(c))
-        }
-        _ => ModalOutcome::Continue,
-    }
+    use super::form_keys::{classify, outcome, FormActions};
+    let actions = FormActions {
+        submit: Action::VaultCreateFormSubmit,
+        cancel: Action::CloseVaultCreateForm,
+        next: Some(Action::VaultCreateFormFocusNext),
+        prev: Some(Action::VaultCreateFormFocusPrev),
+    };
+    outcome(classify(key, ctx, true), &actions)
 }
 
 pub(super) fn vault_clone_form_handle_key(
-    focus: VaultCloneFormFocus,
     key: KeyEvent,
+    ctx: &super::ModalKeyCtx<'_>,
 ) -> ModalOutcome {
-    let KeyEvent {
-        code, modifiers, ..
-    } = key;
-    let _ = focus;
-    match (modifiers, code) {
-        (_, KeyCode::Esc) | (KeyModifiers::CONTROL, KeyCode::Char('c')) => {
-            ModalOutcome::Emit(Action::CloseVaultCloneForm)
-        }
-        (KeyModifiers::CONTROL, KeyCode::Char('v')) => ModalOutcome::Emit(Action::PasteSystem),
-        (_, KeyCode::Enter) => ModalOutcome::Emit(Action::VaultCloneFormSubmit),
-        (_, KeyCode::Tab) | (_, KeyCode::Down) => {
-            ModalOutcome::Emit(Action::VaultCloneFormFocusNext)
-        }
-        (_, KeyCode::BackTab) | (_, KeyCode::Up) => {
-            ModalOutcome::Emit(Action::VaultCloneFormFocusPrev)
-        }
-        (_, KeyCode::Backspace) => ModalOutcome::Emit(Action::VaultCloneFormBackspace),
-        (mods, KeyCode::Char(c)) if !mods.contains(KeyModifiers::CONTROL) => {
-            ModalOutcome::Emit(Action::VaultCloneFormChar(c))
-        }
-        _ => ModalOutcome::Continue,
-    }
+    use super::form_keys::{classify, outcome, FormActions};
+    let actions = FormActions {
+        submit: Action::VaultCloneFormSubmit,
+        cancel: Action::CloseVaultCloneForm,
+        next: Some(Action::VaultCloneFormFocusNext),
+        prev: Some(Action::VaultCloneFormFocusPrev),
+    };
+    outcome(classify(key, ctx, true), &actions)
 }
 
-/// V3 P3: form key handling. Tab/Shift-Tab/Up/Down cycle focus;
-/// Esc/Ctrl-C cancel; Enter submits; typing routes into the focused
-/// `LineEdit` (or toggles the driver/readonly fields).
+/// Block settings (`gs`): Tab / arrows cycle fields, Enter saves all,
+/// Esc cancels; everything else edits the focused field.
+pub(super) fn db_settings_handle_key(key: KeyEvent, ctx: &super::ModalKeyCtx<'_>) -> ModalOutcome {
+    use super::form_keys::{classify, outcome, FormActions};
+    let actions = FormActions {
+        submit: Action::ConfirmDbSettingsModal,
+        cancel: Action::CloseDbSettingsModal,
+        next: Some(Action::DbSettingsFocusNext),
+        prev: Some(Action::DbSettingsFocusPrev),
+    };
+    outcome(classify(key, ctx, true), &actions)
+}
+
+/// Connection form keys: form navigation via `form_keys`, the
+/// driver dial and readonly toggle here, typing to the field editor.
 pub(super) fn connection_form_handle_key(
-    state: &ConnectionFormState,
+    focus: crate::app::ConnectionFormFocus,
     key: KeyEvent,
+    ctx: &super::ModalKeyCtx<'_>,
 ) -> ModalOutcome {
+    use super::form_keys::{classify, outcome, FormActions};
     use crate::app::ConnectionFormFocus;
-    let KeyEvent {
-        code, modifiers, ..
-    } = key;
-    match (modifiers, code) {
-        (_, KeyCode::Esc) => ModalOutcome::Emit(Action::CloseConnectionForm),
-        (KeyModifiers::CONTROL, KeyCode::Char('c')) => {
-            ModalOutcome::Emit(Action::CloseConnectionForm)
+    // Driver is a 3-option dial (space / arrows / h l cycle); Readonly
+    // is a toggle (space flips). Neither has a text input.
+    let toggle = match (focus, key.code) {
+        (ConnectionFormFocus::Driver, KeyCode::Char(' ') | KeyCode::Right | KeyCode::Char('l')) => {
+            Some(Action::ConnectionFormCycleDriver(1))
         }
-        (_, KeyCode::Enter) => ModalOutcome::Emit(Action::ConnectionFormSubmit),
-        (_, KeyCode::Tab) | (_, KeyCode::Down) => {
-            ModalOutcome::Emit(Action::ConnectionFormFocusNext)
+        (ConnectionFormFocus::Driver, KeyCode::Left | KeyCode::Char('h')) => {
+            Some(Action::ConnectionFormCycleDriver(-1))
         }
-        (_, KeyCode::BackTab) | (_, KeyCode::Up) => {
-            ModalOutcome::Emit(Action::ConnectionFormFocusPrev)
+        (ConnectionFormFocus::Readonly, KeyCode::Char(' ')) => {
+            Some(Action::ConnectionFormToggleReadonly)
         }
-        // Driver field is a 3-option dial: arrows / space cycle.
-        (_, KeyCode::Char(' ')) if matches!(state.focus, ConnectionFormFocus::Driver) => {
-            ModalOutcome::Emit(Action::ConnectionFormCycleDriver(1))
-        }
-        (_, KeyCode::Left) if matches!(state.focus, ConnectionFormFocus::Driver) => {
-            ModalOutcome::Emit(Action::ConnectionFormCycleDriver(-1))
-        }
-        (_, KeyCode::Right) if matches!(state.focus, ConnectionFormFocus::Driver) => {
-            ModalOutcome::Emit(Action::ConnectionFormCycleDriver(1))
-        }
-        // Readonly toggle (space flips).
-        (_, KeyCode::Char(' ')) if matches!(state.focus, ConnectionFormFocus::Readonly) => {
-            ModalOutcome::Emit(Action::ConnectionFormToggleReadonly)
-        }
-        // LineEdit ops on the focused text field.
-        (_, KeyCode::Backspace) => ModalOutcome::Emit(Action::ConnectionFormBackspace),
-        (_, KeyCode::Delete) => ModalOutcome::Emit(Action::ConnectionFormDelete),
-        (_, KeyCode::Left) => ModalOutcome::Emit(Action::ConnectionFormCursorLeft),
-        (_, KeyCode::Right) => ModalOutcome::Emit(Action::ConnectionFormCursorRight),
-        (_, KeyCode::Home) => ModalOutcome::Emit(Action::ConnectionFormCursorHome),
-        (_, KeyCode::End) => ModalOutcome::Emit(Action::ConnectionFormCursorEnd),
-        // Printable char (no CONTROL) → insert into focused input.
-        // Driver/Readonly are gated above; falling through here means
-        // any non-special key is a no-op for those two fields.
-        (mods, KeyCode::Char(c)) if !mods.contains(KeyModifiers::CONTROL) => {
-            if matches!(
-                state.focus,
-                ConnectionFormFocus::Driver | ConnectionFormFocus::Readonly
-            ) {
-                ModalOutcome::Continue
-            } else {
-                ModalOutcome::Emit(Action::ConnectionFormChar(c))
-            }
-        }
-        _ => ModalOutcome::Continue,
+        _ => None,
+    };
+    if let (Some(action), KeyModifiers::NONE) = (toggle, key.modifiers) {
+        return ModalOutcome::Emit(action);
     }
+    let on_text = !matches!(
+        focus,
+        ConnectionFormFocus::Driver | ConnectionFormFocus::Readonly
+    );
+    let actions = FormActions {
+        submit: Action::ConnectionFormSubmit,
+        cancel: Action::CloseConnectionForm,
+        next: Some(Action::ConnectionFormFocusNext),
+        prev: Some(Action::ConnectionFormFocusPrev),
+    };
+    outcome(classify(key, ctx, on_text), &actions)
 }
 
 /// Connections page (`gC` / `Alt+P`). Vocab: navigate with `j`/`k`/
@@ -481,59 +440,34 @@ pub(super) fn envs_page_handle_key(focus: EnvsPaneFocus, key: KeyEvent) -> Modal
     }
 }
 
-pub(super) fn env_form_handle_key(key: KeyEvent) -> ModalOutcome {
-    let KeyEvent {
-        code, modifiers, ..
-    } = key;
-    match (modifiers, code) {
-        (_, KeyCode::Esc) | (KeyModifiers::CONTROL, KeyCode::Char('c')) => {
-            ModalOutcome::Emit(Action::CloseEnvForm)
-        }
-        (KeyModifiers::CONTROL, KeyCode::Char('v')) => ModalOutcome::Emit(Action::PasteSystem),
-        (_, KeyCode::Enter) => ModalOutcome::Emit(Action::EnvFormSubmit),
-        (_, KeyCode::Left) => ModalOutcome::Emit(Action::EnvFormCursorLeft),
-        (_, KeyCode::Right) => ModalOutcome::Emit(Action::EnvFormCursorRight),
-        (_, KeyCode::Home) => ModalOutcome::Emit(Action::EnvFormHome),
-        (_, KeyCode::End) => ModalOutcome::Emit(Action::EnvFormEnd),
-        (_, KeyCode::Delete) => ModalOutcome::Emit(Action::EnvFormDelete),
-        (_, KeyCode::Backspace) => ModalOutcome::Emit(Action::EnvFormBackspace),
-        (mods, KeyCode::Char(c)) if !mods.contains(KeyModifiers::CONTROL) => {
-            ModalOutcome::Emit(Action::EnvFormChar(c))
-        }
-        _ => ModalOutcome::Continue,
-    }
+pub(super) fn env_form_handle_key(key: KeyEvent, ctx: &super::ModalKeyCtx<'_>) -> ModalOutcome {
+    use super::form_keys::{classify, outcome, FormActions};
+    let actions = FormActions {
+        submit: Action::EnvFormSubmit,
+        cancel: Action::CloseEnvForm,
+        next: None,
+        prev: None,
+    };
+    outcome(classify(key, ctx, true), &actions)
 }
 
-pub(super) fn var_form_handle_key(focus: VarFormFocus, key: KeyEvent) -> ModalOutcome {
-    let KeyEvent {
-        code, modifiers, ..
-    } = key;
-    match (modifiers, code) {
-        (_, KeyCode::Esc) | (KeyModifiers::CONTROL, KeyCode::Char('c')) => {
-            ModalOutcome::Emit(Action::CloseVarForm)
-        }
-        (KeyModifiers::CONTROL, KeyCode::Char('v')) => ModalOutcome::Emit(Action::PasteSystem),
-        (_, KeyCode::Enter) => ModalOutcome::Emit(Action::VarFormSubmit),
-        (_, KeyCode::Tab) | (_, KeyCode::Down) => ModalOutcome::Emit(Action::VarFormFocusNext),
-        (_, KeyCode::BackTab) | (_, KeyCode::Up) => ModalOutcome::Emit(Action::VarFormFocusPrev),
-        (KeyModifiers::NONE, KeyCode::Char(' ')) if focus == VarFormFocus::Secret => {
-            ModalOutcome::Emit(Action::VarFormToggleSecret)
-        }
-        (_, KeyCode::Left) => ModalOutcome::Emit(Action::VarFormCursorLeft),
-        (_, KeyCode::Right) => ModalOutcome::Emit(Action::VarFormCursorRight),
-        (_, KeyCode::Home) => ModalOutcome::Emit(Action::VarFormHome),
-        (_, KeyCode::End) => ModalOutcome::Emit(Action::VarFormEnd),
-        (_, KeyCode::Delete) => ModalOutcome::Emit(Action::VarFormDelete),
-        (_, KeyCode::Backspace) => ModalOutcome::Emit(Action::VarFormBackspace),
-        (mods, KeyCode::Char(c)) if !mods.contains(KeyModifiers::CONTROL) => {
-            if focus == VarFormFocus::Secret {
-                ModalOutcome::Continue
-            } else {
-                ModalOutcome::Emit(Action::VarFormChar(c))
-            }
-        }
-        _ => ModalOutcome::Continue,
+pub(super) fn var_form_handle_key(
+    focus: VarFormFocus,
+    key: KeyEvent,
+    ctx: &super::ModalKeyCtx<'_>,
+) -> ModalOutcome {
+    use super::form_keys::{classify, outcome, FormActions};
+    let on_text = focus != VarFormFocus::Secret;
+    if !on_text && key.modifiers == KeyModifiers::NONE && key.code == KeyCode::Char(' ') {
+        return ModalOutcome::Emit(Action::VarFormToggleSecret);
     }
+    let actions = FormActions {
+        submit: Action::VarFormSubmit,
+        cancel: Action::CloseVarForm,
+        next: Some(Action::VarFormFocusNext),
+        prev: Some(Action::VarFormFocusPrev),
+    };
+    outcome(classify(key, ctx, on_text), &actions)
 }
 
 /// Generic y/n confirm dispatcher. Emits the modal's stored

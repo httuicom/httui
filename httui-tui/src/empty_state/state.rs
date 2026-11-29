@@ -148,6 +148,7 @@ fn open_screen_for(screen: &mut Screen, card: CardChoice) {
                 name: LineEdit::new(),
                 focus: VaultCreateFormFocus::Name,
                 error: None,
+                input: None,
             });
         }
         CardChoice::Clone => {
@@ -157,6 +158,7 @@ fn open_screen_for(screen: &mut Screen, card: CardChoice) {
                 parent: LineEdit::from_str(default_parent),
                 focus: VaultCloneFormFocus::Url,
                 error: None,
+                input: None,
             });
         }
         CardChoice::Open => {
@@ -412,6 +414,62 @@ mod tests {
         assert_eq!(s.selected_card, CardChoice::Open);
         s.handle_key(key(KeyCode::Left));
         assert_eq!(s.selected_card, CardChoice::Create);
+    }
+
+    /// Type, move and delete inside the focused field of a form screen.
+    fn edit_keys(s: &mut BootstrapState) {
+        for c in "abc".chars() {
+            s.handle_key(key(KeyCode::Char(c)));
+        }
+        for code in [
+            KeyCode::Left,
+            KeyCode::Backspace,
+            KeyCode::Home,
+            KeyCode::Delete,
+            KeyCode::End,
+            KeyCode::Right,
+        ] {
+            s.handle_key(key(code));
+        }
+        s.handle_key(ctrl('x'));
+    }
+
+    #[test]
+    fn create_fields_edit_with_cursor_keys() {
+        let mut s = BootstrapState::new();
+        s.handle_key(key(KeyCode::Char('n')));
+        edit_keys(&mut s);
+        let Screen::Create(state) = &s.screen else {
+            panic!("create screen");
+        };
+        // "abc" → Left, Backspace → "ac" → Home, Delete → "c".
+        assert_eq!(state.name.as_str(), "c");
+        s.handle_key(key(KeyCode::Up));
+        let Screen::Create(state) = &s.screen else {
+            panic!("create screen");
+        };
+        assert_eq!(state.focus, VaultCreateFormFocus::Parent);
+    }
+
+    #[test]
+    fn clone_fields_edit_and_report_a_bad_url() {
+        let mut s = BootstrapState::new();
+        s.handle_key(key(KeyCode::Char('g')));
+        edit_keys(&mut s);
+        s.handle_key(key(KeyCode::Down));
+        s.handle_key(key(KeyCode::BackTab));
+        let Screen::Clone(state) = &s.screen else {
+            panic!("clone screen");
+        };
+        assert_eq!(state.url.as_str(), "c");
+        assert_eq!(state.focus, VaultCloneFormFocus::Url);
+        assert_eq!(s.handle_key(key(KeyCode::Enter)), Outcome::Continue);
+        let Screen::Clone(state) = &s.screen else {
+            panic!("clone screen");
+        };
+        assert!(state.error.is_some(), "an invalid url stays on the form");
+        s.handle_key(key(KeyCode::Esc));
+        assert!(matches!(s.screen, Screen::Cards));
     }
 
     #[test]
