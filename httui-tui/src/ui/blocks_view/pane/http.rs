@@ -15,10 +15,16 @@ pub(super) fn render_http_regions(
     block: &BlockMeta,
     ctx: &mut BlocksRenderCtx<'_>,
 ) {
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Min(3), Constraint::Min(3)])
-        .split(area);
+    let body_rows = pane
+        .block_edit
+        .as_ref()
+        .filter(|e| matches!(e.field, EditField::HttpBody))
+        .map(|e| e.current_text().split('\n').count())
+        .unwrap_or_else(|| parsed.body.lines().count());
+    let input_rows = parsed.headers.len().max(body_rows).max(1) as u16;
+    let (req_area, resp_area) =
+        super::super::layout::split_regions(frame, area, ctx.layout, input_rows);
+    let chunks = [req_area, resp_area];
 
     // Request region: accent rail + a Headers│Body tab row. The active
     // tab follows the focused region (1=Headers, 2=Body); when focus is

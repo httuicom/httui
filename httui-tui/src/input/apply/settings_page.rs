@@ -8,6 +8,8 @@ use crate::input::action::Action;
 use crate::input::keychord::{chord_string_from_key, parse_key_chord};
 use crate::vim::mode::Mode;
 
+pub use super::settings_editor::{editor_view, EditorRowView};
+
 /// Pseudo action-name used by the `editor.toggle_mode_key` row in the
 /// Keymaps section. It is NOT a `standard_actions()` entry — the
 /// applier discriminates on this sentinel to route writes either to
@@ -137,6 +139,9 @@ pub(crate) fn apply_settings_page(app: &mut App, action: Action) {
         Action::SettingsCancelCapture => with_page(app, |s| s.capture = None),
         Action::SettingsCommitCapture(key) => commit_capture(app, key),
         Action::SettingsResetBinding => reset_binding(app),
+        Action::SettingsStepRow(delta) => {
+            super::settings_editor::step_selected_editor_row(app, delta)
+        }
         _ => {}
     }
 }
@@ -149,33 +154,8 @@ fn activate_row(app: &mut App) {
     match section {
         SettingsSection::Keymaps => begin_capture(app),
         SettingsSection::Theme => apply_selected_theme(app),
-        SettingsSection::Editor => toggle_selected_editor_row(app),
+        SettingsSection::Editor => super::settings_editor::step_selected_editor_row(app, 1),
     }
-}
-
-fn toggle_selected_editor_row(app: &mut App) {
-    let idx = match app.modal.as_ref() {
-        Some(crate::modal::Modal::Settings(s)) => s.editor_cursor,
-        _ => return,
-    };
-    let Some(row) = EDITOR_ROWS.get(idx) else {
-        return;
-    };
-    match row.kind {
-        EditorRowKind::Mode => {
-            app.config.editor.mode = match app.config.editor.mode {
-                crate::config::EditorMode::Standard => crate::config::EditorMode::Vim,
-                crate::config::EditorMode::Vim => crate::config::EditorMode::Standard,
-            };
-            // The editor scope reads `app.config.editor.mode` on every
-            // input event so the toggle takes effect on the next key
-            // — no extra refresh needed.
-        }
-        EditorRowKind::Mouse => {
-            app.config.mouse_enabled = !app.config.mouse_enabled;
-        }
-    }
-    persist(app);
 }
 
 /// `Alt+,` dispatcher. When the cursor sits on a DB or HTTP block
@@ -208,12 +188,28 @@ fn cursor_on_settings_block(app: &App) -> bool {
 }
 
 pub(crate) fn open_settings_page(app: &mut App) -> Result<(), String> {
-    let path =
-        crate::config::default_config_path().map_err(|e| format!("resolve config path: {e}"))?;
+    let path = settings_config_path(app)?;
     app.modal = Some(crate::modal::Modal::Settings(SettingsPageState::new(path)));
     app.vim.mode = Mode::Modal;
     app.vim.reset_pending();
     Ok(())
+}
+
+/// The file the Settings page saves to: the one the TUI loaded
+/// (`--config` or the default). Tests never fall back to the user's
+/// real config file.
+fn settings_config_path(app: &App) -> Result<std::path::PathBuf, String> {
+    if let Some(path) = &app.config_path {
+        return Ok(path.clone());
+    }
+    #[cfg(test)]
+    {
+        Err("no config path".into())
+    }
+    #[cfg(not(test))]
+    {
+        crate::config::default_config_path().map_err(|e| format!("resolve config path: {e}"))
+    }
 }
 
 fn close_settings_page(app: &mut App) {
@@ -248,82 +244,7 @@ fn active_row_count(app: &App) -> usize {
     match s.section {
         SettingsSection::Keymaps => keymap_row_count(),
         SettingsSection::Theme => THEME_PRESETS.len(),
-        SettingsSection::Editor => EDITOR_ROWS.len(),
-    }
-}
-
-/// One row in the Editor section. The applier dispatches `Enter` to
-/// the matching `editor_*` mutator by [`EditorRowKind`].
-///
-/// Rows are limited to settings that actually drive behaviour in the
-/// running TUI — `Mode` swaps the input engine live; `Mouse` flips
-/// the persisted flag (`terminal::setup` reads it on launch). Dead
-/// config fields like `show_line_numbers` aren't surfaced here.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EditorRowKind {
-    Mode,
-    Mouse,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct EditorRowSpec {
-    kind: EditorRowKind,
-    label: &'static str,
-}
-
-const EDITOR_ROWS: &[EditorRowSpec] = &[
-    EditorRowSpec {
-        kind: EditorRowKind::Mode,
-        label: "Editor mode",
-    },
-    EditorRowSpec {
-        kind: EditorRowKind::Mouse,
-        label: "Mouse enabled",
-    },
-];
-
-/// Resolved view of an Editor row — label + current value formatted
-/// the way the renderer should display it.
-#[derive(Debug, Clone)]
-pub struct EditorRowView {
-    pub label: String,
-    pub value: String,
-    /// Right-column hint (contextual note about what the row means
-    /// or when it's effective).
-    pub hint: String,
-}
-
-pub fn editor_view(app: &App) -> Vec<EditorRowView> {
-    EDITOR_ROWS
-        .iter()
-        .map(|row| {
-            let value = match row.kind {
-                EditorRowKind::Mode => match app.config.editor.mode {
-                    crate::config::EditorMode::Standard => "Standard".into(),
-                    crate::config::EditorMode::Vim => "Vim".into(),
-                },
-                EditorRowKind::Mouse => bool_label(app.config.mouse_enabled),
-            };
-            let hint = match row.kind {
-                EditorRowKind::Mode => {
-                    "Standard: arrows + Ctrl-Z/Y/C/V/S. Vim: full modal engine.".into()
-                }
-                EditorRowKind::Mouse => "Takes effect on next launch.".into(),
-            };
-            EditorRowView {
-                label: row.label.to_string(),
-                value,
-                hint,
-            }
-        })
-        .collect()
-}
-
-fn bool_label(on: bool) -> String {
-    if on {
-        "ON".into()
-    } else {
-        "OFF".into()
+        SettingsSection::Editor => super::settings_editor::editor_row_count(),
     }
 }
 
@@ -519,7 +440,7 @@ fn chords_equal(a: crate::input::keychord::KeyChord, b: crate::input::keychord::
 /// Write the current `app.config` to its file. On error, the message
 /// is surfaced in the page footer so the user sees the failure
 /// without losing the in-memory change.
-fn persist(app: &mut App) {
+pub(super) fn persist(app: &mut App) {
     let path = match app.modal.as_ref() {
         Some(crate::modal::Modal::Settings(s)) => s.config_path.clone(),
         _ => return,

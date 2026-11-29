@@ -171,6 +171,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     let active_idx = app.tabs.active;
     let workspace_snap = app.blocks_workspace.clone();
     let running_snap = crate::ui::running_chip_label(app);
+    let region_layout = crate::ui::blocks_view::RegionLayout::from_config(&app.config.blocks);
     let mut popup_cursor_cell: Option<(u16, u16)> = None;
     let result_viewport_top = &mut app.result_viewport_top;
     if let Some(tab) = app.tabs.tabs.get_mut(active_idx) {
@@ -198,6 +199,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
                     visual_overlay,
                     running: running_snap,
                     popup_cursor_cell: &mut popup_cursor_cell,
+                    layout: region_layout,
                 },
             };
             render_pane_tree(

@@ -7,7 +7,10 @@ use crate::app::{BlocksWorkspace, ResultPanelTab};
 use crate::pane::Pane;
 use crate::ui::VisualOverlay;
 
+mod layout;
 mod pane;
+
+pub use layout::RegionLayout;
 
 /// Shared rendering context for BLOCKS view. Carries the borrowed
 /// slices of `App` the renderers need without taking `&mut App`
@@ -27,6 +30,7 @@ pub struct BlocksRenderCtx<'a> {
     /// the typing position (the DOC view's `compute_block_anchor`
     /// doesn't fit BLOCKS-view geometry).
     pub popup_cursor_cell: &'a mut Option<(u16, u16)>,
+    pub layout: RegionLayout,
 }
 
 /// Paint one BLOCKS leaf: its selected block's cards, or the empty

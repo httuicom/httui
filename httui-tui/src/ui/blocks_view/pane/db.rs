@@ -14,10 +14,16 @@ pub(super) fn render_db_regions(
     block: &BlockMeta,
     ctx: &mut BlocksRenderCtx<'_>,
 ) {
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Min(3), Constraint::Min(3)])
-        .split(area);
+    let input_rows = pane
+        .block_edit
+        .as_ref()
+        .filter(|e| matches!(e.field, EditField::DbQuery))
+        .map(|e| e.current_text().split('\n').count())
+        .unwrap_or_else(|| parsed.body.lines().count())
+        .max(1) as u16;
+    let (query_area, result_area) =
+        super::super::layout::split_regions(frame, area, ctx.layout, input_rows);
+    let chunks = [query_area, result_area];
 
     // Query region (region 1). Connection (region 0) lives in the header.
     let query_focused = pane_focused && region == 1;

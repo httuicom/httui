@@ -54,6 +54,16 @@ pub struct BlocksConfig {
     ///   `j`/`k` skip past the result entirely (planned, currently
     ///   behaves like `flow`).
     pub result_nav: String,
+    /// BLOCKS view: a pane at least this many columns wide shows the
+    /// request (or query) and its response side by side; a narrower
+    /// one stacks them. `0` always stacks.
+    pub side_by_side_min_width: u16,
+    /// BLOCKS view, stacked layout: lines the body / query editor
+    /// shows before it starts growing with its text.
+    pub input_min_rows: u16,
+    /// BLOCKS view, stacked layout: the most of the pane height (in
+    /// percent) the body / query editor grows to before it scrolls.
+    pub input_max_percent: u16,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -194,6 +204,9 @@ impl Default for BlocksConfig {
             default_display_mode: "split".into(),
             auto_run_on_cached_miss: false,
             result_nav: "flow".into(),
+            side_by_side_min_width: 140,
+            input_min_rows: 5,
+            input_max_percent: 50,
         }
     }
 }
@@ -346,6 +359,20 @@ mod tests {
         assert_eq!(cfg.theme, "dark");
         assert_eq!(cfg.sidebar_width, 40);
         assert!(cfg.ui.show_line_numbers); // nested default preserved
+    }
+
+    #[test]
+    fn blocks_layout_keys_default_and_parse() {
+        let cfg: Config = toml::from_str("[blocks]\nresult_nav = \"flow\"\n").unwrap();
+        assert_eq!(cfg.blocks.side_by_side_min_width, 140);
+        assert_eq!(cfg.blocks.input_min_rows, 5);
+        assert_eq!(cfg.blocks.input_max_percent, 50);
+        let raw =
+            "[blocks]\nside_by_side_min_width = 0\ninput_min_rows = 8\ninput_max_percent = 60\n";
+        let cfg: Config = toml::from_str(raw).unwrap();
+        assert_eq!(cfg.blocks.side_by_side_min_width, 0);
+        assert_eq!(cfg.blocks.input_min_rows, 8);
+        assert_eq!(cfg.blocks.input_max_percent, 60);
     }
 
     #[test]

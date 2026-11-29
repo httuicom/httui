@@ -176,7 +176,7 @@ fn render_editor(frame: &mut Frame, area: Rect, state: &SettingsPageState, rows:
     }
     lines.push(Line::from(""));
     lines.push(Line::from(Span::styled(
-        "  Press Enter on a row to toggle its value.",
+        "  Enter changes the value of a row; - steps back.",
         Style::default().fg(palette::muted()),
     )));
     frame.render_widget(Paragraph::new(lines), area);
@@ -663,7 +663,7 @@ mod tests {
         assert!(text.contains("Mouse enabled"));
         assert!(text.contains("Standard"));
         assert!(text.contains("OFF"));
-        assert!(text.contains("toggle"));
+        assert!(text.contains("steps back"));
     }
 
     #[test]

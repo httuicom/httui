@@ -247,6 +247,7 @@ mod tests {
                 visual_overlay: None,
                 running: None,
                 popup_cursor_cell: &mut cell,
+                layout: Default::default(),
             };
             render_tab_bar(f, area, pane, true, &ctx);
         })

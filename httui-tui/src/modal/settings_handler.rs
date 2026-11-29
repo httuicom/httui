@@ -10,7 +10,8 @@ use super::ModalOutcome;
 /// 1. **Navigation** (default): `Tab` / `Shift+Tab` cycle sections,
 ///    `j`/`k`/arrows move the row cursor, `Enter` begins a rebind on
 ///    the highlighted Keymaps row, `r` resets it to the built-in
-///    default, `Esc`/`Ctrl-C` closes.
+///    default, `-` / `+` step an Editor row's value back / forward,
+///    `Esc`/`Ctrl-C` closes.
 /// 2. **Capture** (`is_capturing == true`): the very next key event
 ///    becomes the new chord — except `Esc`, which cancels capture
 ///    without committing. Every other key event is forwarded to the
@@ -47,6 +48,10 @@ pub(super) fn settings_page_handle_key(is_capturing: bool, key: KeyEvent) -> Mod
             ModalOutcome::Emit(Action::SettingsMoveCursor(-1))
         }
         (_, KeyCode::Enter) => ModalOutcome::Emit(Action::SettingsActivateRow),
+        (_, KeyCode::Char('-')) => ModalOutcome::Emit(Action::SettingsStepRow(-1)),
+        (_, KeyCode::Char('+') | KeyCode::Char('=')) => {
+            ModalOutcome::Emit(Action::SettingsStepRow(1))
+        }
         (KeyModifiers::NONE, KeyCode::Char('r')) => {
             ModalOutcome::Emit(Action::SettingsResetBinding)
         }
@@ -165,6 +170,23 @@ mod tests {
             ev(KeyCode::Enter, KeyModifiers::NONE),
         ));
         assert_eq!(a, Some(Action::SettingsActivateRow));
+    }
+
+    #[test]
+    fn nav_minus_and_plus_step_the_row_value() {
+        for (code, delta) in [
+            (KeyCode::Char('-'), -1),
+            (KeyCode::Char('+'), 1),
+            (KeyCode::Char('='), 1),
+        ] {
+            assert_eq!(
+                emitted(settings_page_handle_key(
+                    false,
+                    ev(code, KeyModifiers::NONE)
+                )),
+                Some(Action::SettingsStepRow(delta)),
+            );
+        }
     }
 
     #[test]

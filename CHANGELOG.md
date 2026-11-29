@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Post-0.4.8 work lands here.
+### Changed
+
+- **TUI**: in BLOCKS view a wide pane shows the request (or query) and its response side by side; a narrower pane stacks them, with the body / query editor starting at 5 lines and growing as you type, up to half the pane, instead of a fixed half-and-half split. Settings → Editor sets the width where panes switch to side by side (or turns it off), the editor's starting height and its maximum height (`Enter` steps forward, `-` steps back).
+
+### Fixed
+
+- **TUI**: the Settings page saves to the config file the TUI was started with (`--config`) instead of always writing the default `~/.config/httui/config.toml`.
 
 ## [0.4.8] - 2026-11-29
 

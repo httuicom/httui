@@ -1,0 +1,178 @@
+//! BLOCKS view region layout on a real render: request and response
+//! side by side in a wide pane, stacked in a narrow one with the body
+//! editor growing as its text grows.
+
+use std::path::PathBuf;
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use httui_core::db::init_db;
+use ratatui::backend::TestBackend;
+use ratatui::Terminal;
+use tempfile::TempDir;
+
+use crate::app::{App, AppView, EditField, EditSubMode, RegionEdit, TextInput};
+use crate::buffer::{Cursor, Document};
+use crate::config::{Config, EditorMode};
+use crate::input::scope::dispatch;
+use crate::vault::ResolvedVault;
+
+const NOTE: &str = "# api\n\n```http alias=create\nPOST https://one.example/users\nContent-Type: application/json\n\n{\"name\": \"ana\"}\n```\n";
+
+const W: u16 = 200;
+const H: u16 = 40;
+
+async fn app_in_blocks(cfg: Config) -> (App, TempDir, TempDir) {
+    app_in_blocks_on(cfg, NOTE).await
+}
+
+async fn app_in_blocks_on(cfg: Config, note: &str) -> (App, TempDir, TempDir) {
+    let data = TempDir::new().unwrap();
+    let vault = TempDir::new().unwrap();
+    std::fs::write(vault.path().join("api.md"), note).unwrap();
+    let pool = init_db(data.path()).await.unwrap();
+    let resolved = ResolvedVault {
+        vault: vault.path().to_path_buf(),
+    };
+    let mut app = App::new(cfg, resolved, pool);
+    app.config.editor.mode = EditorMode::Vim;
+    app.open_document(PathBuf::from("api.md"), true).unwrap();
+    let doc = app.document_mut().unwrap();
+    let idx = doc.segments().iter().position(|s| s.is_block()).unwrap();
+    doc.set_cursor(Cursor::InBlock {
+        segment_idx: idx,
+        offset: 0,
+    });
+    for c in "go".chars() {
+        dispatch(
+            &mut app,
+            KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE),
+        );
+    }
+    assert_eq!(app.view(), AppView::Blocks);
+    (app, data, vault)
+}
+
+fn screen_rows(app: &mut App) -> Vec<String> {
+    let mut terminal = Terminal::new(TestBackend::new(W, H)).unwrap();
+    terminal.draw(|f| crate::ui::render(f, app)).unwrap();
+    let buf = terminal.backend().buffer().clone();
+    (0..H)
+        .map(|y| (0..W).map(|x| buf[(x, y)].symbol().to_string()).collect())
+        .collect()
+}
+
+/// Row index of the first line containing `needle`.
+fn row_of(rows: &[String], needle: &str) -> usize {
+    rows.iter()
+        .position(|r| r.contains(needle))
+        .unwrap_or_else(|| panic!("{needle:?} not on screen:\n{}", rows.join("\n")))
+}
+
+fn edit_body(app: &mut App, text: &str) {
+    app.active_pane_mut().unwrap().block_edit = Some(Box::new(RegionEdit {
+        field: EditField::HttpBody,
+        input: TextInput {
+            doc: Document::from_markdown(text).unwrap(),
+            sub_mode: EditSubMode::Insert,
+        },
+    }));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wide_pane_shows_request_and_response_side_by_side() {
+    let (mut app, _d, _v) = app_in_blocks(Config::default()).await;
+    let rows = screen_rows(&mut app);
+    let req = row_of(&rows, "Request");
+    let resp = row_of(&rows, "Response");
+    assert_eq!(req, resp, "same row:\n{}", rows.join("\n"));
+    let line = &rows[req];
+    assert!(
+        line.find("Request").unwrap() < line.find("Response").unwrap(),
+        "request on the left: {line}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_narrow_pane_stacks_and_the_body_editor_grows_with_its_text() {
+    let mut cfg = Config::default();
+    cfg.blocks.side_by_side_min_width = 0;
+    let (mut app, _d, _v) = app_in_blocks(cfg).await;
+    let rows = screen_rows(&mut app);
+    let req = row_of(&rows, "Request");
+    let resp = row_of(&rows, "Response");
+    assert_eq!(resp - req, 6, "tab row + 5-line minimum");
+
+    edit_body(&mut app, "{\n}");
+    let rows = screen_rows(&mut app);
+    assert_eq!(
+        row_of(&rows, "Response") - req,
+        6,
+        "2 lines + 3 spare fit the minimum"
+    );
+
+    edit_body(&mut app, "{\n  \"name\": \"ana\"\n}");
+    let rows = screen_rows(&mut app);
+    assert_eq!(
+        row_of(&rows, "Response") - req,
+        7,
+        "a 3rd line grows the editor"
+    );
+
+    let ten: Vec<String> = (0..10).map(|i| format!("line {i}")).collect();
+    edit_body(&mut app, &ten.join("\n"));
+    let rows = screen_rows(&mut app);
+    assert_eq!(
+        row_of(&rows, "Response") - req,
+        14,
+        "10 lines + 3 spare + tab row"
+    );
+
+    let many: Vec<String> = (0..60).map(|i| format!("line {i}")).collect();
+    edit_body(&mut app, &many.join("\n"));
+    let rows = screen_rows(&mut app);
+    let body_h = row_of(&rows, "Response") - req;
+    assert!(
+        body_h <= (H as usize) / 2,
+        "capped at half the pane: {body_h}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_settings_values_drive_the_layout() {
+    let mut cfg = Config::default();
+    cfg.blocks.side_by_side_min_width = 0;
+    cfg.blocks.input_min_rows = 10;
+    let (mut app, _d, _v) = app_in_blocks(cfg).await;
+    let rows = screen_rows(&mut app);
+    assert_eq!(row_of(&rows, "Response") - row_of(&rows, "Request"), 11);
+
+    app.config.blocks.side_by_side_min_width = 100;
+    let rows = screen_rows(&mut app);
+    assert_eq!(row_of(&rows, "Response"), row_of(&rows, "Request"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_query_editor_grows_the_same_way_in_a_db_block() {
+    let mut cfg = Config::default();
+    cfg.blocks.side_by_side_min_width = 0;
+    let note = "# db\n\n```db-sqlite alias=q connection=local\nSELECT 1\n```\n";
+    let (mut app, _d, _v) = app_in_blocks_on(cfg, note).await;
+    let rows = screen_rows(&mut app);
+    let query = row_of(&rows, "Query");
+    assert_eq!(
+        row_of(&rows, "Messages") - query,
+        6,
+        "tab row + 5-line minimum"
+    );
+
+    let ten: Vec<String> = (0..10).map(|i| format!("AND c{i} = 1")).collect();
+    app.active_pane_mut().unwrap().block_edit = Some(Box::new(RegionEdit {
+        field: EditField::DbQuery,
+        input: TextInput {
+            doc: Document::from_markdown(&ten.join("\n")).unwrap(),
+            sub_mode: EditSubMode::Insert,
+        },
+    }));
+    let rows = screen_rows(&mut app);
+    assert_eq!(row_of(&rows, "Messages") - query, 14);
+}

@@ -34,6 +34,7 @@ pub mod pickers;
 pub mod replay;
 pub mod result_set;
 /// Settings page handlers (open/close/section/cursor/rebind/theme).
+mod settings_editor;
 pub mod settings_page;
 /// Settings page applier tests — async fixture mirrors `envs_page_tests`.
 #[cfg(test)]

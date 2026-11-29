@@ -25,6 +25,10 @@ pub mod standard;
 pub mod types;
 
 #[cfg(test)]
+mod blocks_layout_flow_tests;
+#[cfg(test)]
+mod dispatch_modes_tests;
+#[cfg(test)]
 mod form_flow_tests;
 #[cfg(test)]
 mod view_flow_tests;
