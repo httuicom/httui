@@ -1,0 +1,142 @@
+//! BLOCKS view tabs opened from the sidebar: a block's last result is
+//! there in a freshly opened tab, and reopening a block already open
+//! in the pane focuses its tab.
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use httui_core::db::init_db;
+use ratatui::backend::TestBackend;
+use ratatui::Terminal;
+use tempfile::TempDir;
+
+use crate::app::{App, BlockRef};
+use crate::config::Config;
+use crate::input::scope::dispatch;
+use crate::vault::ResolvedVault;
+
+const NOTE: &str = "# api\n\n```http alias=create\nPOST https://one.example/users\n```\n\n```http alias=fetch\nGET https://one.example/users/42\n```\n";
+
+async fn app_in_blocks() -> (App, TempDir, TempDir) {
+    let data = TempDir::new().unwrap();
+    let vault = TempDir::new().unwrap();
+    std::fs::write(vault.path().join("api.md"), NOTE).unwrap();
+    let pool = init_db(data.path()).await.unwrap();
+    let resolved = ResolvedVault {
+        vault: vault.path().to_path_buf(),
+    };
+    let mut app = App::new(Config::default(), resolved, pool);
+    dispatch(
+        &mut app,
+        KeyEvent::new(KeyCode::Char('m'), KeyModifiers::ALT),
+    );
+    (app, data, vault)
+}
+
+/// Store a result for the `ordinal`-th block the way a run does.
+async fn cache_result(app: &App, ordinal: usize, status: u64) {
+    let doc =
+        crate::document_loader::load_document(&app.vault_path, std::path::Path::new("api.md"))
+            .unwrap();
+    let block = doc
+        .segments()
+        .iter()
+        .filter_map(|s| match s {
+            crate::buffer::Segment::Block(b) => Some(b),
+            _ => None,
+        })
+        .nth(ordinal)
+        .unwrap();
+    let (method, url, params, headers, body) = crate::commands::http::http_cache_inputs_of(block);
+    let hash = httui_core::block_results::compute_http_cache_hash(
+        &method,
+        &url,
+        &params,
+        &headers,
+        &body,
+        &Default::default(),
+    );
+    let response =
+        serde_json::json!({"status": status, "status_text": "Created", "body": {"id": 42}});
+    httui_core::block_results::save_block_result_with_alias(
+        app.pool_manager.app_pool(),
+        "api.md",
+        &hash,
+        block.alias.as_deref(),
+        "success",
+        &response.to_string(),
+        5,
+        None,
+    )
+    .await
+    .unwrap();
+}
+
+/// Enter on the sidebar row of block `ordinal` in `api.md`.
+fn open_from_sidebar(app: &mut App, ordinal: usize) {
+    app.tree.expanded.insert("api.md".into());
+    let vault = app.vault_path.clone();
+    app.tree.refresh(&vault);
+    let row = app
+        .tree
+        .entries
+        .iter()
+        .position(|n| n.block.as_ref().is_some_and(|b| b.block_idx == ordinal))
+        .expect("block row in the sidebar");
+    app.tree.selected = row;
+    app.vim.mode = crate::vim::mode::Mode::Tree;
+    dispatch(app, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+}
+
+fn screen(app: &mut App) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(160, 30)).unwrap();
+    terminal.draw(|f| crate::ui::render(f, app)).unwrap();
+    let buf = terminal.backend().buffer().clone();
+    (0..30)
+        .map(|y| {
+            (0..160)
+                .map(|x| buf[(x, y)].symbol().to_string())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_block_opened_in_a_new_tab_shows_its_last_result() {
+    let (mut app, _d, _v) = app_in_blocks().await;
+    cache_result(&app, 1, 201).await;
+    open_from_sidebar(&mut app, 0);
+    open_from_sidebar(&mut app, 1);
+    assert_eq!(app.active_pane().unwrap().tab_count(), 2, "a second tab");
+    let text = screen(&mut app);
+    assert!(
+        !text.contains("no response"),
+        "the cached result shows:\n{text}"
+    );
+    assert!(text.contains("201"), "{text}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pane_with_unsaved_edits_to_another_note_keeps_them() {
+    let (mut app, _d, vault) = app_in_blocks().await;
+    std::fs::write(vault.path().join("other.md"), "# other\n").unwrap();
+    open_from_sidebar(&mut app, 0);
+    let pane = app.active_pane_mut().unwrap();
+    let mut doc = crate::buffer::Document::from_markdown("# other\n").unwrap();
+    doc.insert_char_at_cursor('!');
+    pane.document = Some(doc);
+    pane.document_path = Some("other.md".into());
+    screen(&mut app);
+    let pane = app.active_pane().unwrap();
+    assert_eq!(
+        pane.document_path.as_deref(),
+        Some(std::path::Path::new("other.md"))
+    );
+    assert!(pane.document.as_ref().unwrap().is_dirty());
+    assert_eq!(
+        pane.block_selected,
+        Some(BlockRef {
+            file_idx: 0,
+            block_idx: 0
+        })
+    );
+}

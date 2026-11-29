@@ -20,6 +20,7 @@ use super::{
 
 pub fn render(frame: &mut Frame, app: &mut App) {
     let area = frame.area();
+    app.hydrate_blocks_panes();
 
     // Wipe every cell from the previous frame. Without this, ratatui's
     // double-buffering keeps stale glyphs in cells that the new frame's

@@ -51,6 +51,48 @@ impl App {
         self.tree.refresh(&vault);
     }
 
+    /// A BLOCKS pane paints its block's result from the note's hydrated
+    /// Document. A tab opened from the sidebar, a picker or a split starts
+    /// without one, so the active tab's BLOCKS panes load (and hydrate
+    /// from the result cache) the selected block's note once. A pane
+    /// holding unsaved edits to another note keeps them.
+    pub fn hydrate_blocks_panes(&mut self) {
+        let Some(ws) = self.blocks_workspace.as_ref() else {
+            return;
+        };
+        let vault = self.vault_path.clone();
+        let pool = self.pool_manager.app_pool().clone();
+        let env_store = self.environments_store.clone();
+        let Some(tab) = self.tabs.tabs.get_mut(self.tabs.active) else {
+            return;
+        };
+        super::note_sync::for_each_leaf(&mut tab.root, &mut |pane| {
+            if pane.view != AppView::Blocks {
+                return;
+            }
+            let Some(file) = pane
+                .block_selected
+                .and_then(|sel| ws.index.files.get(sel.file_idx))
+            else {
+                return;
+            };
+            let holds_note = pane
+                .document_path
+                .as_deref()
+                .is_some_and(|p| super::vault_relative(&vault, p) == file.path);
+            let dirty_other = pane.document.as_ref().is_some_and(|d| d.is_dirty());
+            if holds_note || dirty_other {
+                return;
+            }
+            if let Ok(doc) =
+                crate::document_loader::load_and_hydrate(&vault, &file.path, &pool, &env_store)
+            {
+                pane.document = Some(doc);
+                pane.document_path = Some(file.path.clone());
+            }
+        });
+    }
+
     /// Select `target` in the BLOCKS workspace and, when the block
     /// sidebar is showing, expand down to it and move its cursor there.
     pub fn reveal_block(&mut self, target: BlockRef) {
