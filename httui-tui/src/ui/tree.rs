@@ -30,6 +30,7 @@ pub fn render(
     tree: &FileTree,
     focused: bool,
     dirty_files: &HashSet<String>,
+    run_dots: &std::collections::HashMap<(usize, usize), crate::app::RunDot>,
 ) {
     if area.width == 0 || area.height == 0 {
         return;
@@ -73,16 +74,19 @@ pub fn render(
         .map(|node| {
             let indent = "  ".repeat(node.depth);
             if let Some(meta) = node.block.as_ref() {
-                // Block row: dim type tag + bold alias. No status badge —
-                // run status reads off the block's own header.
+                // Block row: last-run dot, the kind (HTTP method in its
+                // color, or `SQL`) and the bold alias.
+                let dot = run_dots
+                    .get(&(meta.file_idx, meta.block_idx))
+                    .map_or(Span::raw("  "), |d| {
+                        Span::styled("● ", Style::default().fg(run_dot_color(*d)))
+                    });
+                let (kind, kind_color) = block_kind(meta);
                 return ListItem::new(Line::from(vec![
                     Span::raw(indent),
-                    Span::raw("  "),
-                    Span::styled(
-                        format!("{:<4}", block_type_label(&meta.block_type)),
-                        Style::default().fg(crate::ui::palette::muted()),
-                    ),
-                    Span::raw("  "),
+                    dot,
+                    Span::styled(format!("{kind:<6}"), Style::default().fg(kind_color)),
+                    Span::raw(" "),
                     Span::styled(
                         meta.label.clone(),
                         Style::default().add_modifier(Modifier::BOLD),
@@ -141,14 +145,32 @@ pub fn render(
     frame.render_stateful_widget(list, list_area, &mut state);
 }
 
-/// Compact lowercase type tag for a block row (`http` / `db`).
-fn block_type_label(block_type: &str) -> &str {
+/// The block's kind as shown everywhere in BLOCKS view: its HTTP method
+/// in the method color, `SQL` for DB blocks.
+pub fn block_kind(meta: &crate::tree::TreeBlockMeta) -> (String, ratatui::style::Color) {
+    kind_label(&meta.block_type, meta.method.as_deref())
+}
+
+/// Shared by the sidebar, the BLOCKS tab bar and the block header.
+pub fn kind_label(block_type: &str, method: Option<&str>) -> (String, ratatui::style::Color) {
     if block_type == "http" {
-        "http"
+        let method = method.unwrap_or("GET");
+        (
+            method.to_string(),
+            crate::ui::blocks::http_panel::method_color(method),
+        )
     } else if block_type.starts_with("db") {
-        "db"
+        ("SQL".into(), crate::ui::palette::popup_border_accent())
     } else {
-        block_type
+        (block_type.to_string(), crate::ui::palette::muted())
+    }
+}
+
+fn run_dot_color(dot: crate::app::RunDot) -> ratatui::style::Color {
+    match dot {
+        crate::app::RunDot::Ok => crate::ui::palette::success(),
+        crate::app::RunDot::Warn => crate::ui::palette::amber(),
+        crate::app::RunDot::Fail => crate::ui::palette::error(),
     }
 }
 
@@ -215,8 +237,17 @@ mod tests {
     fn renders_files_and_dir_icon() {
         let mut t = term(30, 8);
         let tree = fixture();
-        t.draw(|f| render(f, Rect::new(0, 0, 30, 8), &tree, false, &HashSet::new()))
-            .unwrap();
+        t.draw(|f| {
+            render(
+                f,
+                Rect::new(0, 0, 30, 8),
+                &tree,
+                false,
+                &HashSet::new(),
+                &Default::default(),
+            )
+        })
+        .unwrap();
         let text = buffer_text(&t);
         assert!(text.contains("notes"));
         assert!(text.contains("alpha.md"));
@@ -229,8 +260,17 @@ mod tests {
     fn shows_jump_hint() {
         let mut t = term(30, 8);
         let tree = fixture();
-        t.draw(|f| render(f, Rect::new(0, 0, 30, 8), &tree, false, &HashSet::new()))
-            .unwrap();
+        t.draw(|f| {
+            render(
+                f,
+                Rect::new(0, 0, 30, 8),
+                &tree,
+                false,
+                &HashSet::new(),
+                &Default::default(),
+            )
+        })
+        .unwrap();
         assert!(buffer_text(&t).contains("Jump"));
     }
 
@@ -239,8 +279,17 @@ mod tests {
         let mut t = term(30, 8);
         let mut tree = fixture();
         tree.expanded.clear();
-        t.draw(|f| render(f, Rect::new(0, 0, 30, 8), &tree, false, &HashSet::new()))
-            .unwrap();
+        t.draw(|f| {
+            render(
+                f,
+                Rect::new(0, 0, 30, 8),
+                &tree,
+                false,
+                &HashSet::new(),
+                &Default::default(),
+            )
+        })
+        .unwrap();
         assert!(buffer_text(&t).contains("▸"), "collapsed icon missing");
     }
 
@@ -248,8 +297,17 @@ mod tests {
     fn empty_tree_renders_without_panic() {
         let mut t = term(30, 6);
         let tree = FileTree::default();
-        t.draw(|f| render(f, Rect::new(0, 0, 30, 6), &tree, false, &HashSet::new()))
-            .unwrap();
+        t.draw(|f| {
+            render(
+                f,
+                Rect::new(0, 0, 30, 6),
+                &tree,
+                false,
+                &HashSet::new(),
+                &Default::default(),
+            )
+        })
+        .unwrap();
         assert!(buffer_text(&t).contains("Jump"));
     }
 
@@ -259,8 +317,17 @@ mod tests {
         let tree = fixture();
         for focused in [false, true] {
             let mut t = term(30, 8);
-            t.draw(|f| render(f, Rect::new(0, 0, 30, 8), &tree, focused, &HashSet::new()))
-                .unwrap();
+            t.draw(|f| {
+                render(
+                    f,
+                    Rect::new(0, 0, 30, 8),
+                    &tree,
+                    focused,
+                    &HashSet::new(),
+                    &Default::default(),
+                )
+            })
+            .unwrap();
             assert!(buffer_text(&t).contains("alpha.md"));
         }
     }
@@ -271,8 +338,17 @@ mod tests {
         let mut t = term(30, 8);
         let mut tree = fixture();
         tree.selected = 999;
-        t.draw(|f| render(f, Rect::new(0, 0, 30, 8), &tree, true, &HashSet::new()))
-            .unwrap();
+        t.draw(|f| {
+            render(
+                f,
+                Rect::new(0, 0, 30, 8),
+                &tree,
+                true,
+                &HashSet::new(),
+                &Default::default(),
+            )
+        })
+        .unwrap();
         assert!(buffer_text(&t).contains("beta.md"));
     }
 
@@ -296,6 +372,7 @@ mod tests {
                         block_idx: 0,
                         block_type: block_type.into(),
                         label: label.into(),
+                        method: None,
                     }),
                 },
             ],
@@ -304,25 +381,73 @@ mod tests {
     }
 
     #[test]
-    fn block_row_shows_type_tag_and_alias() {
+    fn block_row_shows_the_http_method_and_alias() {
         let mut t = term(30, 8);
         let tree = block_row("http", "login");
-        t.draw(|f| render(f, Rect::new(0, 0, 30, 8), &tree, false, &HashSet::new()))
-            .unwrap();
+        t.draw(|f| {
+            render(
+                f,
+                Rect::new(0, 0, 30, 8),
+                &tree,
+                false,
+                &HashSet::new(),
+                &Default::default(),
+            )
+        })
+        .unwrap();
         let text = buffer_text(&t);
-        assert!(text.contains("http"), "type tag: {text}");
-        assert!(text.contains("login"), "alias: {text}");
+        assert!(text.contains("GET    login"), "method + alias: {text}");
     }
 
     #[test]
-    fn db_block_row_uses_db_tag() {
+    fn db_block_row_reads_sql() {
         let mut t = term(30, 8);
         let tree = block_row("db-postgres", "audit");
-        t.draw(|f| render(f, Rect::new(0, 0, 30, 8), &tree, false, &HashSet::new()))
-            .unwrap();
+        t.draw(|f| {
+            render(
+                f,
+                Rect::new(0, 0, 30, 8),
+                &tree,
+                false,
+                &HashSet::new(),
+                &Default::default(),
+            )
+        })
+        .unwrap();
         let text = buffer_text(&t);
-        assert!(text.contains("db"), "db tag: {text}");
-        assert!(text.contains("audit"));
+        assert!(text.contains("SQL    audit"), "SQL kind: {text}");
+    }
+
+    #[test]
+    fn a_block_row_carries_its_last_run_dot() {
+        let mut t = term(30, 8);
+        let tree = block_row("http", "login");
+        let mut dots = std::collections::HashMap::new();
+        dots.insert((0, 0), crate::app::RunDot::Fail);
+        t.draw(|f| {
+            render(
+                f,
+                Rect::new(0, 0, 30, 8),
+                &tree,
+                false,
+                &HashSet::new(),
+                &dots,
+            )
+        })
+        .unwrap();
+        let buf = t.backend().buffer().clone();
+        let (x, y) = (0..8u16)
+            .flat_map(|y| (0..30u16).map(move |x| (x, y)))
+            .find(|&(x, y)| buf[(x, y)].symbol() == "●")
+            .expect("a dot");
+        assert_eq!(buf[(x, y)].fg, crate::ui::palette::error());
+    }
+
+    #[test]
+    fn kind_labels_name_http_by_method_and_db_as_sql() {
+        assert_eq!(kind_label("http", Some("DELETE")).0, "DELETE");
+        assert_eq!(kind_label("db-sqlite", None).0, "SQL");
+        assert_eq!(kind_label("e2e", None).0, "e2e");
     }
 
     #[test]
@@ -331,8 +456,17 @@ mod tests {
         let tree = fixture();
         let mut dirty = HashSet::new();
         dirty.insert("notes/alpha.md".to_string());
-        t.draw(|f| render(f, Rect::new(0, 0, 30, 8), &tree, false, &dirty))
-            .unwrap();
+        t.draw(|f| {
+            render(
+                f,
+                Rect::new(0, 0, 30, 8),
+                &tree,
+                false,
+                &dirty,
+                &Default::default(),
+            )
+        })
+        .unwrap();
         assert!(buffer_text(&t).contains("●"), "dirty dot missing");
     }
 
@@ -340,8 +474,17 @@ mod tests {
     fn clean_files_have_no_dot() {
         let mut t = term(30, 8);
         let tree = fixture();
-        t.draw(|f| render(f, Rect::new(0, 0, 30, 8), &tree, false, &HashSet::new()))
-            .unwrap();
+        t.draw(|f| {
+            render(
+                f,
+                Rect::new(0, 0, 30, 8),
+                &tree,
+                false,
+                &HashSet::new(),
+                &Default::default(),
+            )
+        })
+        .unwrap();
         assert!(!buffer_text(&t).contains("●"), "unexpected dirty dot");
     }
 }

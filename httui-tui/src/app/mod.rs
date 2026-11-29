@@ -37,6 +37,7 @@ mod modal_state;
 mod note_sync;
 mod picker_state;
 mod result_tab;
+mod run_dots;
 mod run_target;
 mod running;
 /// Settings page state (Keymaps / Theme / Editor sections).
@@ -54,6 +55,7 @@ pub(crate) use helpers::*;
 pub use modal_state::*;
 pub use picker_state::*;
 pub use result_tab::*;
+pub use run_dots::RunDot;
 pub use running::*;
 pub use settings_page::*;
 pub use standard_state::*;
@@ -171,6 +173,9 @@ pub struct App {
     /// `{{count}}`, `{{date}}`.
     pub git_commit_template: String,
     pub blocks_workspace: Option<BlocksWorkspace>,
+    /// Last-run dot per BLOCKS block from the run history; see
+    /// `App::refresh_history_dots`.
+    pub history_dots: run_dots::HistoryDots,
     /// Path to `user.toml` resolved at construction. Cached so
     /// snapshot save/load on quit + vault switch reuse the same
     /// store without re-walking the XDG resolution.
@@ -239,6 +244,7 @@ impl App {
             run_chain: Vec::new(),
             git_commit_template,
             blocks_workspace: None,
+            history_dots: Default::default(),
             user_config_path,
             persist: crate::persist::PersistState::default(),
         };

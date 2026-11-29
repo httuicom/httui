@@ -98,6 +98,7 @@ mod tests {
             alias: Some("a".into()),
             block_type: "http".into(),
             line_start,
+            method: None,
         };
         let file = FileBlocks {
             path: "f.md".into(),

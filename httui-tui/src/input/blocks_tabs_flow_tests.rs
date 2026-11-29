@@ -178,7 +178,7 @@ async fn the_last_run_status_sits_on_the_response_tab_row() {
     assert!(response.contains("● 201 Created"), "{response}");
     let header = rows
         .iter()
-        .find(|r| r.contains("fetch") && r.contains("GET"))
+        .find(|r| r.contains("fetch") && r.contains("https://one.example"))
         .unwrap();
     assert!(!header.contains("201"), "header keeps only Run: {header}");
     assert!(header.contains("Run"), "{header}");
@@ -264,4 +264,62 @@ async fn hints_give_way_on_a_narrow_bar_and_hide_while_the_sidebar_has_focus() {
     assert!(!narrow.contains("help"), "late hints dropped: {narrow:?}");
     app.vim.mode = crate::vim::mode::Mode::Tree;
     assert!(!status_line(&mut app, 200).contains("Enter edit"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sidebar_rows_show_the_method_and_the_last_run_dot() {
+    let (mut app, _d, _v) = app_in_blocks().await;
+    httui_core::block_history::insert_history_entry(
+        app.pool_manager.app_pool(),
+        httui_core::block_history::InsertEntry {
+            file_path: "api.md".into(),
+            block_alias: "create".into(),
+            method: "POST".into(),
+            url_canonical: "https://one.example/users".into(),
+            status: Some(500),
+            request_size: None,
+            response_size: None,
+            elapsed_ms: Some(3),
+            outcome: "success".into(),
+            plan: None,
+        },
+    )
+    .await
+    .unwrap();
+    cache_result(&app, 1, 201).await;
+    open_from_sidebar(&mut app, 0);
+    open_from_sidebar(&mut app, 1);
+    app.refresh_blocks_index();
+    // The selected row's highlight recolors the whole line.
+    app.tree.selected = 0;
+    let mut terminal = Terminal::new(TestBackend::new(160, 30)).unwrap();
+    terminal.draw(|f| crate::ui::render(f, &mut app)).unwrap();
+    let buf = terminal.backend().buffer().clone();
+    let row_of = |needle: &str| {
+        (0..30u16)
+            .find(|&y| {
+                let line: String = (0..30u16)
+                    .map(|x| buf[(x, y)].symbol().to_string())
+                    .collect();
+                line.contains(needle)
+            })
+            .unwrap_or_else(|| panic!("{needle} row"))
+    };
+    let dot_fg = |y: u16| {
+        (0..30u16)
+            .find(|&x| buf[(x, y)].symbol() == "●")
+            .map(|x| buf[(x, y)].fg)
+    };
+    let create = row_of("POST   create");
+    assert_eq!(
+        dot_fg(create),
+        Some(crate::ui::palette::error()),
+        "history: 500"
+    );
+    let fetch = row_of("GET    fetch");
+    assert_eq!(
+        dot_fg(fetch),
+        Some(crate::ui::palette::success()),
+        "open pane: 201"
+    );
 }

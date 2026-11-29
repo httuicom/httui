@@ -243,6 +243,7 @@ mod tests {
             block_type: "http".into(),
             alias: Some(alias.into()),
             line_start: 0,
+            method: None,
         }
     }
 

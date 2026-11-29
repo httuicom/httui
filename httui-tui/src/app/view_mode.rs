@@ -30,6 +30,7 @@ impl App {
             let vault = self.vault_path.clone();
             self.tree.refresh(&vault);
         }
+        self.refresh_history_dots();
     }
 
     /// Point the sidebar at the focused pane's view. Expansion and the
