@@ -183,3 +183,85 @@ async fn the_last_run_status_sits_on_the_response_tab_row() {
     assert!(!header.contains("201"), "header keeps only Run: {header}");
     assert!(header.contains("Run"), "{header}");
 }
+
+fn status_line(app: &mut App, width: u16) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(width, 30)).unwrap();
+    terminal.draw(|f| crate::ui::render(f, app)).unwrap();
+    let buf = terminal.backend().buffer().clone();
+    (0..width)
+        .map(|x| buf[(x, 29)].symbol().to_string())
+        .collect()
+}
+
+fn edit_body(app: &mut App) {
+    app.active_pane_mut().unwrap().block_edit = Some(Box::new(crate::app::RegionEdit {
+        field: crate::app::EditField::HttpBody,
+        input: crate::app::TextInput {
+            doc: crate::buffer::Document::from_markdown("{}").unwrap(),
+            sub_mode: crate::app::EditSubMode::Normal,
+        },
+    }));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_status_bar_hints_the_keys_of_the_current_state() {
+    let (mut app, _d, _v) = app_in_blocks().await;
+    open_from_sidebar(&mut app, 0);
+    app.vim.enter_normal();
+    let nav = status_line(&mut app, 200);
+    for hint in [
+        "Tab region",
+        "Enter edit",
+        "r run",
+        "Alt-T result tab",
+        "Alt-O doc",
+        "Alt-? help",
+    ] {
+        assert!(nav.contains(hint), "{hint:?} in {nav:?}");
+    }
+
+    app.config.keymap.set("blocks_run", "x".into());
+    assert!(
+        status_line(&mut app, 200).contains("x run"),
+        "a remap shows up"
+    );
+
+    app.config.editor.mode = crate::config::EditorMode::Vim;
+    let vim_nav = status_line(&mut app, 200);
+    assert!(
+        vim_nav.contains("gt result tab")
+            && vim_nav.contains("go doc")
+            && vim_nav.contains("g? help"),
+        "{vim_nav}"
+    );
+
+    edit_body(&mut app);
+    let normal = status_line(&mut app, 200);
+    assert!(
+        normal.contains("i insert") && normal.contains("Esc done"),
+        "{normal}"
+    );
+    app.vim.mode = crate::vim::mode::Mode::Insert;
+    let insert = status_line(&mut app, 200);
+    assert!(
+        insert.contains("Esc normal") && insert.contains("Ctrl-S save"),
+        "{insert}"
+    );
+    app.config.editor.mode = crate::config::EditorMode::Standard;
+    assert!(status_line(&mut app, 200).contains("Esc done"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hints_give_way_on_a_narrow_bar_and_hide_while_the_sidebar_has_focus() {
+    let (mut app, _d, _v) = app_in_blocks().await;
+    open_from_sidebar(&mut app, 0);
+    app.vim.enter_normal();
+    let narrow = status_line(&mut app, 50);
+    assert!(
+        narrow.contains("httui"),
+        "the version tail stays: {narrow:?}"
+    );
+    assert!(!narrow.contains("help"), "late hints dropped: {narrow:?}");
+    app.vim.mode = crate::vim::mode::Mode::Tree;
+    assert!(!status_line(&mut app, 200).contains("Enter edit"));
+}
