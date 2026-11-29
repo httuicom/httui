@@ -34,6 +34,7 @@ mod impl_file_tab;
 mod impl_lifecycle;
 mod impl_schema;
 mod modal_state;
+mod note_sync;
 mod picker_state;
 mod result_tab;
 mod run_target;
@@ -44,6 +45,7 @@ mod standard_state;
 mod status;
 mod tabbar;
 mod text_input;
+mod view_mode;
 mod viewport;
 pub use block_identity::*;
 pub use blocks_view::*;
@@ -168,7 +170,6 @@ pub struct App {
     /// Empty → built-in default. Placeholders: `{{notes}}`,
     /// `{{count}}`, `{{date}}`.
     pub git_commit_template: String,
-    pub view: AppView,
     pub blocks_workspace: Option<BlocksWorkspace>,
     /// Path to `user.toml` resolved at construction. Cached so
     /// snapshot save/load on quit + vault switch reuse the same
@@ -237,7 +238,6 @@ impl App {
             resume_vault_picker: false,
             run_chain: Vec::new(),
             git_commit_template,
-            view: AppView::default(),
             blocks_workspace: None,
             user_config_path,
             persist: crate::persist::PersistState::default(),

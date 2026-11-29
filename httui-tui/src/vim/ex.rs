@@ -199,7 +199,7 @@ pub fn execute(app: &mut App, cmd: ExCmd) -> ExResult {
             // sub-doc is only the field text, not a full file. Route
             // through `BlocksSaveDraft` so `:w` lands on the same
             // path Ctrl+S uses.
-            if matches!(app.view, crate::app::AppView::Blocks) {
+            if matches!(app.view(), crate::app::AppView::Blocks) {
                 crate::input::dispatch::apply_action(
                     app,
                     crate::input::action::Action::BlocksSaveDraft,
@@ -351,6 +351,7 @@ fn write_document(app: &mut App) -> Result<String, String> {
     httui_core::fs::write_note(&vault, &file_str, &body)
         .map_err(|e| format!("write failed: {e}"))?;
     doc.mark_clean();
+    app.note_written(&file);
     let bytes = body.len();
     let lines = body.lines().count();
 

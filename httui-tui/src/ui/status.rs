@@ -197,7 +197,7 @@ pub fn render_status_bar(frame: &mut Frame, area: Rect, app: &App) {
     // the focused block's `[4] Response` / `[3] Result` title) so the
     // bytes/elapsed sit next to where the response will land. Skip it
     // in the global footer to avoid duplication.
-    if !matches!(app.view, crate::app::AppView::Blocks) {
+    if !matches!(app.view(), crate::app::AppView::Blocks) {
         spans.extend(running_chip);
     }
     spans.extend(git_chip);
@@ -205,7 +205,7 @@ pub fn render_status_bar(frame: &mut Frame, area: Rect, app: &App) {
     // The connection is a per-block property (shown in each block's
     // header). A single global chip is misleading when panes hold
     // blocks on different connections, so skip it in BLOCKS view.
-    if !matches!(app.view, crate::app::AppView::Blocks) {
+    if !matches!(app.view(), crate::app::AppView::Blocks) {
         spans.extend(conn_chip);
     }
     // pending-secrets badge. Only emits when the active
@@ -222,7 +222,7 @@ pub fn render_status_bar(frame: &mut Frame, area: Rect, app: &App) {
                 .add_modifier(Modifier::BOLD),
         ));
     }
-    if matches!(app.view, crate::app::AppView::Blocks) {
+    if matches!(app.view(), crate::app::AppView::Blocks) {
         // Push the version tail flush-right so the mode/context group on
         // the left gets room to breathe instead of all crowding the edge.
         let right = blocks_view_status_tail();
@@ -286,7 +286,7 @@ fn compact_vault_path(path: &std::path::Path) -> String {
 /// `EDIT · field` once a buffer is open. The view is already obvious
 /// from the split layout, so no `BLOCKS` chip. Empty in DOC view.
 fn blocks_view_chips(app: &App) -> Vec<Span<'static>> {
-    if !matches!(app.view, crate::app::AppView::Blocks) {
+    if !matches!(app.view(), crate::app::AppView::Blocks) {
         return Vec::new();
     }
     let fg = crate::ui::palette::popup_bg();

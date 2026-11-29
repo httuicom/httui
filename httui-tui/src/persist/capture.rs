@@ -11,12 +11,15 @@ use crate::app::{App, AppView, BlockIndex, BlockRef, BlocksWorkspace};
 use crate::buffer::{Cursor, Document};
 use crate::pane::{Pane, PaneNode, SplitDir};
 
-pub fn capture(app: &App) -> VaultSession {
-    let last_view = match app.view {
+fn view_name(view: AppView) -> &'static str {
+    match view {
         AppView::Doc => VIEW_DOC,
         AppView::Blocks => VIEW_BLOCKS,
     }
-    .to_string();
+}
+
+pub fn capture(app: &App) -> VaultSession {
+    let last_view = view_name(app.view()).to_string();
     let mut tree_expanded: Vec<String> = app.tree.expanded.iter().cloned().collect();
     tree_expanded.sort();
     let index = app.blocks_workspace.as_ref().map(|ws| &ws.index);
@@ -113,6 +116,7 @@ fn capture_leaf(pane: &Pane, index: Option<&BlockIndex>) -> LeafSnapshot {
     LeafSnapshot {
         slots,
         active_slot: pane.block_tab_active as u32,
+        view: Some(view_name(pane.view).to_string()),
     }
 }
 
@@ -135,7 +139,7 @@ fn slot(
     }
 }
 
-pub(super) fn cursor_snapshot(c: Cursor) -> CursorSnapshot {
+pub(crate) fn cursor_snapshot(c: Cursor) -> CursorSnapshot {
     let (kind, segment, pos) = match c {
         Cursor::InProse {
             segment_idx,

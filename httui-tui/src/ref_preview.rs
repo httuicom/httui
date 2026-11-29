@@ -260,7 +260,7 @@ pub fn show_ref_preview(app: &mut App) {
 /// blocks_edit` semantics so both popups see the same "what block am
 /// I in" answer.
 fn focused_block_segment_idx(app: &App) -> Option<usize> {
-    if !matches!(app.view, crate::app::AppView::Blocks) {
+    if !matches!(app.view(), crate::app::AppView::Blocks) {
         return None;
     }
     app.active_pane()?.block_edit.as_ref()?;
@@ -371,10 +371,10 @@ mod applier_tests {
     async fn focused_block_segment_idx_returns_none_outside_blocks_view() {
         let (mut app, _d, _v) = app_with_note("```http alias=a\nGET https://x\n```\n").await;
         // DOC view → helper bails.
-        assert!(matches!(app.view, AppView::Doc));
+        assert!(matches!(app.view(), AppView::Doc));
         assert!(focused_block_segment_idx(&app).is_none());
         // BLOCKS view but no block_edit → also None.
-        app.view = AppView::Blocks;
+        app.set_view(AppView::Blocks);
         app.blocks_workspace = Some(BlocksWorkspace::new(BlockIndex::build(&app.vault_path)));
         assert!(focused_block_segment_idx(&app).is_none());
     }

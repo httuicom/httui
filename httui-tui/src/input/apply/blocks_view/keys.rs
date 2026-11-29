@@ -17,6 +17,11 @@ pub(crate) fn resolve_pane_key(app: &App, key: KeyEvent) -> Option<Action> {
     if app.standard.pending_window_chord || app.vim.pending_window {
         return None;
     }
+    // A pending vim `g` prefix: the next key completes a `g…` chord
+    // (`go`, `gt`, …) in the engine, never a NAV letter like `o`.
+    if app.vim.pending_g {
+        return None;
+    }
     // Any open modal owns the keyboard. Keys it Forwards must reach
     // the modal's own pipeline (doc redirect / dispatch via
     // vim.mode), NOT this NAV resolver. Otherwise `h/j/k/l/Tab` etc.

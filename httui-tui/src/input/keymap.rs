@@ -169,6 +169,12 @@ pub fn standard_actions() -> Vec<ActionSpec> {
         spec("open_envs_page", "alt+i", Action::OpenEnvsPage),
         spec("open_vault_picker", "alt+;", Action::OpenVaultPicker),
         spec("toggle_app_view", "alt+m", Action::ToggleAppView),
+        spec("block_other_view", "alt+o", Action::BlockOtherView),
+        spec(
+            "block_other_view_split",
+            "alt+v",
+            Action::BlockOtherViewSplit,
+        ),
         spec("quick_open", "ctrl+p", Action::EnterQuickOpen),
         spec("content_search", "ctrl+f", Action::OpenContentSearch),
         // Workspace.
@@ -184,7 +190,7 @@ pub fn standard_actions() -> Vec<ActionSpec> {
         spec("tab_prev_key", "shift+tab", Action::TabPrev),
         spec("save_all", "ctrl+alt+s", Action::WriteAll),
         // BLOCKS-view tab strip. `blocks_tab_new` and `blocks_tab_close`
-        // are no-ops outside BLOCKS (the applier guards on `app.view`),
+        // are no-ops outside BLOCKS (the applier guards on `app.view()`),
         // so we can give them friendly defaults that wouldn't make sense
         // in DOC. `blocks_tab_next`/`prev` reuse `Ctrl+PgDn`/`Up` —
         // contextual routing in `apply::tree_nav::TabNext` decides
@@ -311,6 +317,8 @@ pub fn is_editor_global_shortcut(action: Action) -> bool {
             | Action::TabPrev
             | Action::WriteAll
             | Action::ToggleAppView
+            | Action::BlockOtherView
+            | Action::BlockOtherViewSplit
             | Action::BlocksTabNew
             | Action::BlocksTabClose
             | Action::ShowRefPreview

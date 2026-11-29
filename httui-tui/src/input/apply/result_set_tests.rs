@@ -85,7 +85,7 @@ async fn doc_in_prose_is_a_noop() {
 #[tokio::test(flavor = "multi_thread")]
 async fn blocks_view_cycles_the_selected_block() {
     let (mut app, _d, _v) = app().await;
-    app.view = AppView::Blocks;
+    app.set_view(AppView::Blocks);
     app.blocks_workspace = Some(BlocksWorkspace::new(BlockIndex::build(&app.vault_path)));
     {
         let pane = app.active_pane_mut().unwrap();

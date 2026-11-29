@@ -26,7 +26,7 @@ use super::close_completion_popup_if_open;
 /// `{{ref}}` completion works in every field — URL, header value, HTTP
 /// body, DB query — since refs are uniform across block kinds.
 pub(super) fn blocks_edit_completion_active(app: &App) -> bool {
-    if !matches!(app.view, crate::app::AppView::Blocks) {
+    if !matches!(app.view(), crate::app::AppView::Blocks) {
         return false;
     }
     let Some(pane) = app.active_pane() else {

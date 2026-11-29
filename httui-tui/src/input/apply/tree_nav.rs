@@ -182,7 +182,7 @@ pub(crate) fn apply_tree_nav(app: &mut App, action: Action, _recording: bool) {
             // tabs (Ctrl+PgDn / gt). Single-tab BLOCKS panes fall
             // through to the file-tab switch — there's nothing to
             // cycle inside the pane.
-            if matches!(app.view, crate::app::AppView::Blocks) {
+            if matches!(app.view(), crate::app::AppView::Blocks) {
                 // On the result band `gt` cycles Result / Messages /
                 // Plan / Stats, like it does on a DOC block.
                 if crate::input::apply::blocks_view::shift_response_subtab(app, 1) {
@@ -210,7 +210,7 @@ pub(crate) fn apply_tree_nav(app: &mut App, action: Action, _recording: bool) {
             }
         }
         Action::TabPrev => {
-            if matches!(app.view, crate::app::AppView::Blocks) {
+            if matches!(app.view(), crate::app::AppView::Blocks) {
                 if crate::input::apply::blocks_view::shift_response_subtab(app, -1) {
                     return;
                 }

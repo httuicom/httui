@@ -4,11 +4,10 @@ use std::path::Path;
 use ratatui::{layout::Rect, Frame};
 
 use crate::app::{BlocksWorkspace, ResultPanelTab};
-use crate::pane::PaneNode;
+use crate::pane::Pane;
 use crate::ui::VisualOverlay;
 
 mod pane;
-mod pane_tree;
 
 /// Shared rendering context for BLOCKS view. Carries the borrowed
 /// slices of `App` the renderers need without taking `&mut App`
@@ -30,13 +29,22 @@ pub struct BlocksRenderCtx<'a> {
     pub popup_cursor_cell: &'a mut Option<(u16, u16)>,
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn render(
+/// Paint one BLOCKS leaf: its selected block's cards, or the empty
+/// state. The visual selection and the running chip belong to the
+/// focused leaf only.
+pub(crate) fn render_leaf(
     frame: &mut Frame,
     area: Rect,
-    node: &mut PaneNode,
-    focused: &[u8],
+    leaf: &Pane,
+    focused: bool,
     ctx: &mut BlocksRenderCtx<'_>,
 ) {
-    pane_tree::render(frame, area, node, Some(focused), ctx);
+    let overlay = if focused { ctx.visual_overlay } else { None };
+    let running = if focused { ctx.running.clone() } else { None };
+    pane::render_leaf(frame, area, leaf, focused, overlay, running.as_deref(), ctx);
+}
+
+/// Number badge the pane picker paints over leaf `n` (1-based).
+pub(crate) fn paint_picker_overlay(frame: &mut Frame, area: Rect, n: usize) {
+    pane::paint_picker_overlay(frame, area, n);
 }

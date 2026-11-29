@@ -90,7 +90,7 @@ pub(crate) fn route_standard(app: &mut App, key: KeyEvent) {
     // Outside BLOCKS view we drop them here so the keystroke falls
     // back to the printable-char fallback (`r` types `r`, `.` types `.`).
     if matches!(action, Action::BlocksRunFocused | Action::BlocksCancelRun)
-        && (in_form || !matches!(app.view, crate::app::AppView::Blocks))
+        && (in_form || !matches!(app.view(), crate::app::AppView::Blocks))
     {
         if let crossterm::event::KeyCode::Char(c) = key.code {
             if !key

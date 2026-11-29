@@ -331,6 +331,11 @@ pub enum Action {
     /// Restore the row under the cursor to its built-in default.
     SettingsResetBinding,
     ToggleAppView,
+    /// Show the block under focus in the other view (DOC ↔ BLOCKS) in
+    /// the focused pane.
+    BlockOtherView,
+    /// Same, in a new pane split to the right.
+    BlockOtherViewSplit,
     BlocksPaneNextRegion,
     BlocksPanePrevRegion,
     /// 1-based; clamps to the block kind's region count.

@@ -1,7 +1,4 @@
-use crate::app::{
-    App, AppView, BlockDraft, BlockIndex, BlocksUnsavedPromptFocus, BlocksUnsavedPromptState,
-    BlocksWorkspace, EditField, EditSubMode, RegionEdit, StatusKind,
-};
+use crate::app::{App, AppView, BlockDraft, EditField, EditSubMode, RegionEdit, StatusKind};
 use crate::config::EditorMode;
 use crate::input::action::Action;
 use crate::modal::Modal;
@@ -12,17 +9,21 @@ mod draft;
 mod edit;
 mod keys;
 mod nav;
+mod switch;
 mod tree;
 
 pub(crate) use self::draft::*;
 pub(crate) use self::edit::*;
 pub(crate) use self::keys::*;
 pub(crate) use self::nav::*;
+pub(crate) use self::switch::open_other_view;
 pub(crate) use self::tree::*;
 
 pub(crate) fn apply_blocks_view(app: &mut App, action: Action) {
     match action {
-        Action::ToggleAppView => request_toggle_view(app),
+        Action::ToggleAppView => switch::request_toggle_view(app),
+        Action::BlockOtherView => open_other_view(app, false),
+        Action::BlockOtherViewSplit => open_other_view(app, true),
         Action::BlocksPaneNextRegion => cycle_band_subtab(app, 1),
         Action::BlocksPanePrevRegion => cycle_band_subtab(app, -1),
         Action::BlocksPaneJumpRegion(n) => {
@@ -77,12 +78,12 @@ pub(crate) fn apply_blocks_view(app: &mut App, action: Action) {
         Action::BlocksUnsavedPromptSave => {
             close_unsaved_prompt(app);
             save_draft(app);
-            toggle_view(app);
+            switch::toggle_view(app);
         }
         Action::BlocksUnsavedPromptDiscard => {
             close_unsaved_prompt(app);
-            discard_all_drafts(app);
-            toggle_view(app);
+            switch::discard_focused_draft(app);
+            switch::toggle_view(app);
         }
         Action::BlocksUnsavedPromptCancel => {
             close_unsaved_prompt(app);
@@ -98,7 +99,7 @@ pub(crate) fn apply_blocks_view(app: &mut App, action: Action) {
 /// the user picks a block in the sidebar (Enter replaces the active
 /// tab in place; Ctrl+Enter would add another new tab).
 pub(crate) fn tab_new(app: &mut App) {
-    if !matches!(app.view, AppView::Blocks) {
+    if !matches!(app.view(), AppView::Blocks) {
         return;
     }
     // Editing must be committed before a swap so the buffer doesn't
@@ -115,7 +116,7 @@ pub(crate) fn tab_new(app: &mut App) {
 /// was the last one in the pane, the pane itself is collapsed via the
 /// same path as `Ctrl+W q`.
 pub(crate) fn tab_close(app: &mut App) {
-    if !matches!(app.view, AppView::Blocks) {
+    if !matches!(app.view(), AppView::Blocks) {
         return;
     }
     commit_edit(app);
@@ -139,7 +140,7 @@ pub(crate) fn tab_close(app: &mut App) {
 /// `gt` / `gT` (vim NORMAL) and `Ctrl+PgDn` / `Ctrl+PgUp` (standard).
 /// `dir = 1` → next tab, `dir = -1` → previous. Wraps both ways.
 pub(crate) fn tab_cycle(app: &mut App, dir: i32) {
-    if !matches!(app.view, AppView::Blocks) {
+    if !matches!(app.view(), AppView::Blocks) {
         return;
     }
     commit_edit(app);
@@ -153,22 +154,6 @@ pub(crate) fn tab_cycle(app: &mut App, dir: i32) {
     let current = pane.block_tab_active as i32;
     let next = (current + dir).rem_euclid(count as i32) as usize;
     pane.swap_to_tab(next);
-}
-
-/// `Alt+M` entry point. If any pane carries a draft, open the
-/// Save/Discard/Cancel modal instead of toggling immediately. The
-/// modal's emit re-enters this applier with the resolved action.
-fn request_toggle_view(app: &mut App) {
-    let dirty = collect_dirty_panes(app);
-    if dirty.is_empty() {
-        toggle_view(app);
-        return;
-    }
-    let files: Vec<std::path::PathBuf> = dirty.iter().map(|(p, _)| p.clone()).collect();
-    app.modal = Some(Modal::BlocksUnsavedPrompt(BlocksUnsavedPromptState {
-        dirty: files,
-        focus: BlocksUnsavedPromptFocus::default(),
-    }));
 }
 
 fn close_unsaved_prompt(app: &mut App) {
@@ -198,6 +183,7 @@ fn choose_picker(app: &mut App, leaf_idx: usize) {
             // new tab so the user accumulates blocks per pane.
             let mut visited = 0usize;
             apply_to_nth_leaf(&mut tab.root, idx, &mut visited, &mut |pane| {
+                pane.view = AppView::Blocks;
                 if pane.block_selected.is_none() {
                     pane.block_selected = Some(intent.target);
                     pane.block_region = 0;
@@ -228,6 +214,7 @@ fn choose_picker(app: &mut App, leaf_idx: usize) {
                 _ => crate::pane::SplitDir::Horizontal,
             };
             let mut new_pane = tab.active_leaf().snapshot_clone();
+            new_pane.view = AppView::Blocks;
             new_pane.block_selected = Some(intent.target);
             new_pane.block_region = 0;
             new_pane.block_row = 0;
@@ -357,52 +344,6 @@ fn result_tab_block_id(file_display: &str, line_start: usize) -> crate::buffer::
     crate::buffer::block::BlockId(h.finish())
 }
 
-fn toggle_view(app: &mut App) {
-    match app.view {
-        AppView::Doc => enter_blocks(app),
-        AppView::Blocks => exit_blocks(app),
-    }
-}
-
-fn enter_blocks(app: &mut App) {
-    let index = BlockIndex::build(&app.vault_path);
-    let vault = app.vault_path.clone();
-    if app.blocks_workspace.is_none() {
-        app.blocks_workspace = Some(BlocksWorkspace::new(index.clone()));
-    } else if let Some(ws) = app.blocks_workspace.as_mut() {
-        ws.index = index.clone();
-        if let Some(sel) = ws.selected {
-            let still_valid = ws
-                .index
-                .files
-                .get(sel.file_idx)
-                .map(|f| sel.block_idx < f.blocks.len())
-                .unwrap_or(false);
-            if !still_valid {
-                ws.selected = None;
-            }
-        }
-    }
-    app.view = AppView::Blocks;
-    app.tree.block_index = Some(index);
-    app.tree.visible = true;
-    app.tree.refresh(&vault);
-    app.vim.mode = Mode::Tree;
-    app.vim.reset_pending();
-}
-
-fn exit_blocks(app: &mut App) {
-    app.view = AppView::Doc;
-    app.tree.block_index = None;
-    app.tree.expanded.clear();
-    let vault = app.vault_path.clone();
-    app.tree.refresh(&vault);
-    app.tree.selected = 0;
-    if matches!(app.vim.mode, Mode::Tree | Mode::TreePrompt) {
-        app.vim.enter_normal();
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -479,7 +420,7 @@ mod tests {
     async fn toggle_enters_blocks_with_index_loaded() {
         let (mut app, _d, _v) = app_with_blocks().await;
         apply_blocks_view(&mut app, Action::ToggleAppView);
-        assert!(matches!(app.view, AppView::Blocks));
+        assert!(matches!(app.view(), AppView::Blocks));
         assert!(app.blocks_workspace.is_some());
         assert!(app.tree.block_index.is_some());
         assert!(app.tree.visible);
@@ -490,7 +431,7 @@ mod tests {
         let (mut app, _d, _v) = app_with_blocks().await;
         apply_blocks_view(&mut app, Action::ToggleAppView);
         apply_blocks_view(&mut app, Action::ToggleAppView);
-        assert!(matches!(app.view, AppView::Doc));
+        assert!(matches!(app.view(), AppView::Doc));
         assert!(app.tree.block_index.is_none());
     }
 
@@ -739,7 +680,7 @@ mod tests {
             app.modal,
             Some(crate::modal::Modal::BlocksUnsavedPrompt(_))
         ));
-        assert!(matches!(app.view, AppView::Blocks));
+        assert!(matches!(app.view(), AppView::Blocks));
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -751,7 +692,7 @@ mod tests {
         apply_blocks_view(&mut app, Action::ToggleAppView);
         apply_blocks_view(&mut app, Action::BlocksUnsavedPromptDiscard);
         assert!(app.modal.is_none());
-        assert!(matches!(app.view, AppView::Doc));
+        assert!(matches!(app.view(), AppView::Doc));
     }
 
     #[tokio::test(flavor = "multi_thread")]

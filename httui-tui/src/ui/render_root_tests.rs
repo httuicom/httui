@@ -968,6 +968,7 @@ async fn blocks_view_renders_vertical_split() {
         crate::pane::PaneNode::Leaf(crate::pane::Pane::empty()),
     );
     let mut second = crate::pane::Pane::empty();
+    second.view = crate::app::AppView::Blocks;
     second.block_selected = Some(db);
     tab.root = crate::pane::PaneNode::Split {
         direction: crate::pane::SplitDir::Vertical,

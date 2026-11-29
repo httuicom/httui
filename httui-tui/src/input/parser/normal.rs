@@ -262,6 +262,16 @@ pub fn parse_normal(state: &mut VimState, key: KeyEvent) -> Action {
             state.take_count();
             return Action::OpenEnvsPage;
         }
+        // `go` / `gO` — the block under focus in the other view (DOC ↔
+        // BLOCKS): in this pane / in a split to the right.
+        if let KeyCode::Char('o') = code {
+            state.take_count();
+            return Action::BlockOtherView;
+        }
+        if let KeyCode::Char('O') = code {
+            state.take_count();
+            return Action::BlockOtherViewSplit;
+        }
         // `g?` — open the keymap help modal. Bare `?` is taken by
         // search-backwards, so the help lookup lives behind the
         // `g` prefix family.

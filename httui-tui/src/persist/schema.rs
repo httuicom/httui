@@ -23,7 +23,8 @@ pub struct SessionFile {
 /// BLOCKS views share the same tab/pane tree, so `tabs` covers both.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct VaultSession {
-    /// `"doc"` or `"blocks"`; anything else reads as DOC.
+    /// View of the focused pane: `"doc"` or `"blocks"`; anything else
+    /// reads as DOC. Panes saved without their own view fall back to it.
     #[serde(default)]
     pub last_view: String,
     #[serde(default)]
@@ -91,6 +92,10 @@ pub struct LeafSnapshot {
     pub slots: Vec<SlotSnapshot>,
     #[serde(default)]
     pub active_slot: u32,
+    /// This pane's view (`"doc"` / `"blocks"`). Absent in sessions
+    /// written before views were per pane.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<String>,
 }
 
 /// Per-slot state: the open document with its cursor and scroll, and
@@ -147,4 +152,14 @@ pub enum CursorKind {
     Prose,
     Block,
     Result,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_pane_tree_is_one_leaf() {
+        assert!(matches!(PaneSnapshot::default(), PaneSnapshot::Leaf(_)));
+    }
 }
