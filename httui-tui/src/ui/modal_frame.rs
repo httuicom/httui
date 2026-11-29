@@ -70,19 +70,29 @@ pub fn hint_line(hints: crate::ui::modal_hints::Hints) -> Line<'static> {
     Line::from(spans)
 }
 
-/// The selected row of a focused list: the sidebar's highlight.
+/// The one highlight for the active item where focus is: a list's
+/// selected row (modals, sidebar), a block's active sub-tab and the
+/// active result tab. Lifted background, accent bold text.
 pub fn selected_row() -> Style {
-    Style::default()
-        .bg(palette::accent())
-        .fg(palette::popup_bg())
-        .add_modifier(Modifier::BOLD)
+    active_style(palette::accent(), palette::block_active_bg())
 }
 
-/// The selected row of a list that doesn't have focus.
+fn active_style(text: ratatui::style::Color, bg: ratatui::style::Color) -> Style {
+    let style = Style::default().fg(text).add_modifier(Modifier::BOLD);
+    match bg {
+        // A `Reset` background (terminal-native) would leave no visible
+        // highlight, so the terminal's own reverse video marks it.
+        ratatui::style::Color::Reset => style.add_modifier(Modifier::REVERSED),
+        bg => style.bg(bg),
+    }
+}
+
+/// The selected row of a list that doesn't have focus: emphasized
+/// text, no fill, so only the focused list shows a highlight.
 pub fn selected_row_unfocused() -> Style {
     Style::default()
-        .bg(palette::selection_bg())
         .fg(palette::foreground())
+        .add_modifier(Modifier::BOLD)
 }
 
 #[cfg(test)]
@@ -114,5 +124,29 @@ mod tests {
         assert_eq!(blank.symbol(), " ");
         assert_eq!(blank.bg, palette::popup_bg());
         assert!(!blank.modifier.contains(Modifier::UNDERLINED), "reset");
+    }
+
+    #[test]
+    fn the_active_item_is_lifted_accent_bold_text() {
+        let s = selected_row();
+        assert_eq!(s.bg, Some(palette::block_active_bg()));
+        assert_eq!(s.fg, Some(palette::accent()));
+        assert!(s.add_modifier.contains(Modifier::BOLD));
+        assert!(!s.add_modifier.contains(Modifier::REVERSED));
+    }
+
+    #[test]
+    fn a_transparent_active_background_falls_back_to_reverse_video() {
+        let s = active_style(Color::Cyan, Color::Reset);
+        assert_eq!(s.bg, None);
+        assert!(s.add_modifier.contains(Modifier::REVERSED));
+        assert!(s.add_modifier.contains(Modifier::BOLD));
+    }
+
+    #[test]
+    fn an_unfocused_selection_has_no_fill() {
+        let s = selected_row_unfocused();
+        assert_eq!(s.bg, None);
+        assert!(s.add_modifier.contains(Modifier::BOLD));
     }
 }

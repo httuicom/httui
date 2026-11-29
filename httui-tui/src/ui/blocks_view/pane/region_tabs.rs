@@ -76,10 +76,12 @@ pub(super) fn render_region_tabs(
     };
     for (i, cell) in cells.iter().enumerate() {
         let (label_style, detail_style) = if i == active && focused {
-            let bg = crate::ui::palette::block_active_bg();
+            let label = crate::ui::modal_frame::selected_row();
             (
-                Style::default().bg(bg).fg(crate::ui::palette::foreground()),
-                muted.bg(bg),
+                label,
+                label
+                    .fg(crate::ui::palette::muted())
+                    .remove_modifier(Modifier::BOLD),
             )
         } else if i == active {
             // Outside the focused region the active cell only reads as
