@@ -286,35 +286,15 @@ fn scroll_offset(cursor: usize, visible: usize, total: usize) -> usize {
 }
 
 fn render_footer(frame: &mut Frame, area: Rect, state: &SettingsPageState) {
-    let mut spans: Vec<Span> = vec![
-        chip(" Tab "),
-        Span::styled(" section  ", Style::default().fg(palette::muted())),
-        chip(" j/k "),
-        Span::styled(" move  ", Style::default().fg(palette::muted())),
-        chip(" Enter "),
-        Span::styled(" rebind  ", Style::default().fg(palette::muted())),
-        chip(" r "),
-        Span::styled(" reset  ", Style::default().fg(palette::muted())),
-        chip(" Esc "),
-        Span::styled(" close", Style::default().fg(palette::muted())),
-    ];
+    let mut line = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::SETTINGS);
     if let Some(err) = state.last_error.as_deref() {
-        spans.push(Span::raw("   "));
-        spans.push(Span::styled(
+        line.spans.push(Span::raw("   "));
+        line.spans.push(Span::styled(
             format!("⚠ {err}"),
-            Style::default().fg(ratatui::style::Color::Red),
+            Style::default().fg(palette::error()),
         ));
     }
-    frame.render_widget(Paragraph::new(Line::from(spans)), area);
-}
-
-fn chip(label: &'static str) -> Span<'static> {
-    Span::styled(
-        label,
-        Style::default()
-            .fg(palette::accent())
-            .add_modifier(Modifier::BOLD),
-    )
+    frame.render_widget(Paragraph::new(line), area);
 }
 
 #[cfg(test)]
@@ -532,7 +512,7 @@ mod tests {
         })
         .unwrap();
         let text = buffer_text(&t);
-        assert!(text.contains("rebind"));
+        assert!(text.contains("Enter change"));
         assert!(text.contains("reset"));
         assert!(text.contains("close"));
         assert!(text.contains("disk full"), "missing error: {text}");

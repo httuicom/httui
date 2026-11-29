@@ -411,13 +411,8 @@ fn centered_rect(area: Rect) -> Rect {
 }
 
 fn render_hint(frame: &mut Frame, area: Rect, _bg: Style) {
-    let hint = " jk nav · n/e/t/D · o set · O clear · Esc close ";
-    let para = Paragraph::new(Span::styled(
-        hint,
-        Style::default()
-            .fg(crate::ui::palette::muted())
-            .bg(crate::ui::palette::popup_bg())
-            .add_modifier(Modifier::ITALIC),
+    let para = Paragraph::new(crate::ui::modal_frame::hint_line(
+        crate::ui::modal_hints::CONNECTIONS_PAGE,
     ));
     frame.render_widget(para, area);
 }
@@ -616,10 +611,9 @@ mod tests {
             ..Default::default()
         };
         let text = render_page(&state, 80, 24);
-        assert!(text.contains("jk nav"));
-        assert!(text.contains("Esc close"));
-        assert!(text.contains("o set"));
-        assert!(text.contains("O clear"));
+        assert!(text.contains("n new"));
+        assert!(text.contains("Esc/q close"), "{text}");
+        assert!(text.contains("o/O override"));
     }
 
     #[test]

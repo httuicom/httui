@@ -77,21 +77,7 @@ fn render_versions(frame: &mut Frame, area: Rect, state: &GitConflictResolverSta
     render_column(frame, cols[1], "2 — ours", &ours_body, Color::Yellow);
     render_column(frame, cols[2], "3 — theirs", &theirs_body, Color::Green);
 
-    let hint = Line::from(vec![
-        Span::styled(
-            " [1] ",
-            Style::default().fg(crate::ui::palette::popup_key_label()),
-        ),
-        Span::raw("base   "),
-        Span::styled("[2] ", Style::default().fg(Color::Yellow)),
-        Span::raw("ours   "),
-        Span::styled("[3] ", Style::default().fg(Color::Green)),
-        Span::raw("theirs   "),
-        Span::styled("[j/k] ", Style::default().fg(Color::Gray)),
-        Span::raw("file   "),
-        Span::styled("[Esc] ", Style::default().fg(Color::Gray)),
-        Span::raw("close"),
-    ]);
+    let hint = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::CONFLICT_RESOLVER);
     frame.render_widget(Paragraph::new(hint), hints_area);
 }
 
@@ -175,9 +161,9 @@ mod tests {
     fn paints_hint_row_with_keyboard_shortcuts() {
         let state = GitConflictResolverState::new(vec!["a.md".into()]);
         let text = render_to_text(&state, 150, 14);
-        assert!(text.contains("[1]"));
-        assert!(text.contains("[2]"));
-        assert!(text.contains("[3]"));
-        assert!(text.contains("[Esc]"));
+        assert!(text.contains("1 base"));
+        assert!(text.contains("2 ours"));
+        assert!(text.contains("3 theirs"));
+        assert!(text.contains("Esc/q close"));
     }
 }

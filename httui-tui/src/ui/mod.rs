@@ -35,6 +35,7 @@ mod git_set_upstream_confirm;
 mod help;
 pub mod http_response_detail;
 pub(crate) mod modal_frame;
+pub(crate) mod modal_hints;
 mod overlay;
 pub(crate) mod palette;
 mod pane_tree;

@@ -4,7 +4,7 @@
 //! provides only the title + body string via [`ConfirmPromptState`].
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
-    style::{Color, Modifier, Style},
+    style::Style,
     text::{Line, Span},
     widgets::Paragraph,
     Frame,
@@ -44,21 +44,7 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &ConfirmPromptState) 
         chunks[0],
     );
 
-    let chip_yes = Style::default()
-        .bg(Color::LightRed)
-        .fg(crate::ui::palette::popup_bg())
-        .add_modifier(Modifier::BOLD);
-    let chip_no = Style::default()
-        .bg(crate::ui::palette::muted())
-        .fg(crate::ui::palette::foreground())
-        .add_modifier(Modifier::BOLD);
-    let chip_label = Style::default().fg(Color::Gray);
-    let footer = Line::from(vec![
-        Span::styled(" y ", chip_yes),
-        Span::styled(" confirm   ", chip_label),
-        Span::styled(" n ", chip_no),
-        Span::styled(" cancel ", chip_label),
-    ]);
+    let footer = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::CONFIRM);
     frame.render_widget(Paragraph::new(footer), chunks[2]);
 }
 

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **TUI**: modal footers list their keys like the BLOCKS status bar (key, then a muted label), from one table of modal keys, instead of bright colored chips; lists and pages show `Esc/q close`.
 - **TUI**: the selected row of every list in a modal (pickers, Settings, the variables and connections pages, git pages, completion) uses the sidebar's highlight, instead of a different color or a `▶` / `▸` marker per modal.
 - **TUI**: every modal and popup uses one panel look: the lifted background of the focused BLOCKS region (the new default of the `popup_bg` palette slot in all four themes), a rounded border in the border color and an accent title, instead of pure black panels with a different bright border per modal.
 - **TUI**: in BLOCKS view the last run's summary (`● 201 Created · 318ms · 2.1kb`, `● 3 rows · 12ms`) sits at the right end of the response / result tab row, next to the result, colored by outcome (5xx and errors in red). The block header keeps the alias, method, URL and `▶ Run`.

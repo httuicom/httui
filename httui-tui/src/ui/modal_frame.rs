@@ -6,7 +6,7 @@
 use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
-    text::Line,
+    text::{Line, Span},
     widgets::{Block, BorderType, Borders},
     Frame,
 };
@@ -54,6 +54,20 @@ pub fn modal_block<'a>(title: impl Into<Line<'a>>) -> Block<'a> {
                 .add_modifier(Modifier::BOLD),
         )
         .style(panel_style())
+}
+
+/// A footer of key hints, painted like the BLOCKS status-bar hints:
+/// the key in the secondary color, its label muted.
+pub fn hint_line(hints: crate::ui::modal_hints::Hints) -> Line<'static> {
+    let key = Style::default().fg(palette::secondary());
+    let label = Style::default().fg(palette::muted());
+    let mut spans = Vec::with_capacity(hints.len() * 3);
+    for (i, (k, l)) in hints.iter().enumerate() {
+        spans.push(Span::raw(if i == 0 { " " } else { "  " }));
+        spans.push(Span::styled(*k, key));
+        spans.push(Span::styled(format!(" {l}"), label));
+    }
+    Line::from(spans)
 }
 
 /// The selected row of a focused list: the sidebar's highlight.

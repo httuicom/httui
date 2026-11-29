@@ -328,15 +328,7 @@ pub fn render(frame: &mut Frame, editor_area: Rect) {
     }
     frame.render_widget(Paragraph::new(lines).style(bg_style), body_area);
 
-    let chip_key = Style::default()
-        .bg(Color::LightCyan)
-        .fg(crate::ui::palette::popup_bg())
-        .add_modifier(Modifier::BOLD);
-    let chip_label = Style::default().fg(Color::Gray);
-    let footer = Line::from(vec![
-        Span::styled(" Esc / q ", chip_key),
-        Span::styled(" close ", chip_label),
-    ]);
+    let footer = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::HELP);
     frame.render_widget(Paragraph::new(footer).style(bg_style), footer_area);
 }
 

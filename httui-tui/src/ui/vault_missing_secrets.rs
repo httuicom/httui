@@ -138,29 +138,10 @@ pub fn render(
     };
     frame.render_widget(value_widget, value_input_area);
 
-    let chip_key = Style::default()
-        .bg(Color::LightMagenta)
-        .fg(crate::ui::palette::popup_bg())
-        .add_modifier(Modifier::BOLD);
-    let chip_label = Style::default().fg(Color::Gray);
     let footer = if state.editing {
-        Line::from(vec![
-            Span::styled(" Enter ", chip_key),
-            Span::styled(" save   ", chip_label),
-            Span::styled(" Esc ", chip_key),
-            Span::styled(" cancel ", chip_label),
-        ])
+        crate::ui::modal_frame::hint_line(crate::ui::modal_hints::FORM_FIELD)
     } else {
-        Line::from(vec![
-            Span::styled(" jk ", chip_key),
-            Span::styled(" navigate   ", chip_label),
-            Span::styled(" Enter ", chip_key),
-            Span::styled(" edit   ", chip_label),
-            Span::styled(" s ", chip_key),
-            Span::styled(" skip   ", chip_label),
-            Span::styled(" Esc ", chip_key),
-            Span::styled(" close ", chip_label),
-        ])
+        crate::ui::modal_frame::hint_line(crate::ui::modal_hints::MISSING_SECRETS)
     };
     frame.render_widget(Paragraph::new(footer).style(bg_style), footer_area);
 
@@ -264,7 +245,7 @@ mod tests {
         assert!(painted.contains("Pending secrets"));
         assert!(painted.contains("API_TOKEN"));
         assert!(painted.contains("DB_PWD"));
-        assert!(painted.contains("navigate"));
+        assert!(painted.contains("j/k move"));
     }
 
     #[test]

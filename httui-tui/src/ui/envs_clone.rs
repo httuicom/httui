@@ -118,12 +118,9 @@ pub fn render_env_clone_form(
                 .add_modifier(Modifier::BOLD),
         )));
     }
-    footer_lines.push(Line::from(Span::styled(
-        " Tab next · space toggle · a all/none · Enter clone · Esc cancel",
-        Style::default()
-            .fg(crate::ui::palette::muted())
-            .add_modifier(Modifier::ITALIC),
-    )));
+    footer_lines.push(crate::ui::modal_frame::hint_line(
+        crate::ui::modal_hints::ENV_CLONE,
+    ));
     let footer_area = Rect {
         x: inner_pad.x,
         y: list_y.saturating_add(list_h),

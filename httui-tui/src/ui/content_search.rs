@@ -126,19 +126,7 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &ContentSearchState) 
     }
     frame.render_stateful_widget(list, list_area, &mut list_state);
 
-    let chip_key = Style::default()
-        .bg(crate::ui::palette::success())
-        .fg(crate::ui::palette::popup_bg())
-        .add_modifier(Modifier::BOLD);
-    let chip_label = Style::default().fg(Color::Gray);
-    let footer = Line::from(vec![
-        Span::styled(" ↑↓ ", chip_key),
-        Span::styled(" navigate   ", chip_label),
-        Span::styled(" Enter ", chip_key),
-        Span::styled(" open   ", chip_label),
-        Span::styled(" Esc ", chip_key),
-        Span::styled(" close ", chip_label),
-    ]);
+    let footer = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::CONTENT_SEARCH);
     frame.render_widget(Paragraph::new(footer).style(bg_style), footer_area);
 
     // Cursor: 2 chars of `? ` prefix + chars-before-cursor.

@@ -216,18 +216,14 @@ fn render_var_table(frame: &mut Frame, area: Rect, state: &EnvsPageState) {
 }
 
 fn render_hint(frame: &mut Frame, area: Rect, focus: EnvsPaneFocus) {
-    let body = match focus {
-        EnvsPaneFocus::Envs => " Tab vars · j/k · 1-9 activate · a activate · n new · e edit · c clone · D delete · Esc ",
-        EnvsPaneFocus::Vars => " Tab envs · j/k · n new var · e edit · D delete · Esc ",
+    let hints = match focus {
+        EnvsPaneFocus::Envs => crate::ui::modal_hints::ENVS_PAGE_ENVS,
+        EnvsPaneFocus::Vars => crate::ui::modal_hints::ENVS_PAGE_VARS,
     };
-    let p = Paragraph::new(Span::styled(
-        body,
-        Style::default()
-            .fg(crate::ui::palette::muted())
-            .bg(crate::ui::palette::popup_bg())
-            .add_modifier(Modifier::ITALIC),
-    ));
-    frame.render_widget(p, area);
+    frame.render_widget(
+        Paragraph::new(crate::ui::modal_frame::hint_line(hints)),
+        area,
+    );
 }
 
 pub(super) fn truncate(s: &str, n: usize) -> String {
@@ -314,12 +310,9 @@ pub fn render_env_form(
         )));
         lines.push(Line::from(""));
     }
-    lines.push(Line::from(Span::styled(
-        " Enter save · Esc cancel",
-        Style::default()
-            .fg(crate::ui::palette::muted())
-            .add_modifier(Modifier::ITALIC),
-    )));
+    lines.push(crate::ui::modal_frame::hint_line(
+        crate::ui::modal_hints::FORM_FIELD,
+    ));
     let p = Paragraph::new(lines).style(bg);
     let inner_pad = Rect {
         x: inner.x + 1,
@@ -451,12 +444,9 @@ pub fn render_var_form(
         )));
     }
     lines.push(Line::from(""));
-    lines.push(Line::from(Span::styled(
-        " Tab next · Enter save · Esc cancel",
-        Style::default()
-            .fg(crate::ui::palette::muted())
-            .add_modifier(Modifier::ITALIC),
-    )));
+    lines.push(crate::ui::modal_frame::hint_line(
+        crate::ui::modal_hints::FORM_FIELDS,
+    ));
     // No wrap: each field keeps its row; long values pan inside it.
     let p = Paragraph::new(lines).style(bg);
     let inner_pad = Rect {

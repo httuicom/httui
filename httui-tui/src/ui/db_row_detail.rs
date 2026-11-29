@@ -299,28 +299,7 @@ fn style_body_line(text: String, bg: Style) -> Line<'static> {
 }
 
 fn paint_footer(frame: &mut Frame, footer_area: Rect, bg: Style) {
-    // Black text on a bright bg matches the status-bar mode chip
-    // (`status::render` uses the same `fg(Black) + bg(bright)`
-    // combo). Avoiding `DarkGray` + `White` because some terminal
-    // palettes render those as nearly-equal light grays — the chip
-    // background shows but the label inside disappears.
-    let chip_key = Style::default()
-        .bg(Color::LightBlue)
-        .fg(crate::ui::palette::popup_bg())
-        .add_modifier(Modifier::BOLD);
-    let chip_label = Style::default().fg(Color::Gray);
-    let footer = Line::from(vec![
-        Span::styled(" Ctrl-C ", chip_key),
-        Span::styled(" close   ", chip_label),
-        Span::styled(" hjkl ", chip_key),
-        Span::styled(" navigate   ", chip_label),
-        Span::styled(" gg G ", chip_key),
-        Span::styled(" top/bottom   ", chip_label),
-        Span::styled(" y{m} ", chip_key),
-        Span::styled(" yank → clipboard   ", chip_label),
-        Span::styled(" Y ", chip_key),
-        Span::styled(" copy row as JSON ", chip_label),
-    ]);
+    let footer = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::DB_ROW_DETAIL);
     frame.render_widget(Paragraph::new(footer).style(bg), footer_area);
 }
 

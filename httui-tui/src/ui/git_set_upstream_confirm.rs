@@ -3,7 +3,7 @@
 
 use ratatui::{
     layout::Rect,
-    style::{Color, Style},
+    style::Style,
     text::{Line, Span},
     widgets::{Paragraph, Wrap},
     Frame,
@@ -44,12 +44,7 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &GitSetUpstreamConfir
             ),
         ]),
         Line::from(Span::raw("")),
-        Line::from(vec![
-            Span::styled("[y/Enter] ", Style::default().fg(Color::Green)),
-            Span::styled("confirm   ", Style::default().fg(Color::Gray)),
-            Span::styled("[n/Esc] ", Style::default().fg(Color::Red)),
-            Span::styled("cancel", Style::default().fg(Color::Gray)),
-        ]),
+        crate::ui::modal_frame::hint_line(crate::ui::modal_hints::SET_UPSTREAM),
     ];
     let paragraph = Paragraph::new(lines).wrap(Wrap { trim: false });
     frame.render_widget(paragraph, inner);
@@ -85,7 +80,7 @@ mod tests {
         assert!(text.contains("origin"));
         assert!(text.contains("feature/x"));
         assert!(text.contains("git push -u"));
-        assert!(text.contains("[y/Enter]"));
-        assert!(text.contains("[n/Esc]"));
+        assert!(text.contains("y/Enter push -u"));
+        assert!(text.contains("n/Esc/q cancel"));
     }
 }

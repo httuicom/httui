@@ -147,37 +147,9 @@ pub fn render(
         )));
     }
     lines.push(Line::from(""));
-    lines.push(Line::from(vec![
-        Span::raw("  "),
-        Span::styled(
-            " Esc ",
-            Style::default()
-                .fg(crate::ui::palette::foreground())
-                .bg(crate::ui::palette::muted())
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            " cancel    ",
-            Style::default().fg(crate::ui::palette::muted()),
-        ),
-        Span::styled(
-            " Enter ",
-            Style::default()
-                .fg(crate::ui::palette::popup_bg())
-                .bg(crate::ui::palette::success())
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            " create",
-            Style::default().fg(crate::ui::palette::foreground()),
-        ),
-        Span::styled(
-            "      Tab/Shift-Tab next/prev",
-            Style::default()
-                .fg(crate::ui::palette::muted())
-                .add_modifier(Modifier::ITALIC),
-        ),
-    ]));
+    lines.push(crate::ui::modal_frame::hint_line(
+        crate::ui::modal_hints::CONNECTION_FORM,
+    ));
     let para = Paragraph::new(lines)
         .style(bg_style)
         .wrap(Wrap { trim: false });

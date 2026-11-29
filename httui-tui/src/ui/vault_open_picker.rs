@@ -4,7 +4,7 @@
 
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
-    style::{Color, Modifier, Style},
+    style::{Color, Style},
     text::{Line, Span},
     widgets::{List, ListItem, ListState, Paragraph},
     Frame,
@@ -99,23 +99,7 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &VaultOpenPickerState
     ));
     frame.render_stateful_widget(list, body_area, &mut list_state);
 
-    let chip_key = Style::default()
-        .bg(Color::LightMagenta)
-        .fg(crate::ui::palette::popup_bg())
-        .add_modifier(Modifier::BOLD);
-    let chip_label = Style::default().fg(Color::Gray);
-    let footer = Line::from(vec![
-        Span::styled(" jk ", chip_key),
-        Span::styled(" navigate   ", chip_label),
-        Span::styled(" Enter ", chip_key),
-        Span::styled(" descend   ", chip_label),
-        Span::styled(" o ", chip_key),
-        Span::styled(" open as vault   ", chip_label),
-        Span::styled(" Bksp ", chip_key),
-        Span::styled(" up   ", chip_label),
-        Span::styled(" Esc ", chip_key),
-        Span::styled(" close ", chip_label),
-    ]);
+    let footer = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::VAULT_OPEN);
     frame.render_widget(Paragraph::new(footer).style(bg_style), footer_area);
 }
 
@@ -218,7 +202,7 @@ mod tests {
         assert!(painted.contains("docs"));
         assert!(painted.contains("notes-vault"));
         assert!(painted.contains("vault"), "marker suffix present");
-        assert!(painted.contains("navigate"));
+        assert!(painted.contains("j/k move"));
     }
 
     #[test]

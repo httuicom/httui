@@ -153,3 +153,13 @@ async fn lists_in_modals_select_with_the_sidebar_highlight() {
     assert_eq!(buf[(x, y)].bg, selected.bg.unwrap(), "settings row");
     assert_eq!(buf[(x, y)].fg, selected.fg.unwrap());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn footers_hint_keys_like_the_blocks_status_bar() {
+    let (mut app, _d, _v) = app().await;
+    app.modal = Some(Modal::Help);
+    let buf = draw(&mut app);
+    let (x, y) = find(&buf, "Esc/q close");
+    assert_eq!(buf[(x, y)].fg, palette::secondary(), "key");
+    assert_eq!(buf[(x + 6, y)].fg, palette::muted(), "label");
+}

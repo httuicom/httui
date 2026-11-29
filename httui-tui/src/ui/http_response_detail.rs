@@ -310,23 +310,7 @@ fn style_status_line(text: &str, bg: Style) -> Line<'static> {
 }
 
 fn paint_footer(frame: &mut Frame, footer_area: Rect, bg: Style) {
-    let chip_key = Style::default()
-        .bg(Color::LightBlue)
-        .fg(crate::ui::palette::popup_bg())
-        .add_modifier(Modifier::BOLD);
-    let chip_label = Style::default().fg(Color::Gray);
-    let footer = Line::from(vec![
-        Span::styled(" Ctrl-C ", chip_key),
-        Span::styled(" close   ", chip_label),
-        Span::styled(" hjkl ", chip_key),
-        Span::styled(" navigate   ", chip_label),
-        Span::styled(" gg G ", chip_key),
-        Span::styled(" top/bottom   ", chip_label),
-        Span::styled(" y{m} ", chip_key),
-        Span::styled(" yank → clipboard   ", chip_label),
-        Span::styled(" Y ", chip_key),
-        Span::styled(" copy body ", chip_label),
-    ]);
+    let footer = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::HTTP_RESPONSE_DETAIL);
     frame.render_widget(Paragraph::new(footer).style(bg), footer_area);
 }
 

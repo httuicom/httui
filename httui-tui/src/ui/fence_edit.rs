@@ -10,7 +10,7 @@
 //! whatever it carries plus a block-cursor sigil at the caret.
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
-    style::{Color, Modifier, Style},
+    style::Style,
     text::{Line, Span},
     widgets::Paragraph,
     Frame,
@@ -70,17 +70,7 @@ pub fn render(
     ]);
     frame.render_widget(Paragraph::new(line), input_area);
 
-    let chip_key = Style::default()
-        .bg(crate::ui::palette::popup_border_accent())
-        .fg(crate::ui::palette::popup_bg())
-        .add_modifier(Modifier::BOLD);
-    let chip_label = Style::default().fg(Color::Gray);
-    let footer = Line::from(vec![
-        Span::styled(" Enter ", chip_key),
-        Span::styled(" save   ", chip_label),
-        Span::styled(" Esc ", chip_key),
-        Span::styled(" cancel ", chip_label),
-    ]);
+    let footer = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::FORM_FIELD);
     frame.render_widget(Paragraph::new(footer).style(bg_style), footer_area);
 }
 
