@@ -53,9 +53,13 @@ pub(super) fn render_http_regions(
             parts[0],
             "Request",
             &[
-                "Params".to_string(),
-                "Headers".to_string(),
-                "Body".to_string(),
+                TabCell::counted("Params", parsed.params.len()),
+                TabCell::counted("Headers", parsed.headers.len()),
+                TabCell {
+                    label: "Body".into(),
+                    detail: body_hint(parsed),
+                    empty: parsed.body.trim().is_empty(),
+                },
             ],
             active_cell,
             req_focused,
@@ -106,6 +110,61 @@ pub(super) fn render_http_regions(
         ctx,
         running,
     );
+}
+
+/// `json` / `xml` / `form` / `text` for a non-empty body: from an
+/// enabled `Content-Type` header, else from the body's first char.
+pub(super) fn body_hint(parsed: &ParsedView) -> Option<String> {
+    let body = parsed.body.trim();
+    if body.is_empty() {
+        return None;
+    }
+    let content_type = parsed
+        .headers
+        .iter()
+        .find(|(k, _, enabled)| *enabled && k.eq_ignore_ascii_case("content-type"))
+        .map(|(_, v, _)| v.to_ascii_lowercase())
+        .unwrap_or_default();
+    let hint = if content_type.contains("json") {
+        "json"
+    } else if content_type.contains("xml") {
+        "xml"
+    } else if content_type.contains("x-www-form-urlencoded") {
+        "form"
+    } else if body.starts_with(['{', '[']) {
+        "json"
+    } else {
+        "text"
+    };
+    Some(hint.to_string())
+}
+
+/// Response sub-tabs. With a result, Headers / Cookies carry their
+/// count and dim when empty; before a run every tab is dimmed.
+pub(super) fn response_tab_cells(
+    variants: &[crate::app::ResultPanelTab],
+    result: Option<&serde_json::Value>,
+) -> Vec<TabCell> {
+    use crate::app::ResultPanelTab;
+    let count = |key: &str| {
+        result.and_then(|r| r.get(key)).map_or(0, |v| match v {
+            serde_json::Value::Array(a) => a.len(),
+            serde_json::Value::Object(o) => o.len(),
+            _ => 0,
+        })
+    };
+    variants
+        .iter()
+        .map(|t| {
+            let label = t.label_for("http");
+            match (t, result) {
+                (_, None) => TabCell::plain(label).dimmed(true),
+                (ResultPanelTab::Messages, Some(_)) => TabCell::counted(label, count("headers")),
+                (ResultPanelTab::Plan, Some(_)) => TabCell::counted(label, count("cookies")),
+                _ => TabCell::plain(label),
+            }
+        })
+        .collect()
 }
 
 /// Query parameters, read-only: `[x] key  value` rows aligned like
@@ -184,10 +243,7 @@ fn render_http_response_region(
         .copied()
         .unwrap_or(crate::app::ResultPanelTab::Result);
     let variants = crate::app::ResultPanelTab::variants_for("http");
-    let labels: Vec<String> = variants
-        .iter()
-        .map(|t| t.label_for("http").to_string())
-        .collect();
+    let labels = response_tab_cells(variants, parsed.cached_json.as_ref());
     let active_cell = variants.iter().position(|t| *t == tab).unwrap_or(0);
 
     let chunks = Layout::default()

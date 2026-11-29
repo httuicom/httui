@@ -88,9 +88,9 @@ fn render_db_result_region(
         return;
     }
     let variants = crate::app::ResultPanelTab::variants_for(block_type);
-    let labels: Vec<String> = variants
+    let labels: Vec<TabCell> = variants
         .iter()
-        .map(|t| t.label_for(block_type).to_string())
+        .map(|t| TabCell::plain(t.label_for(block_type)).dimmed(true))
         .collect();
     // Prefer the pane's loaded document — that's where `cached_result`
     // lives after `run_focused_block`. Falls back to disk for a fresh
@@ -126,12 +126,15 @@ fn render_db_result_region(
     // statement when the block ran several (`g)` / `g(` switch).
     let result_count = block_node.result_count();
     let multi = result_count > 1;
-    let labels: Vec<String> = variants
+    let ran = block_node.cached_result.is_some();
+    let labels: Vec<TabCell> = variants
         .iter()
         .zip(labels)
-        .map(|(t, l)| match t {
-            crate::app::ResultPanelTab::Result if multi => format!("Results ({result_count})"),
-            _ => l,
+        .map(|(t, cell)| match t {
+            crate::app::ResultPanelTab::Result if multi => {
+                TabCell::plain(format!("Results ({result_count})"))
+            }
+            _ => cell.dimmed(!ran),
         })
         .collect();
     let chunks = ratatui::layout::Layout::default()

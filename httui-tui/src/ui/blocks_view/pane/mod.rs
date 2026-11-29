@@ -21,7 +21,9 @@ mod db;
 mod footer;
 mod header;
 mod http;
+mod region_tabs;
 mod run_status;
+use region_tabs::{render_region_tabs, TabCell};
 mod tab_bar;
 
 pub(super) fn render_leaf(
@@ -223,64 +225,6 @@ fn region_frame(frame: &mut Frame, area: Rect, focused: bool) -> Rect {
         width: area.width.saturating_sub(2),
         height: area.height,
     }
-}
-
-/// One header row for a region: the title, then its sub-tab cells. The
-/// active cell gets a subtle lifted bg (T4); inactive cells are muted
-/// text — no bright fill. The title is accent-bold when the region is
-/// focused, muted otherwise. Pass an empty `labels` for regions with no
-/// sub-tabs (just the title shows).
-fn render_region_tabs(
-    frame: &mut Frame,
-    area: Rect,
-    title: &str,
-    labels: &[String],
-    active: usize,
-    focused: bool,
-    right: Vec<Span<'static>>,
-) {
-    if area.width == 0 || area.height == 0 {
-        return;
-    }
-    let title_style = if focused {
-        Style::default()
-            .fg(crate::ui::palette::accent())
-            .add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().fg(crate::ui::palette::muted())
-    };
-    let active_style = Style::default()
-        .bg(crate::ui::palette::block_active_bg())
-        .fg(crate::ui::palette::foreground());
-    let idle_style = Style::default().fg(crate::ui::palette::muted());
-    // Drop the title when the first tab already carries the same word
-    // (e.g. the DB "Result" region whose first tab is also "Result") —
-    // the tab leads instead of repeating it.
-    let skip_title = labels
-        .first()
-        .is_some_and(|l| l.eq_ignore_ascii_case(title));
-    let mut spans: Vec<Span<'static>> = if skip_title {
-        Vec::new()
-    } else {
-        vec![Span::styled(format!("{title}  "), title_style)]
-    };
-    for (i, label) in labels.iter().enumerate() {
-        let style = if i == active {
-            active_style
-        } else {
-            idle_style
-        };
-        spans.push(Span::styled(format!(" {label} "), style));
-        spans.push(Span::raw(" "));
-    }
-    // Right-aligned extras (the last-run summary) only when they fit.
-    let used: usize = spans.iter().map(|s| s.content.chars().count()).sum();
-    let extra: usize = right.iter().map(|s| s.content.chars().count()).sum();
-    if !right.is_empty() && used + extra < area.width as usize {
-        spans.push(Span::raw(" ".repeat(area.width as usize - used - extra)));
-        spans.extend(right);
-    }
-    frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
 fn field_style(focused: bool) -> Style {
