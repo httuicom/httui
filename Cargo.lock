@@ -2284,35 +2284,8 @@ checksum = "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
 
 [[package]]
 name = "httui-core"
-version = "0.1.0"
-source = "git+https://github.com/httuicom/httui-core?rev=3a36cc75e9bc1f5e15e0220332272225d6f7690e#3a36cc75e9bc1f5e15e0220332272225d6f7690e"
-dependencies = [
- "async-trait",
- "base64 0.22.1",
- "chrono",
- "dirs",
- "futures-util",
- "keyring",
- "once_cell",
- "percent-encoding",
- "regex",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "sqlx",
- "thiserror 2.0.18",
- "tokio",
- "tokio-util",
- "toml 1.1.2+spec-1.1.0",
- "trash",
- "uuid",
-]
-
-[[package]]
-name = "httui-core"
-version = "0.1.0"
-source = "git+https://github.com/httuicom/httui-core?rev=6e2f97db9f3201d931c59fe1c4da93904355f73f#6e2f97db9f3201d931c59fe1c4da93904355f73f"
+version = "0.1.1"
+source = "git+https://github.com/httuicom/httui-core?tag=v0.1.1#9e97e759ec4fcff876df328f1e709e480515c534"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2346,7 +2319,7 @@ version = "0.4.8"
 dependencies = [
  "anyhow",
  "clap",
- "httui-core 0.1.0 (git+https://github.com/httuicom/httui-core?rev=6e2f97db9f3201d931c59fe1c4da93904355f73f)",
+ "httui-core",
  "rmcp",
  "schemars 1.2.1",
  "serde",
@@ -2364,7 +2337,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "hmac 0.13.0",
- "httui-core 0.1.0 (git+https://github.com/httuicom/httui-core?rev=3a36cc75e9bc1f5e15e0220332272225d6f7690e)",
+ "httui-core",
  "image",
  "notify",
  "regex",
@@ -2398,7 +2371,7 @@ dependencies = [
  "crossterm",
  "flate2",
  "futures",
- "httui-core 0.1.0 (git+https://github.com/httuicom/httui-core?rev=6e2f97db9f3201d931c59fe1c4da93904355f73f)",
+ "httui-core",
  "minisign",
  "minisign-verify",
  "notify",
