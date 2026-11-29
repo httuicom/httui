@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Post-0.4.8 work lands here.
+
+## [0.4.8] - 2026-11-29
+
 ### Added
 
 - **TUI**: DOC and BLOCKS are now per pane, so a note and one of its blocks can sit side by side. On a block in DOC, `go` (`Alt-O` in standard mode) shows it in BLOCKS in the same pane and `gO` (`Alt-V`) opens it in a new pane to the right; from a BLOCKS pane the same keys go back to the block's place in the note. The sidebar follows the focused pane (files beside DOC, blocks beside BLOCKS) and the session remembers each pane's view.
