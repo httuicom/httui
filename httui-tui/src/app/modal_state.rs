@@ -327,6 +327,8 @@ pub struct DbSettingsState {
     /// Index into `fields`. Always within `0..fields.len()` while
     /// the modal is open; clamped by [`focus_next`]/[`focus_prev`].
     pub focus: usize,
+    /// Open editor on the focused field (see `app::form_input`).
+    pub input: Option<super::TextInput>,
 }
 
 /// Open state for the "you have unsaved blocks" prompt. Shown when the
@@ -557,6 +559,7 @@ mod tests {
             segment_idx: 2,
             fields,
             focus: 0,
+            input: None,
         }
     }
 

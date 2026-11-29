@@ -1,6 +1,7 @@
 //! Block settings modal (limit/timeout per DB/HTTP block).
 
-use crate::app::{App, StatusKind};
+use crate::app::form_input;
+use crate::app::{App, EditSubMode, StatusKind};
 use crate::buffer::Cursor;
 
 /// `gs` on a DB or HTTP block — open the settings modal prefilled
@@ -62,15 +63,15 @@ pub fn open_db_settings_modal(app: &mut App) -> Result<(), String> {
         input: crate::vim::lineedit::LineEdit::from_str(timeout_str),
     });
 
-    app.modal = Some(crate::modal::Modal::DbSettings(
-        crate::app::DbSettingsState {
-            segment_idx,
-            fields,
-            focus: 0,
-        },
-    ));
-    app.vim.mode = crate::vim::mode::Mode::DbSettings;
-    app.vim.reset_pending();
+    let mut state = crate::app::DbSettingsState {
+        segment_idx,
+        fields,
+        focus: 0,
+        input: None,
+    };
+    form_input::open(&mut state, EditSubMode::Insert);
+    app.modal = Some(crate::modal::Modal::DbSettings(state));
+    app.sync_form_vim_mode();
     Ok(())
 }
 
@@ -82,14 +83,22 @@ pub fn close_db_settings_modal(app: &mut App) {
 }
 
 pub fn db_settings_focus_step(app: &mut App, delta: i32) {
+    let sub_mode = app.form_field_sub_mode();
     let Some(state) = app.db_settings_mut() else {
         return;
     };
-    if delta >= 0 {
-        state.focus_next();
-    } else {
-        state.focus_prev();
+    // A single field has nowhere to go; keep its editor (and undo).
+    if state.fields.len() <= 1 {
+        return;
     }
+    form_input::refocus(state, sub_mode, |s| {
+        if delta >= 0 {
+            s.focus_next();
+        } else {
+            s.focus_prev();
+        }
+    });
+    app.sync_form_vim_mode();
 }
 
 /// `<CR>` in the modal — validate every field's input and write
@@ -101,6 +110,9 @@ pub fn db_settings_focus_step(app: &mut App, delta: i32) {
 /// failure (label included in the error so the user knows which
 /// field needs attention).
 pub fn confirm_db_settings_modal(app: &mut App) {
+    if let Some(state) = app.db_settings_mut() {
+        form_input::sync(state);
+    }
     let Some(state) = app.db_settings() else {
         app.vim.enter_normal();
         return;
@@ -211,6 +223,15 @@ mod tests {
         (app, data, vault)
     }
 
+    /// Replace the focused field's open editor text.
+    fn set_focused(app: &mut App, text: &str) {
+        let input = app
+            .db_settings_mut()
+            .and_then(|s| s.input.as_mut())
+            .expect("open field");
+        *input = crate::app::TextInput::new(text, crate::app::EditSubMode::Insert);
+    }
+
     fn place_cursor_in_first_block(app: &mut App) {
         let idx = app
             .document()
@@ -296,8 +317,9 @@ mod tests {
             segment_idx: 0,
             fields: Vec::new(),
             focus: 0,
+            input: None,
         }));
-        app.vim.mode = crate::vim::mode::Mode::DbSettings;
+        app.vim.mode = crate::vim::mode::Mode::Insert;
         close_db_settings_modal(&mut app);
         assert!(app.modal.is_none());
         assert!(matches!(app.vim.mode, crate::vim::mode::Mode::Normal));
@@ -335,6 +357,7 @@ mod tests {
                 },
             ],
             focus: 0,
+            input: None,
         }));
         db_settings_focus_step(&mut app, 1);
         let Some(Modal::DbSettings(s)) = app.modal.as_ref() else {
@@ -361,10 +384,7 @@ mod tests {
         let (mut app, _d, _v) = app_with_doc(md).await;
         place_cursor_in_first_block(&mut app);
         open_db_settings_modal(&mut app).unwrap();
-        if let Some(Modal::DbSettings(state)) = app.modal.as_mut() {
-            state.fields[0].input =
-                crate::vim::lineedit::LineEdit::from_str("not-a-number".to_string());
-        }
+        set_focused(&mut app, "not-a-number");
         confirm_db_settings_modal(&mut app);
         assert!(
             app.status_message
@@ -383,8 +403,8 @@ mod tests {
         let (mut app, _d, _v) = app_with_doc(md).await;
         place_cursor_in_first_block(&mut app);
         open_db_settings_modal(&mut app).unwrap();
+        set_focused(&mut app, "100");
         if let Some(Modal::DbSettings(state)) = app.modal.as_mut() {
-            state.fields[0].input = crate::vim::lineedit::LineEdit::from_str("100");
             state.fields[1].input = crate::vim::lineedit::LineEdit::from_str("3000");
         }
         confirm_db_settings_modal(&mut app);
@@ -415,9 +435,7 @@ mod tests {
         let (mut app, _d, _v) = app_with_doc(md).await;
         place_cursor_in_first_block(&mut app);
         open_db_settings_modal(&mut app).unwrap();
-        if let Some(Modal::DbSettings(state)) = app.modal.as_mut() {
-            state.fields[0].input = crate::vim::lineedit::LineEdit::new(); // clear
-        }
+        set_focused(&mut app, ""); // clear
         confirm_db_settings_modal(&mut app);
         let block = app
             .document()

@@ -87,7 +87,10 @@ pub fn render_status_bar(frame: &mut Frame, area: Rect, app: &App) {
     }
 
     let vault = compact_vault_path(&app.vault_path);
-    let dirty_marker = if app.document().is_some_and(|d| d.is_dirty()) {
+    // File facts come from the note itself, not from a form field or
+    // detail body the engine may be editing (`App::document`).
+    let note = app.tabs.active_document();
+    let dirty_marker = if note.is_some_and(|d| d.is_dirty()) {
         " ·●"
     } else {
         ""
@@ -97,7 +100,7 @@ pub fn render_status_bar(frame: &mut Frame, area: Rect, app: &App) {
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|| "(no file)".into());
 
-    let block_count = app.document().map(count_blocks).unwrap_or(0);
+    let block_count = note.map(count_blocks).unwrap_or(0);
 
     let cursor_label = app
         .document()

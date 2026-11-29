@@ -50,6 +50,8 @@ pub struct ConnectionFormState {
     /// of `store.update`; the underlying connection is never mutated.
     /// Implies `editing.is_some()`.
     pub is_session_override: bool,
+    /// Open editor on the focused text field.
+    pub input: Option<super::TextInput>,
 }
 
 impl ConnectionFormState {
@@ -100,6 +102,7 @@ impl ConnectionFormState {
             error: None,
             editing: Some(detail.name.clone()),
             is_session_override: false,
+            input: None,
         }
     }
 }
@@ -208,6 +211,8 @@ pub struct EnvFormState {
     pub name: crate::vim::lineedit::LineEdit,
     pub editing: Option<String>,
     pub error: Option<String>,
+    /// Open editor on the name field (see `app::form_input`).
+    pub input: Option<super::TextInput>,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -228,6 +233,8 @@ pub struct VarFormState {
     /// Some(original_key) → edit mode (renames not supported).
     pub editing: Option<String>,
     pub error: Option<String>,
+    /// Open editor on the focused Key / Value field.
+    pub input: Option<super::TextInput>,
 }
 
 impl VarFormFocus {
@@ -277,6 +284,8 @@ pub struct EnvCloneFormState {
     pub selected_var: usize,
     pub focus: EnvCloneFormFocus,
     pub error: Option<String>,
+    /// Open editor on the name field while it has focus.
+    pub input: Option<super::TextInput>,
 }
 
 /// Full detail of one connection — superset of `ConnectionEntry`
@@ -465,6 +474,8 @@ pub struct VaultMissingSecretsState {
     pub items: Vec<MissingSecretRow>,
     pub selected: usize,
     pub editing: bool,
+    /// Open editor on the selected row's value while `editing`.
+    pub input: Option<super::TextInput>,
 }
 
 #[derive(Debug, Clone)]
@@ -519,6 +530,8 @@ pub struct VaultCloneFormState {
     pub parent: crate::vim::lineedit::LineEdit,
     pub focus: VaultCloneFormFocus,
     pub error: Option<String>,
+    /// Open editor on the focused field (in-app modal only).
+    pub input: Option<super::TextInput>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -551,6 +564,8 @@ pub struct VaultCreateFormState {
     pub name: crate::vim::lineedit::LineEdit,
     pub focus: VaultCreateFormFocus,
     pub error: Option<String>,
+    /// Open editor on the focused field (in-app modal only).
+    pub input: Option<super::TextInput>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

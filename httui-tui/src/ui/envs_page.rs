@@ -297,6 +297,7 @@ pub fn render_env_form(
     frame: &mut Frame,
     editor_area: Rect,
     state: &EnvFormState,
+    overlay: Option<crate::ui::VisualOverlay>,
 ) -> Option<(u16, u16)> {
     let area = centered(editor_area, 50, 9);
     let bg = Style::default()
@@ -358,7 +359,7 @@ pub fn render_env_form(
             .fg(crate::ui::palette::muted())
             .add_modifier(Modifier::ITALIC),
     )));
-    let p = Paragraph::new(lines).style(bg).wrap(Wrap { trim: false });
+    let p = Paragraph::new(lines).style(bg);
     let inner_pad = Rect {
         x: inner.x + 1,
         y: inner.y,
@@ -366,14 +367,32 @@ pub fn render_env_form(
         height: inner.height,
     };
     frame.render_widget(p, inner_pad);
-    let cx = inner_pad.x + state.name.cursor_col() as u16;
-    Some((cx, inner_pad.y + 1))
+    let field = field_row(inner_pad, 1);
+    let input = state.input.as_ref()?;
+    crate::ui::render_field(frame, field, input, false, field_style(), overlay)
+}
+
+/// The one-row rect `row` lines into a form's padded body.
+fn field_row(body: Rect, row: u16) -> Rect {
+    Rect {
+        x: body.x,
+        y: body.y.saturating_add(row),
+        width: body.width.saturating_sub(1),
+        height: 1,
+    }
+}
+
+fn field_style() -> Style {
+    Style::default()
+        .fg(crate::ui::palette::foreground())
+        .bg(crate::ui::palette::popup_bg())
 }
 
 pub fn render_var_form(
     frame: &mut Frame,
     editor_area: Rect,
     state: &VarFormState,
+    overlay: Option<crate::ui::VisualOverlay>,
 ) -> Option<(u16, u16)> {
     let area = centered(editor_area, 60, 16);
     let bg = Style::default()
@@ -486,7 +505,8 @@ pub fn render_var_form(
             .fg(crate::ui::palette::muted())
             .add_modifier(Modifier::ITALIC),
     )));
-    let p = Paragraph::new(lines).style(bg).wrap(Wrap { trim: false });
+    // No wrap: each field keeps its row; long values pan inside it.
+    let p = Paragraph::new(lines).style(bg);
     let inner_pad = Rect {
         x: inner.x + 1,
         y: inner.y,
@@ -495,14 +515,20 @@ pub fn render_var_form(
     };
     frame.render_widget(p, inner_pad);
 
-    match state.focus {
-        VarFormFocus::Key => Some((inner_pad.x + state.key.cursor_col() as u16, inner_pad.y + 1)),
-        VarFormFocus::Value => Some((
-            inner_pad.x + state.value.cursor_col() as u16,
-            inner_pad.y + 4,
-        )),
-        VarFormFocus::Secret => None,
-    }
+    let (row, masked) = match state.focus {
+        VarFormFocus::Key => (1, false),
+        VarFormFocus::Value => (4, state.is_secret),
+        VarFormFocus::Secret => return None,
+    };
+    let input = state.input.as_ref()?;
+    crate::ui::render_field(
+        frame,
+        field_row(inner_pad, row),
+        input,
+        masked,
+        field_style(),
+        overlay,
+    )
 }
 
 // V4 P5: render_env_clone_form e render_clone_var_list moved to
@@ -725,7 +751,7 @@ mod tests {
         let mut t = term(100, 30);
         let mut state = EnvFormState::default();
         t.draw(|f| {
-            render_env_form(f, Rect::new(0, 0, 100, 30), &state);
+            render_env_form(f, Rect::new(0, 0, 100, 30), &state, None);
         })
         .unwrap();
         let frame = dump(&t);
@@ -740,7 +766,7 @@ mod tests {
         state.error = Some("name taken".into());
         let mut t = term(100, 30);
         t.draw(|f| {
-            render_env_form(f, Rect::new(0, 0, 100, 30), &state);
+            render_env_form(f, Rect::new(0, 0, 100, 30), &state, None);
         })
         .unwrap();
         let frame = dump(&t);
@@ -759,9 +785,10 @@ mod tests {
             focus: VarFormFocus::Secret,
             editing: None,
             error: Some("oops".into()),
+            input: None,
         };
         t.draw(|f| {
-            let cursor = render_var_form(f, Rect::new(0, 0, 100, 30), &state);
+            let cursor = render_var_form(f, Rect::new(0, 0, 100, 30), &state, None);
             assert!(cursor.is_none(), "Secret focus has no cursor");
         })
         .unwrap();
@@ -784,9 +811,13 @@ mod tests {
             focus: VarFormFocus::Key,
             editing: Some("API".into()),
             error: None,
+            input: Some(crate::app::TextInput::new(
+                "API",
+                crate::app::EditSubMode::Insert,
+            )),
         };
         t.draw(|f| {
-            let cursor = render_var_form(f, Rect::new(0, 0, 100, 30), &state);
+            let cursor = render_var_form(f, Rect::new(0, 0, 100, 30), &state, None);
             assert!(cursor.is_some(), "Key focus must return cursor pos");
         })
         .unwrap();
@@ -803,10 +834,14 @@ mod tests {
             key: crate::vim::lineedit::LineEdit::new(),
             value: crate::vim::lineedit::LineEdit::from_str("x"),
             focus: VarFormFocus::Value,
+            input: Some(crate::app::TextInput::new(
+                "x",
+                crate::app::EditSubMode::Insert,
+            )),
             ..VarFormState::default()
         };
         t.draw(|f| {
-            let cursor = render_var_form(f, Rect::new(0, 0, 100, 30), &state);
+            let cursor = render_var_form(f, Rect::new(0, 0, 100, 30), &state, None);
             assert!(cursor.is_some(), "Value focus returns cursor");
         })
         .unwrap();

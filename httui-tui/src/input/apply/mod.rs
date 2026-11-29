@@ -14,6 +14,8 @@ pub mod env_activate;
 pub mod env_picker;
 /// Clone-env form handlers (split from `envs_page`).
 pub mod envs_clone;
+#[cfg(test)]
+mod envs_clone_tests;
 pub mod envs_page;
 /// Integration tests covering envs_page + envs_clone via real
 /// `App` + `EnvironmentsStore` (tempdir).

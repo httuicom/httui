@@ -20,6 +20,8 @@ pub(super) fn render_modals(
     // (Visual, VisualLine) is active over the modal's body.
     let vim_mode = app.vim.mode;
     let visual_anchor = app.vim.visual_anchor;
+    // Selection inside a form's open field (see `ui::text_input`).
+    let field_overlay = crate::ui::current_visual_overlay(app);
     if let Some(state) = app.db_row_detail_mut() {
         let visual = match (vim_mode, visual_anchor) {
             (Mode::Visual, Some(anchor)) => Some(VisualOverlay {
@@ -125,7 +127,11 @@ pub(super) fn render_modals(
     // the block; falls back below or centered when no headroom.
     if let Some(state) = app.db_settings() {
         let anchor = anchor::compute_block_anchor(app, editor_area, state.segment_idx);
-        db_settings_modal::render(frame, editor_area, state, anchor);
+        if let Some(caret) =
+            db_settings_modal::render(frame, editor_area, state, anchor, field_overlay)
+        {
+            frame.set_cursor_position(caret);
+        }
     }
 
     // Block history modal — opened by `gh` over an HTTP block.
@@ -150,14 +156,15 @@ pub(super) fn render_modals(
 
     // vault create form (opened by `n` inside the picker).
     if let Some(crate::modal::Modal::VaultCreateForm(state)) = app.modal.as_ref() {
-        if let Some((cx, cy)) = vault_create_form::render(frame, editor_area, state) {
+        if let Some((cx, cy)) = vault_create_form::render(frame, editor_area, state, field_overlay)
+        {
             frame.set_cursor_position((cx, cy));
         }
     }
 
     // vault clone form (opened by `c` inside the picker).
     if let Some(crate::modal::Modal::VaultCloneForm(state)) = app.modal.as_ref() {
-        if let Some((cx, cy)) = vault_clone_form::render(frame, editor_area, state) {
+        if let Some((cx, cy)) = vault_clone_form::render(frame, editor_area, state, field_overlay) {
             frame.set_cursor_position((cx, cy));
         }
     }
@@ -170,7 +177,9 @@ pub(super) fn render_modals(
     // first-run secrets modal (opened automatically
     // after switch_vault / startup when there are missing refs).
     if let Some(crate::modal::Modal::VaultMissingSecrets(state)) = app.modal.as_ref() {
-        if let Some((cx, cy)) = vault_missing_secrets::render(frame, editor_area, state) {
+        if let Some((cx, cy)) =
+            vault_missing_secrets::render(frame, editor_area, state, field_overlay)
+        {
             frame.set_cursor_position((cx, cy));
         }
     }
@@ -227,7 +236,7 @@ pub(super) fn render_modals(
     // renderer returns the cursor position for the focused field
     // so the terminal can place its native (blinking) cursor.
     if let Some(crate::modal::Modal::ConnectionForm(state)) = app.modal.as_ref() {
-        if let Some((cx, cy)) = connection_form::render(frame, editor_area, state) {
+        if let Some((cx, cy)) = connection_form::render(frame, editor_area, state, field_overlay) {
             frame.set_cursor_position((cx, cy));
         }
     }
@@ -259,18 +268,20 @@ pub(super) fn render_modals(
         envs_page::render(frame, editor_area, state);
     }
     if let Some(crate::modal::Modal::EnvForm(state)) = app.modal.as_ref() {
-        if let Some((cx, cy)) = envs_page::render_env_form(frame, editor_area, state) {
+        if let Some((cx, cy)) = envs_page::render_env_form(frame, editor_area, state, field_overlay)
+        {
             frame.set_cursor_position((cx, cy));
         }
     }
     if let Some(crate::modal::Modal::VarForm(state)) = app.modal.as_ref() {
-        if let Some((cx, cy)) = envs_page::render_var_form(frame, editor_area, state) {
+        if let Some((cx, cy)) = envs_page::render_var_form(frame, editor_area, state, field_overlay)
+        {
             frame.set_cursor_position((cx, cy));
         }
     }
     if let Some(crate::modal::Modal::EnvCloneForm(state)) = app.modal.as_ref() {
         if let Some((cx, cy)) =
-            crate::ui::envs_clone::render_env_clone_form(frame, editor_area, state)
+            crate::ui::envs_clone::render_env_clone_form(frame, editor_area, state, field_overlay)
         {
             frame.set_cursor_position((cx, cy));
         }

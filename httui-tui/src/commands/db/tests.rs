@@ -754,6 +754,7 @@ fn db_settings_focus_cycle_db() {
             },
         ],
         focus: 0,
+        input: None,
     };
     s.focus_next();
     assert_eq!(s.focus, 1);
@@ -802,6 +803,7 @@ fn db_settings_focus_cycle_http_is_noop() {
             input: LineEdit::new(),
         }],
         focus: 0,
+        input: None,
     };
     s.focus_next();
     assert_eq!(s.focus, 0);

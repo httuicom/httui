@@ -109,6 +109,16 @@ fn handle_scope(kind: ScopeKind, app: &mut App, key: KeyEvent) -> KeyOutcome {
 /// (`Ctrl+B` = tree). We dispatch through the per-mode parser
 /// directly without the global pre-empt so the panel wins.
 fn handle_editor(app: &mut App, key: KeyEvent) -> KeyOutcome {
+    // A form field forwarded this key: straight to the engine editing
+    // it — no global shortcuts, no BLOCKS chords (they'd act on the
+    // app behind the modal). The engines filter to text editing.
+    if app.form_input_active() {
+        match app.config.editor.mode {
+            crate::config::EditorMode::Vim => crate::input::dispatch::dispatch(app, key),
+            crate::config::EditorMode::Standard => crate::input::route::route_standard(app, key),
+        }
+        return KeyOutcome::Consumed;
+    }
     if app
         .blocks_workspace
         .as_ref()
@@ -465,5 +475,29 @@ mod tests {
             !app.standard.pending_window_chord,
             "chord should be cleared after the follow-up key"
         );
+    }
+
+    /// Every `Ctrl+W` follow-up from the sidebar resolves to a window
+    /// move; anything else just drops the chord.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn ctrl_w_from_the_tree_maps_each_direction() {
+        use crate::input::types::WindowCmd;
+        let (mut app, _d, _v) = app_fixture(EditorMode::Standard).await;
+        for (c, want) in [
+            ('h', Some(WindowCmd::FocusLeft)),
+            ('j', Some(WindowCmd::FocusDown)),
+            ('k', Some(WindowCmd::FocusUp)),
+            ('x', None),
+        ] {
+            app.vim.mode = crate::vim::mode::Mode::Tree;
+            app.standard.pending_window_chord = true;
+            let got = handle_editor(&mut app, key(KeyCode::Char(c)));
+            match (got, want) {
+                (KeyOutcome::Effect(Action::Window(cmd)), Some(w)) => assert_eq!(cmd, w),
+                (KeyOutcome::Consumed, None) => {}
+                (other, _) => panic!("{c}: {other:?}"),
+            }
+            assert!(!app.standard.pending_window_chord);
+        }
     }
 }

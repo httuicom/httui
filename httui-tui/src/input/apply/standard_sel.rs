@@ -223,63 +223,31 @@ pub fn insert_text_at_caret(app: &mut App, text: &str) {
     }
 }
 
-/// Route paste into the focused field of whichever modal is open.
-/// Returns `true` when the paste landed in a modal; caller skips the
-/// editor fallback. Adding a new form is one `match` arm.
+/// Route paste into the open modal's focused text field. Returns
+/// `true` when a modal took it; the caller skips the editor fallback.
 fn paste_into_active_modal_field(app: &mut App, text: &str) -> bool {
-    use crate::app::{VarFormFocus, VaultCloneFormFocus, VaultCreateFormFocus};
     use crate::modal::Modal;
-    let Some(modal) = app.modal.as_mut() else {
-        return false;
-    };
-    match modal {
-        Modal::VaultCreateForm(s) => {
-            let target = match s.focus {
-                VaultCreateFormFocus::Parent => &mut s.parent,
-                VaultCreateFormFocus::Name => &mut s.name,
-            };
-            for c in text.chars() {
-                target.insert_char(c);
-            }
-            true
+    // A form field's open editor takes it at the caret, line breaks
+    // dropped (single-line fields), undoable in one step.
+    if let Some(input) = app.modal.as_mut().and_then(|m| m.text_input_mut()) {
+        input.doc.snapshot();
+        for c in text.chars().filter(|c| *c != '\n' && *c != '\r') {
+            input.doc.insert_char_at_cursor(c);
         }
-        Modal::VaultCloneForm(s) => {
-            let target = match s.focus {
-                VaultCloneFormFocus::Url => &mut s.url,
-                VaultCloneFormFocus::Parent => &mut s.parent,
-            };
-            for c in text.chars() {
-                target.insert_char(c);
-            }
-            true
-        }
-        Modal::VaultMissingSecrets(s) if s.editing => {
-            if let Some(row) = s.items.get_mut(s.selected) {
-                for c in text.chars() {
-                    row.value.insert_char(c);
-                }
-            }
-            true
-        }
-        Modal::EnvForm(s) => {
-            for c in text.chars() {
-                s.name.insert_char(c);
-            }
-            true
-        }
-        Modal::VarForm(s) => {
-            let target = match s.focus {
-                VarFormFocus::Key => &mut s.key,
-                VarFormFocus::Value => &mut s.value,
-                VarFormFocus::Secret => return true, // toggle field, swallow paste
-            };
-            for c in text.chars() {
-                target.insert_char(c);
-            }
-            true
-        }
-        _ => false,
+        return true;
     }
+    // Focus on a toggle or list row: nothing to paste into, but never
+    // leak the text into the document behind the form.
+    matches!(
+        app.modal,
+        Some(
+            Modal::EnvForm(_)
+                | Modal::VarForm(_)
+                | Modal::EnvCloneForm(_)
+                | Modal::ConnectionForm(_)
+                | Modal::VaultMissingSecrets(_)
+        )
+    )
 }
 
 /// Standard-mode selection anchor to paint, or `None` when there's

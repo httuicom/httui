@@ -2,19 +2,24 @@
 //! form modal. Opened by `n` on the Connections page; submits via
 //! `httui_core::vault_config::ConnectionsStore::create`.
 
-use crate::app::{App, ConnectionFormFocus, ConnectionFormState, StatusKind, DRIVER_OPTIONS};
+use crate::app::form_input;
+use crate::app::{
+    App, ConnectionFormFocus, ConnectionFormState, EditSubMode, StatusKind, DRIVER_OPTIONS,
+};
 use crate::input::action::Action;
 use crate::vim::lineedit::LineEdit;
-use crate::vim::mode::Mode;
 
 /// Open the form. Always starts on `Name` with empty fields and the
 /// default driver (postgres).
 pub(crate) fn apply_open_connection_form(app: &mut App) {
-    app.modal = Some(crate::modal::Modal::ConnectionForm(
-        ConnectionFormState::new(),
-    ));
-    app.vim.mode = Mode::Modal;
-    app.vim.reset_pending();
+    show_form(app, ConnectionFormState::new());
+}
+
+/// Put `state` on screen with its focused field ready to type.
+pub(crate) fn show_form(app: &mut App, mut state: ConnectionFormState) {
+    form_input::open(&mut state, EditSubMode::Insert);
+    app.modal = Some(crate::modal::Modal::ConnectionForm(state));
+    app.sync_form_vim_mode();
 }
 
 /// V3 P4.2: open the form pre-filled with the highlighted entry on
@@ -31,11 +36,7 @@ pub(crate) fn apply_open_connection_edit_form(app: &mut App) {
     let Some(detail) = detail else {
         return;
     };
-    app.modal = Some(crate::modal::Modal::ConnectionForm(
-        ConnectionFormState::for_edit(&detail),
-    ));
-    app.vim.mode = Mode::Modal;
-    app.vim.reset_pending();
+    show_form(app, ConnectionFormState::for_edit(&detail));
 }
 
 /// Close the form. If the Connections page is still in `app.modal`
@@ -50,66 +51,19 @@ pub(crate) fn apply_close_connection_form(app: &mut App) {
 }
 
 pub(crate) fn apply_form_focus_next(app: &mut App) {
-    if let Some(state) = form_state_mut(app) {
-        state.focus = state.focus.next();
-    }
+    refocus(app, ConnectionFormFocus::next);
 }
 
 pub(crate) fn apply_form_focus_prev(app: &mut App) {
+    refocus(app, ConnectionFormFocus::prev);
+}
+
+fn refocus(app: &mut App, step: fn(ConnectionFormFocus) -> ConnectionFormFocus) {
+    let sub_mode = app.form_field_sub_mode();
     if let Some(state) = form_state_mut(app) {
-        state.focus = state.focus.prev();
+        form_input::refocus(state, sub_mode, |s| s.focus = step(s.focus));
     }
-}
-
-pub(crate) fn apply_form_char(app: &mut App, c: char) {
-    let Some(state) = form_state_mut(app) else {
-        return;
-    };
-    if let Some(edit) = focused_lineedit(state) {
-        edit.insert_char(c);
-    }
-}
-
-pub(crate) fn apply_form_backspace(app: &mut App) {
-    let Some(state) = form_state_mut(app) else {
-        return;
-    };
-    if let Some(edit) = focused_lineedit(state) {
-        edit.delete_before();
-    }
-}
-
-pub(crate) fn apply_form_delete(app: &mut App) {
-    let Some(state) = form_state_mut(app) else {
-        return;
-    };
-    if let Some(edit) = focused_lineedit(state) {
-        edit.delete_after();
-    }
-}
-
-pub(crate) fn apply_form_cursor_left(app: &mut App) {
-    if let Some(edit) = form_state_mut(app).and_then(focused_lineedit) {
-        edit.move_left();
-    }
-}
-
-pub(crate) fn apply_form_cursor_right(app: &mut App) {
-    if let Some(edit) = form_state_mut(app).and_then(focused_lineedit) {
-        edit.move_right();
-    }
-}
-
-pub(crate) fn apply_form_cursor_home(app: &mut App) {
-    if let Some(edit) = form_state_mut(app).and_then(focused_lineedit) {
-        edit.move_home();
-    }
-}
-
-pub(crate) fn apply_form_cursor_end(app: &mut App) {
-    if let Some(edit) = form_state_mut(app).and_then(focused_lineedit) {
-        edit.move_end();
-    }
+    app.sync_form_vim_mode();
 }
 
 pub(crate) fn apply_form_cycle_driver(app: &mut App, delta: i32) {
@@ -134,6 +88,9 @@ pub(crate) fn apply_form_toggle_readonly(app: &mut App) {
 pub(crate) fn apply_form_submit(app: &mut App) {
     use httui_core::vault_config::{CreateConnectionInput, UpdateConnectionInput};
 
+    if let Some(state) = form_state_mut(app) {
+        form_input::sync(state);
+    }
     let Some(state) = form_state_ref(app) else {
         return;
     };
@@ -296,19 +253,6 @@ fn form_state_ref(app: &App) -> Option<&ConnectionFormState> {
     }
 }
 
-fn focused_lineedit(state: &mut ConnectionFormState) -> Option<&mut LineEdit> {
-    match state.focus {
-        ConnectionFormFocus::Name => Some(&mut state.name),
-        ConnectionFormFocus::Host => Some(&mut state.host),
-        ConnectionFormFocus::Port => Some(&mut state.port),
-        ConnectionFormFocus::Database => Some(&mut state.database_name),
-        ConnectionFormFocus::Username => Some(&mut state.username),
-        ConnectionFormFocus::Password => Some(&mut state.password),
-        ConnectionFormFocus::Description => Some(&mut state.description),
-        ConnectionFormFocus::Driver | ConnectionFormFocus::Readonly => None,
-    }
-}
-
 fn trimmed_opt(edit: &LineEdit) -> Option<String> {
     let t = edit.as_str().trim();
     if t.is_empty() {
@@ -444,13 +388,6 @@ pub(crate) fn apply_connection_form(app: &mut App, action: Action) {
         Action::CloseConnectionForm => apply_close_connection_form(app),
         Action::ConnectionFormFocusNext => apply_form_focus_next(app),
         Action::ConnectionFormFocusPrev => apply_form_focus_prev(app),
-        Action::ConnectionFormChar(c) => apply_form_char(app, c),
-        Action::ConnectionFormBackspace => apply_form_backspace(app),
-        Action::ConnectionFormDelete => apply_form_delete(app),
-        Action::ConnectionFormCursorLeft => apply_form_cursor_left(app),
-        Action::ConnectionFormCursorRight => apply_form_cursor_right(app),
-        Action::ConnectionFormCursorHome => apply_form_cursor_home(app),
-        Action::ConnectionFormCursorEnd => apply_form_cursor_end(app),
         Action::ConnectionFormCycleDriver(delta) => apply_form_cycle_driver(app, delta),
         Action::ConnectionFormToggleReadonly => apply_form_toggle_readonly(app),
         Action::ConnectionFormSubmit => apply_form_submit(app),
@@ -486,6 +423,25 @@ mod tests {
         apply_open_connection_form(app);
     }
 
+    /// Type through the real editing engine into the open field.
+    fn type_str(app: &mut App, text: &str) {
+        for c in text.chars() {
+            act(app, Action::InsertChar(c));
+        }
+    }
+
+    fn act(app: &mut App, action: Action) {
+        crate::input::dispatch::apply_action(app, action, true);
+    }
+
+    fn field(app: &App) -> String {
+        current_state(app)
+            .input
+            .as_ref()
+            .map(|t| t.current_text())
+            .unwrap_or_default()
+    }
+
     fn current_state(app: &App) -> &ConnectionFormState {
         form_state_ref(app).expect("form should be open")
     }
@@ -499,7 +455,8 @@ mod tests {
         assert_eq!(state.driver_idx, 0);
         assert!(state.name.as_str().is_empty());
         assert!(!state.is_readonly);
-        assert_eq!(app.vim.mode, Mode::Modal);
+        assert!(state.input.is_some(), "name opens ready to type");
+        assert_eq!(app.vim.mode, crate::vim::mode::Mode::Insert);
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -508,7 +465,7 @@ mod tests {
         open_form(&mut app);
         apply_close_connection_form(&mut app);
         assert!(form_state_ref(&app).is_none());
-        assert_eq!(app.vim.mode, Mode::Normal);
+        assert_eq!(app.vim.mode, crate::vim::mode::Mode::Normal);
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -549,13 +506,13 @@ mod tests {
     async fn char_inserts_into_focused_field() {
         let (mut app, _d, _v) = app_fixture().await;
         open_form(&mut app);
-        apply_form_char(&mut app, 'a');
-        apply_form_char(&mut app, 'b');
-        assert_eq!(current_state(&app).name.as_str(), "ab");
+        type_str(&mut app, "ab");
+        assert_eq!(field(&app), "ab");
         // Tab over to host and type — name must stay put.
         apply_form_focus_next(&mut app); // Driver
         apply_form_focus_next(&mut app); // Host
-        apply_form_char(&mut app, 'x');
+        type_str(&mut app, "x");
+        apply_form_focus_next(&mut app); // Port
         let state = current_state(&app);
         assert_eq!(state.name.as_str(), "ab");
         assert_eq!(state.host.as_str(), "x");
@@ -565,35 +522,36 @@ mod tests {
     async fn char_on_driver_or_readonly_is_inert() {
         let (mut app, _d, _v) = app_fixture().await;
         open_form(&mut app);
-        // Move focus to Driver.
-        apply_form_focus_next(&mut app);
-        apply_form_char(&mut app, 'X');
-        // Nothing typed anywhere.
-        assert!(current_state(&app).name.as_str().is_empty());
-        assert!(current_state(&app).host.as_str().is_empty());
+        apply_form_focus_next(&mut app); // Driver
+        assert!(current_state(&app).input.is_none());
+        assert!(!app.form_input_active(), "typing has no field to land in");
+        for _ in 0..6 {
+            apply_form_focus_next(&mut app);
+        } // Host → Port → Database → Username → Password → Readonly
+        assert_eq!(current_state(&app).focus, ConnectionFormFocus::Readonly);
+        assert!(current_state(&app).input.is_none());
     }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn backspace_delete_cursor_ops_target_focused_input() {
         let (mut app, _d, _v) = app_fixture().await;
+        use crate::input::types::Motion;
         open_form(&mut app);
-        apply_form_char(&mut app, 'a');
-        apply_form_char(&mut app, 'b');
-        apply_form_char(&mut app, 'c');
-        apply_form_backspace(&mut app);
-        assert_eq!(current_state(&app).name.as_str(), "ab");
-        apply_form_cursor_home(&mut app);
-        apply_form_delete(&mut app);
-        assert_eq!(current_state(&app).name.as_str(), "b");
-        apply_form_cursor_end(&mut app);
-        apply_form_char(&mut app, 'z');
-        assert_eq!(current_state(&app).name.as_str(), "bz");
-        apply_form_cursor_left(&mut app);
-        apply_form_char(&mut app, '.');
-        assert_eq!(current_state(&app).name.as_str(), "b.z");
-        apply_form_cursor_right(&mut app);
-        apply_form_char(&mut app, '!');
-        assert_eq!(current_state(&app).name.as_str(), "b.z!");
+        type_str(&mut app, "abc");
+        act(&mut app, Action::DeleteBackward);
+        assert_eq!(field(&app), "ab");
+        act(&mut app, Action::Motion(Motion::LineStart, 1));
+        act(&mut app, Action::DeleteForward);
+        assert_eq!(field(&app), "b");
+        act(&mut app, Action::Motion(Motion::LineEnd, 1));
+        type_str(&mut app, "z");
+        assert_eq!(field(&app), "bz");
+        act(&mut app, Action::Motion(Motion::Left, 1));
+        type_str(&mut app, ".");
+        assert_eq!(field(&app), "b.z");
+        act(&mut app, Action::Motion(Motion::Right, 1));
+        type_str(&mut app, "!");
+        assert_eq!(field(&app), "b.z!");
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -640,14 +598,12 @@ mod tests {
         let (mut app, _d, _v) = app_fixture().await;
         open_form(&mut app);
         // name=ok, driver=postgres (default), port=abc.
-        for c in "ok".chars() {
-            apply_form_char(&mut app, c);
-        }
+        type_str(&mut app, "ok");
         // Navigate to Host then Port and type a non-number.
         apply_form_focus_next(&mut app); // Driver
         apply_form_focus_next(&mut app); // Host
         apply_form_focus_next(&mut app); // Port
-        apply_form_char(&mut app, 'a');
+        type_str(&mut app, "a");
         apply_form_submit(&mut app);
         let state = current_state(&app);
         assert!(state
@@ -662,9 +618,7 @@ mod tests {
         let (mut app, _d, vault) = app_fixture().await;
         open_form(&mut app);
         // Name = "local".
-        for c in "local".chars() {
-            apply_form_char(&mut app, c);
-        }
+        type_str(&mut app, "local");
         // Move to Driver and select sqlite (idx 2).
         apply_form_focus_next(&mut app);
         apply_form_cycle_driver(&mut app, 2);
@@ -672,9 +626,7 @@ mod tests {
         for _ in 0..3 {
             apply_form_focus_next(&mut app);
         } // Driver → Host → Port → Database
-        for c in "/tmp/x.db".chars() {
-            apply_form_char(&mut app, c);
-        }
+        type_str(&mut app, "/tmp/x.db");
         apply_form_submit(&mut app);
         // Modal closed; Connections page re-opened with the entry.
         assert!(
@@ -695,9 +647,7 @@ mod tests {
         open_form(&mut app);
         // name=p1, driver=postgres (default), but no host/username/db.
         // The store's `require` helper rejects with "X is required for postgres".
-        for c in "p1".chars() {
-            apply_form_char(&mut app, c);
-        }
+        type_str(&mut app, "p1");
         apply_form_submit(&mut app);
         let state = current_state(&app);
         let err = state.error.as_deref().unwrap_or("");
@@ -889,9 +839,7 @@ mod tests {
         for _ in 0..8 {
             apply_form_focus_next(&mut app);
         } // Name → Driver → Host → Port → Database → Username → Password → Readonly → Description
-        for c in "edited".chars() {
-            apply_form_char(&mut app, c);
-        }
+        type_str(&mut app, "edited");
         apply_form_submit(&mut app);
         // Modal back to page; entry updated.
         match &app.modal {

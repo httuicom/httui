@@ -213,6 +213,7 @@ fn vault_missing_secrets(editing: bool) -> Modal {
         items: Vec::new(),
         selected: 0,
         editing,
+        input: None,
     })
 }
 
@@ -220,19 +221,19 @@ fn vault_missing_secrets(editing: bool) -> Modal {
 fn vault_missing_secrets_browse_routes_navigation() {
     let mut m = vault_missing_secrets(false);
     assert!(matches!(
-        m.handle_key(k(KeyCode::Char('j'), KeyModifiers::NONE)),
+        press_form(&mut m, k(KeyCode::Char('j'), KeyModifiers::NONE)),
         ModalOutcome::Emit(Action::MoveVaultMissingSecretsCursor(1))
     ));
     assert!(matches!(
-        m.handle_key(k(KeyCode::Enter, KeyModifiers::NONE)),
+        press_form(&mut m, k(KeyCode::Enter, KeyModifiers::NONE)),
         ModalOutcome::Emit(Action::VaultMissingSecretsEnterEdit)
     ));
     assert!(matches!(
-        m.handle_key(k(KeyCode::Char('s'), KeyModifiers::NONE)),
+        press_form(&mut m, k(KeyCode::Char('s'), KeyModifiers::NONE)),
         ModalOutcome::Emit(Action::VaultMissingSecretsSkip)
     ));
     assert!(matches!(
-        m.handle_key(k(KeyCode::Esc, KeyModifiers::NONE)),
+        press_form(&mut m, k(KeyCode::Esc, KeyModifiers::NONE)),
         ModalOutcome::Emit(Action::CloseVaultMissingSecrets)
     ));
 }
@@ -241,19 +242,19 @@ fn vault_missing_secrets_browse_routes_navigation() {
 fn vault_missing_secrets_editing_routes_typing_and_save() {
     let mut m = vault_missing_secrets(true);
     assert!(matches!(
-        m.handle_key(k(KeyCode::Char('a'), KeyModifiers::NONE)),
-        ModalOutcome::Emit(Action::VaultMissingSecretsChar('a'))
+        press_form(&mut m, k(KeyCode::Char('a'), KeyModifiers::NONE)),
+        ModalOutcome::Forward
     ));
     assert!(matches!(
-        m.handle_key(k(KeyCode::Backspace, KeyModifiers::NONE)),
-        ModalOutcome::Emit(Action::VaultMissingSecretsBackspace)
+        press_form(&mut m, k(KeyCode::Backspace, KeyModifiers::NONE)),
+        ModalOutcome::Forward
     ));
     assert!(matches!(
-        m.handle_key(k(KeyCode::Enter, KeyModifiers::NONE)),
+        press_form(&mut m, k(KeyCode::Enter, KeyModifiers::NONE)),
         ModalOutcome::Emit(Action::VaultMissingSecretsSave)
     ));
     assert!(matches!(
-        m.handle_key(k(KeyCode::Esc, KeyModifiers::NONE)),
+        press_form(&mut m, k(KeyCode::Esc, KeyModifiers::NONE)),
         ModalOutcome::Emit(Action::VaultMissingSecretsCancelEdit)
     ));
 }
@@ -313,6 +314,14 @@ fn vault_picker_c_opens_clone_form() {
     ));
 }
 
+/// A form key as the scope walker delivers it: standard mode, with
+/// the engine context.
+fn press_form(m: &mut Modal, key: KeyEvent) -> ModalOutcome {
+    with_ctx(crate::config::EditorMode::Standard, |ctx| {
+        m.handle_key_with_ctx(key, ctx)
+    })
+}
+
 fn empty_vault_clone_form() -> Modal {
     Modal::VaultCloneForm(VaultCloneFormState::default())
 }
@@ -321,23 +330,23 @@ fn empty_vault_clone_form() -> Modal {
 fn vault_clone_form_routes_typing_and_navigation() {
     let mut m = empty_vault_clone_form();
     assert!(matches!(
-        m.handle_key(k(KeyCode::Char('a'), KeyModifiers::NONE)),
-        ModalOutcome::Emit(Action::VaultCloneFormChar('a'))
+        press_form(&mut m, k(KeyCode::Char('a'), KeyModifiers::NONE)),
+        ModalOutcome::Forward
     ));
     assert!(matches!(
-        m.handle_key(k(KeyCode::Backspace, KeyModifiers::NONE)),
-        ModalOutcome::Emit(Action::VaultCloneFormBackspace)
+        press_form(&mut m, k(KeyCode::Backspace, KeyModifiers::NONE)),
+        ModalOutcome::Forward
     ));
     assert!(matches!(
-        m.handle_key(k(KeyCode::Tab, KeyModifiers::NONE)),
+        press_form(&mut m, k(KeyCode::Tab, KeyModifiers::NONE)),
         ModalOutcome::Emit(Action::VaultCloneFormFocusNext)
     ));
     assert!(matches!(
-        m.handle_key(k(KeyCode::Enter, KeyModifiers::NONE)),
+        press_form(&mut m, k(KeyCode::Enter, KeyModifiers::NONE)),
         ModalOutcome::Emit(Action::VaultCloneFormSubmit)
     ));
     assert!(matches!(
-        m.handle_key(k(KeyCode::Esc, KeyModifiers::NONE)),
+        press_form(&mut m, k(KeyCode::Esc, KeyModifiers::NONE)),
         ModalOutcome::Emit(Action::CloseVaultCloneForm)
     ));
 }
@@ -345,29 +354,29 @@ fn vault_clone_form_routes_typing_and_navigation() {
 #[test]
 fn vault_create_form_routes_typing_and_navigation() {
     let mut m = empty_vault_create_form();
-    // Char insertion.
+    // Typing goes to the field editor.
     assert!(matches!(
-        m.handle_key(k(KeyCode::Char('a'), KeyModifiers::NONE)),
-        ModalOutcome::Emit(Action::VaultCreateFormChar('a'))
+        press_form(&mut m, k(KeyCode::Char('a'), KeyModifiers::NONE)),
+        ModalOutcome::Forward
     ));
     // Backspace.
     assert!(matches!(
-        m.handle_key(k(KeyCode::Backspace, KeyModifiers::NONE)),
-        ModalOutcome::Emit(Action::VaultCreateFormBackspace)
+        press_form(&mut m, k(KeyCode::Backspace, KeyModifiers::NONE)),
+        ModalOutcome::Forward
     ));
     // Tab cycles focus forward.
     assert!(matches!(
-        m.handle_key(k(KeyCode::Tab, KeyModifiers::NONE)),
+        press_form(&mut m, k(KeyCode::Tab, KeyModifiers::NONE)),
         ModalOutcome::Emit(Action::VaultCreateFormFocusNext)
     ));
     // Enter submits.
     assert!(matches!(
-        m.handle_key(k(KeyCode::Enter, KeyModifiers::NONE)),
+        press_form(&mut m, k(KeyCode::Enter, KeyModifiers::NONE)),
         ModalOutcome::Emit(Action::VaultCreateFormSubmit)
     ));
     // Esc cancels.
     assert!(matches!(
-        m.handle_key(k(KeyCode::Esc, KeyModifiers::NONE)),
+        press_form(&mut m, k(KeyCode::Esc, KeyModifiers::NONE)),
         ModalOutcome::Emit(Action::CloseVaultCreateForm)
     ));
 }
@@ -510,66 +519,89 @@ fn envs_page_routes_navigation_and_action_chords() {
     }
 }
 
+fn with_ctx<T>(mode: crate::config::EditorMode, f: impl FnOnce(&mut ModalKeyCtx<'_>) -> T) -> T {
+    let mut vim = crate::vim::VimState::new();
+    vim.mode = crate::vim::mode::Mode::Insert;
+    let mut ctx = ModalKeyCtx {
+        vim: &mut vim,
+        editor_mode: mode,
+    };
+    f(&mut ctx)
+}
+
 #[test]
-fn env_form_routes_typing_save_and_cancel() {
+fn env_form_keeps_form_keys_and_forwards_editing() {
+    use crate::config::EditorMode::Standard;
+    let env = |key| with_ctx(Standard, |ctx| env_form_handle_key(key, ctx));
     assert!(matches!(
-        env_form_handle_key(k(KeyCode::Char('a'), KeyModifiers::NONE)),
-        ModalOutcome::Emit(Action::EnvFormChar('a'))
+        env(k(KeyCode::Char('a'), KeyModifiers::NONE)),
+        ModalOutcome::Forward
     ));
     assert!(matches!(
-        env_form_handle_key(k(KeyCode::Backspace, KeyModifiers::NONE)),
-        ModalOutcome::Emit(Action::EnvFormBackspace)
+        env(k(KeyCode::Backspace, KeyModifiers::NONE)),
+        ModalOutcome::Forward
     ));
     assert!(matches!(
-        env_form_handle_key(k(KeyCode::Enter, KeyModifiers::NONE)),
+        env(k(KeyCode::Enter, KeyModifiers::NONE)),
         ModalOutcome::Emit(Action::EnvFormSubmit)
     ));
     assert!(matches!(
-        env_form_handle_key(k(KeyCode::Esc, KeyModifiers::NONE)),
+        env(k(KeyCode::Esc, KeyModifiers::NONE)),
         ModalOutcome::Emit(Action::CloseEnvForm)
     ));
     assert!(matches!(
-        env_form_handle_key(k(KeyCode::Char('v'), KeyModifiers::CONTROL)),
+        env(k(KeyCode::Char('v'), KeyModifiers::CONTROL)),
         ModalOutcome::Emit(Action::PasteSystem)
     ));
 }
 
 #[test]
-fn var_form_routes_typing_focus_and_secret_toggle() {
+fn var_form_routes_focus_secret_toggle_and_editing() {
+    use crate::config::EditorMode::{Standard, Vim};
+    let var = |focus, key| with_ctx(Standard, |ctx| var_form_handle_key(focus, key, ctx));
     assert!(matches!(
-        var_form_handle_key(VarFormFocus::Key, k(KeyCode::Char('x'), KeyModifiers::NONE)),
-        ModalOutcome::Emit(Action::VarFormChar('x'))
+        var(VarFormFocus::Key, k(KeyCode::Char('x'), KeyModifiers::NONE)),
+        ModalOutcome::Forward
     ));
     assert!(matches!(
-        var_form_handle_key(VarFormFocus::Value, k(KeyCode::Tab, KeyModifiers::NONE)),
+        var(VarFormFocus::Value, k(KeyCode::Tab, KeyModifiers::NONE)),
         ModalOutcome::Emit(Action::VarFormFocusNext)
     ));
     assert!(matches!(
-        var_form_handle_key(VarFormFocus::Key, k(KeyCode::BackTab, KeyModifiers::NONE)),
+        var(VarFormFocus::Key, k(KeyCode::BackTab, KeyModifiers::NONE)),
         ModalOutcome::Emit(Action::VarFormFocusPrev)
     ));
     assert!(matches!(
-        var_form_handle_key(
+        var(
             VarFormFocus::Secret,
             k(KeyCode::Char(' '), KeyModifiers::NONE)
         ),
         ModalOutcome::Emit(Action::VarFormToggleSecret)
     ));
-    // Char on Secret focus is inert.
+    // Typing on the Secret toggle goes nowhere.
     assert!(matches!(
-        var_form_handle_key(
+        var(
             VarFormFocus::Secret,
             k(KeyCode::Char('z'), KeyModifiers::NONE)
         ),
         ModalOutcome::Continue
     ));
     assert!(matches!(
-        var_form_handle_key(VarFormFocus::Key, k(KeyCode::Enter, KeyModifiers::NONE)),
+        var(VarFormFocus::Key, k(KeyCode::Enter, KeyModifiers::NONE)),
         ModalOutcome::Emit(Action::VarFormSubmit)
     ));
     assert!(matches!(
-        var_form_handle_key(VarFormFocus::Key, k(KeyCode::Esc, KeyModifiers::NONE)),
+        var(VarFormFocus::Key, k(KeyCode::Esc, KeyModifiers::NONE)),
         ModalOutcome::Emit(Action::CloseVarForm)
+    ));
+    // Vim INSERT: Esc is the engine's (back to NORMAL), not a cancel.
+    assert!(matches!(
+        with_ctx(Vim, |ctx| var_form_handle_key(
+            VarFormFocus::Value,
+            k(KeyCode::Esc, KeyModifiers::NONE),
+            ctx
+        )),
+        ModalOutcome::Forward
     ));
 }
 
@@ -748,102 +780,92 @@ fn list_picker_ctrl_n_p_navigate() {
 
 #[test]
 fn connection_form_routes_typing_and_focus() {
-    use crate::app::ConnectionFormFocus;
-    let name_state = ConnectionFormState {
-        focus: ConnectionFormFocus::Name,
-        ..ConnectionFormState::default()
+    use crate::app::ConnectionFormFocus::Name;
+    use crate::config::EditorMode::Standard;
+    let key = |code, mods| {
+        with_ctx(Standard, |ctx| {
+            connection_form_handle_key(Name, k(code, mods), ctx)
+        })
     };
+    for code in [
+        KeyCode::Char('x'),
+        KeyCode::Backspace,
+        KeyCode::Delete,
+        KeyCode::Left,
+        KeyCode::Right,
+        KeyCode::Home,
+        KeyCode::End,
+    ] {
+        assert!(
+            matches!(key(code, KeyModifiers::NONE), ModalOutcome::Forward),
+            "{code:?} edits the field"
+        );
+    }
     assert!(matches!(
-        connection_form_handle_key(&name_state, k(KeyCode::Char('x'), KeyModifiers::NONE)),
-        ModalOutcome::Emit(Action::ConnectionFormChar('x'))
-    ));
-    assert!(matches!(
-        connection_form_handle_key(&name_state, k(KeyCode::Backspace, KeyModifiers::NONE)),
-        ModalOutcome::Emit(Action::ConnectionFormBackspace)
-    ));
-    assert!(matches!(
-        connection_form_handle_key(&name_state, k(KeyCode::Delete, KeyModifiers::NONE)),
-        ModalOutcome::Emit(Action::ConnectionFormDelete)
-    ));
-    assert!(matches!(
-        connection_form_handle_key(&name_state, k(KeyCode::Tab, KeyModifiers::NONE)),
+        key(KeyCode::Tab, KeyModifiers::NONE),
         ModalOutcome::Emit(Action::ConnectionFormFocusNext)
     ));
     assert!(matches!(
-        connection_form_handle_key(&name_state, k(KeyCode::BackTab, KeyModifiers::NONE)),
+        key(KeyCode::BackTab, KeyModifiers::NONE),
         ModalOutcome::Emit(Action::ConnectionFormFocusPrev)
     ));
     assert!(matches!(
-        connection_form_handle_key(&name_state, k(KeyCode::Left, KeyModifiers::NONE)),
-        ModalOutcome::Emit(Action::ConnectionFormCursorLeft)
-    ));
-    assert!(matches!(
-        connection_form_handle_key(&name_state, k(KeyCode::Right, KeyModifiers::NONE)),
-        ModalOutcome::Emit(Action::ConnectionFormCursorRight)
-    ));
-    assert!(matches!(
-        connection_form_handle_key(&name_state, k(KeyCode::Home, KeyModifiers::NONE)),
-        ModalOutcome::Emit(Action::ConnectionFormCursorHome)
-    ));
-    assert!(matches!(
-        connection_form_handle_key(&name_state, k(KeyCode::End, KeyModifiers::NONE)),
-        ModalOutcome::Emit(Action::ConnectionFormCursorEnd)
-    ));
-    assert!(matches!(
-        connection_form_handle_key(&name_state, k(KeyCode::Enter, KeyModifiers::NONE)),
+        key(KeyCode::Enter, KeyModifiers::NONE),
         ModalOutcome::Emit(Action::ConnectionFormSubmit)
     ));
     assert!(matches!(
-        connection_form_handle_key(&name_state, k(KeyCode::Esc, KeyModifiers::NONE)),
+        key(KeyCode::Esc, KeyModifiers::NONE),
         ModalOutcome::Emit(Action::CloseConnectionForm)
     ));
     assert!(matches!(
-        connection_form_handle_key(&name_state, k(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+        key(KeyCode::Char('c'), KeyModifiers::CONTROL),
         ModalOutcome::Emit(Action::CloseConnectionForm)
     ));
 }
 
 #[test]
 fn connection_form_driver_focus_arrows_and_space_cycle() {
-    use crate::app::ConnectionFormFocus;
-    let driver_state = ConnectionFormState {
-        focus: ConnectionFormFocus::Driver,
-        ..ConnectionFormState::default()
+    use crate::app::ConnectionFormFocus::Driver;
+    use crate::config::EditorMode::Vim;
+    let key = |code| {
+        with_ctx(Vim, |ctx| {
+            ctx.vim.mode = crate::vim::mode::Mode::Normal;
+            connection_form_handle_key(Driver, k(code, KeyModifiers::NONE), ctx)
+        })
     };
+    for (code, delta) in [
+        (KeyCode::Char(' '), 1),
+        (KeyCode::Right, 1),
+        (KeyCode::Char('l'), 1),
+        (KeyCode::Left, -1),
+        (KeyCode::Char('h'), -1),
+    ] {
+        match key(code) {
+            ModalOutcome::Emit(Action::ConnectionFormCycleDriver(d)) => assert_eq!(d, delta),
+            other => panic!("{code:?}: {other:?}"),
+        }
+    }
+    assert!(matches!(key(KeyCode::Char('z')), ModalOutcome::Continue));
     assert!(matches!(
-        connection_form_handle_key(&driver_state, k(KeyCode::Char(' '), KeyModifiers::NONE)),
-        ModalOutcome::Emit(Action::ConnectionFormCycleDriver(1))
-    ));
-    assert!(matches!(
-        connection_form_handle_key(&driver_state, k(KeyCode::Left, KeyModifiers::NONE)),
-        ModalOutcome::Emit(Action::ConnectionFormCycleDriver(-1))
-    ));
-    assert!(matches!(
-        connection_form_handle_key(&driver_state, k(KeyCode::Right, KeyModifiers::NONE)),
-        ModalOutcome::Emit(Action::ConnectionFormCycleDriver(1))
-    ));
-    // Random char on Driver focus is a no-op (gated above the char branch).
-    assert!(matches!(
-        connection_form_handle_key(&driver_state, k(KeyCode::Char('z'), KeyModifiers::NONE)),
-        ModalOutcome::Continue
+        key(KeyCode::Char('j')),
+        ModalOutcome::Emit(Action::ConnectionFormFocusNext)
     ));
 }
 
 #[test]
 fn connection_form_readonly_focus_space_toggles() {
-    use crate::app::ConnectionFormFocus;
-    let readonly_state = ConnectionFormState {
-        focus: ConnectionFormFocus::Readonly,
-        ..ConnectionFormState::default()
+    use crate::app::ConnectionFormFocus::Readonly;
+    use crate::config::EditorMode::Standard;
+    let key = |code| {
+        with_ctx(Standard, |ctx| {
+            connection_form_handle_key(Readonly, k(code, KeyModifiers::NONE), ctx)
+        })
     };
     assert!(matches!(
-        connection_form_handle_key(&readonly_state, k(KeyCode::Char(' '), KeyModifiers::NONE)),
+        key(KeyCode::Char(' ')),
         ModalOutcome::Emit(Action::ConnectionFormToggleReadonly)
     ));
-    assert!(matches!(
-        connection_form_handle_key(&readonly_state, k(KeyCode::Char('q'), KeyModifiers::NONE)),
-        ModalOutcome::Continue
-    ));
+    assert!(matches!(key(KeyCode::Char('q')), ModalOutcome::Continue));
 }
 
 #[test]
@@ -879,11 +901,11 @@ fn vault_open_picker_ctrl_c_closes() {
 fn vault_create_form_backtab_and_paste() {
     let mut m = empty_vault_create_form();
     assert!(matches!(
-        m.handle_key(k(KeyCode::BackTab, KeyModifiers::NONE)),
+        press_form(&mut m, k(KeyCode::BackTab, KeyModifiers::NONE)),
         ModalOutcome::Emit(Action::VaultCreateFormFocusPrev)
     ));
     assert!(matches!(
-        m.handle_key(k(KeyCode::Char('v'), KeyModifiers::CONTROL)),
+        press_form(&mut m, k(KeyCode::Char('v'), KeyModifiers::CONTROL)),
         ModalOutcome::Emit(Action::PasteSystem)
     ));
 }
@@ -892,11 +914,11 @@ fn vault_create_form_backtab_and_paste() {
 fn vault_clone_form_backtab_and_paste() {
     let mut m = empty_vault_clone_form();
     assert!(matches!(
-        m.handle_key(k(KeyCode::BackTab, KeyModifiers::NONE)),
+        press_form(&mut m, k(KeyCode::BackTab, KeyModifiers::NONE)),
         ModalOutcome::Emit(Action::VaultCloneFormFocusPrev)
     ));
     assert!(matches!(
-        m.handle_key(k(KeyCode::Char('v'), KeyModifiers::CONTROL)),
+        press_form(&mut m, k(KeyCode::Char('v'), KeyModifiers::CONTROL)),
         ModalOutcome::Emit(Action::PasteSystem)
     ));
 }
@@ -905,7 +927,7 @@ fn vault_clone_form_backtab_and_paste() {
 fn vault_missing_secrets_ctrl_v_in_edit_pastes() {
     let mut m = vault_missing_secrets(true);
     assert!(matches!(
-        m.handle_key(k(KeyCode::Char('v'), KeyModifiers::CONTROL)),
+        press_form(&mut m, k(KeyCode::Char('v'), KeyModifiers::CONTROL)),
         ModalOutcome::Emit(Action::PasteSystem)
     ));
 }
@@ -914,71 +936,12 @@ fn vault_missing_secrets_ctrl_v_in_edit_pastes() {
 fn vault_missing_secrets_browse_up_and_backtab() {
     let mut m = vault_missing_secrets(false);
     assert!(matches!(
-        m.handle_key(k(KeyCode::Up, KeyModifiers::NONE)),
+        press_form(&mut m, k(KeyCode::Up, KeyModifiers::NONE)),
         ModalOutcome::Emit(Action::MoveVaultMissingSecretsCursor(-1))
     ));
     assert!(matches!(
-        m.handle_key(k(KeyCode::BackTab, KeyModifiers::NONE)),
+        press_form(&mut m, k(KeyCode::BackTab, KeyModifiers::NONE)),
         ModalOutcome::Emit(Action::MoveVaultMissingSecretsCursor(-1))
-    ));
-}
-
-#[test]
-fn var_form_lineedit_motions_route() {
-    assert!(matches!(
-        var_form_handle_key(VarFormFocus::Key, k(KeyCode::Left, KeyModifiers::NONE)),
-        ModalOutcome::Emit(Action::VarFormCursorLeft)
-    ));
-    assert!(matches!(
-        var_form_handle_key(VarFormFocus::Key, k(KeyCode::Right, KeyModifiers::NONE)),
-        ModalOutcome::Emit(Action::VarFormCursorRight)
-    ));
-    assert!(matches!(
-        var_form_handle_key(VarFormFocus::Key, k(KeyCode::Home, KeyModifiers::NONE)),
-        ModalOutcome::Emit(Action::VarFormHome)
-    ));
-    assert!(matches!(
-        var_form_handle_key(VarFormFocus::Key, k(KeyCode::End, KeyModifiers::NONE)),
-        ModalOutcome::Emit(Action::VarFormEnd)
-    ));
-    assert!(matches!(
-        var_form_handle_key(VarFormFocus::Key, k(KeyCode::Delete, KeyModifiers::NONE)),
-        ModalOutcome::Emit(Action::VarFormDelete)
-    ));
-    assert!(matches!(
-        var_form_handle_key(VarFormFocus::Key, k(KeyCode::Backspace, KeyModifiers::NONE)),
-        ModalOutcome::Emit(Action::VarFormBackspace)
-    ));
-    assert!(matches!(
-        var_form_handle_key(
-            VarFormFocus::Key,
-            k(KeyCode::Char('v'), KeyModifiers::CONTROL)
-        ),
-        ModalOutcome::Emit(Action::PasteSystem)
-    ));
-}
-
-#[test]
-fn env_form_lineedit_motions_route() {
-    assert!(matches!(
-        env_form_handle_key(k(KeyCode::Left, KeyModifiers::NONE)),
-        ModalOutcome::Emit(Action::EnvFormCursorLeft)
-    ));
-    assert!(matches!(
-        env_form_handle_key(k(KeyCode::Right, KeyModifiers::NONE)),
-        ModalOutcome::Emit(Action::EnvFormCursorRight)
-    ));
-    assert!(matches!(
-        env_form_handle_key(k(KeyCode::Home, KeyModifiers::NONE)),
-        ModalOutcome::Emit(Action::EnvFormHome)
-    ));
-    assert!(matches!(
-        env_form_handle_key(k(KeyCode::End, KeyModifiers::NONE)),
-        ModalOutcome::Emit(Action::EnvFormEnd)
-    ));
-    assert!(matches!(
-        env_form_handle_key(k(KeyCode::Delete, KeyModifiers::NONE)),
-        ModalOutcome::Emit(Action::EnvFormDelete)
     ));
 }
 
@@ -994,4 +957,51 @@ fn connections_page_o_emits_session_override_and_capital_o_clears() {
         m.handle_key(k(KeyCode::Char('O'), KeyModifiers::NONE)),
         ModalOutcome::Emit(Action::ClearSessionOverride)
     ));
+}
+
+#[test]
+fn blocks_unsaved_prompt_keys_and_focus_ring() {
+    use crate::app::{BlocksUnsavedPromptFocus, BlocksUnsavedPromptState};
+    let mut state = BlocksUnsavedPromptState {
+        dirty: Vec::new(),
+        focus: BlocksUnsavedPromptFocus::Save,
+    };
+    let mut press = |code, mods| blocks_unsaved_prompt_handle_key(&mut state, k(code, mods));
+    assert!(matches!(
+        press(KeyCode::Char('s'), KeyModifiers::NONE),
+        ModalOutcome::Emit(Action::BlocksUnsavedPromptSave)
+    ));
+    assert!(matches!(
+        press(KeyCode::Char('D'), KeyModifiers::NONE),
+        ModalOutcome::Emit(Action::BlocksUnsavedPromptDiscard)
+    ));
+    assert!(matches!(
+        press(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        ModalOutcome::Emit(Action::BlocksUnsavedPromptCancel)
+    ));
+    assert!(matches!(
+        press(KeyCode::Char('z'), KeyModifiers::NONE),
+        ModalOutcome::Continue
+    ));
+    // Save → Discard → Cancel, Enter acts on the focused chip.
+    let enter = |state: &mut BlocksUnsavedPromptState| {
+        blocks_unsaved_prompt_handle_key(state, k(KeyCode::Enter, KeyModifiers::NONE))
+    };
+    assert!(matches!(
+        enter(&mut state),
+        ModalOutcome::Emit(Action::BlocksUnsavedPromptSave)
+    ));
+    blocks_unsaved_prompt_handle_key(&mut state, k(KeyCode::Right, KeyModifiers::NONE));
+    assert!(matches!(
+        enter(&mut state),
+        ModalOutcome::Emit(Action::BlocksUnsavedPromptDiscard)
+    ));
+    blocks_unsaved_prompt_handle_key(&mut state, k(KeyCode::Tab, KeyModifiers::NONE));
+    assert!(matches!(
+        enter(&mut state),
+        ModalOutcome::Emit(Action::BlocksUnsavedPromptCancel)
+    ));
+    blocks_unsaved_prompt_handle_key(&mut state, k(KeyCode::Left, KeyModifiers::NONE));
+    blocks_unsaved_prompt_handle_key(&mut state, k(KeyCode::BackTab, KeyModifiers::NONE));
+    assert_eq!(state.focus, BlocksUnsavedPromptFocus::Save);
 }

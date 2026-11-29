@@ -15,7 +15,7 @@ use crate::vim::mode::Mode;
 
 use super::{
     content_search, git_panel, quickopen, render_empty_state_inline, render_pane_tree, status,
-    tabs, tree, VisualOverlay,
+    tabs, tree,
 };
 
 pub fn render(frame: &mut Frame, app: &mut App) {
@@ -156,30 +156,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     // Capture the visual-selection overlay (only painted on the focused
     // leaf — the moving end of the selection is the cursor, the anchor
     // lives on `VimState`).
-    let visual_overlay = match (app.vim.mode, app.vim.visual_anchor) {
-        (Mode::Visual, Some(anchor)) => Some(VisualOverlay {
-            anchor,
-            linewise: false,
-        }),
-        (Mode::VisualLine, Some(anchor)) => Some(VisualOverlay {
-            anchor,
-            linewise: true,
-        }),
-        // Standard (non-modal) profile has no `Mode::Visual`; the
-        // Shift+arrow selection lives on `app.standard.anchor`. The
-        // pure helper returns `None` for the Vim profile, so this arm
-        // can never leak into the vim render path — Cenário 2 stays
-        // byte-identical (no vim arm touched). Disjoint `&` reads of
-        // `app.config` / `app.standard`, before any `&mut app.tabs`.
-        _ => crate::input::apply::standard_sel::standard_overlay_anchor(
-            app.config.editor.mode,
-            app.standard.anchor,
-        )
-        .map(|anchor| VisualOverlay {
-            anchor,
-            linewise: false,
-        }),
-    };
+    let visual_overlay = crate::ui::current_visual_overlay(app);
 
     // Walk the active tab's pane tree, painting each leaf in its slice
     // and setting its `viewport_height` for the next dispatch tick.

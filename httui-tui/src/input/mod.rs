@@ -23,3 +23,6 @@ pub mod route;
 pub mod scope;
 pub mod standard;
 pub mod types;
+
+#[cfg(test)]
+mod form_flow_tests;

@@ -33,7 +33,8 @@ pub fn render(
     editor_area: Rect,
     state: &DbSettingsState,
     anchor: Option<BlockAnchor>,
-) {
+    overlay: Option<crate::ui::VisualOverlay>,
+) -> Option<(u16, u16)> {
     let popup = compute_popup_rect(editor_area, state, anchor);
     let bg_style = Style::default()
         .bg(crate::ui::palette::popup_bg())
@@ -91,6 +92,17 @@ pub fn render(
             bg_style,
         );
     }
+    // The focused field's open editor replaces its stored value, one
+    // cell in like the static rows.
+    let caret = state.input.as_ref().and_then(|input| {
+        let row = chunks.get(state.focus * 2 + 1)?;
+        let area = Rect {
+            x: row.x.saturating_add(1),
+            width: row.width.saturating_sub(1),
+            ..*row
+        };
+        crate::ui::render_field(frame, area, input, false, bg_style, overlay)
+    });
 
     let footer_idx = state.fields.len() * 2;
     let chip_key = Style::default()
@@ -118,6 +130,7 @@ pub fn render(
         ])
     };
     frame.render_widget(Paragraph::new(footer).style(bg_style), chunks[footer_idx]);
+    caret
 }
 
 /// Paint one labeled field — label row above, input row below. The

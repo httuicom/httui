@@ -261,21 +261,5 @@ pub(super) fn load_block_node(
 }
 
 pub(super) fn edit_cursor_row_col(edit: &RegionEdit) -> (usize, usize) {
-    let offset = match edit.doc.cursor() {
-        crate::buffer::Cursor::InProse { offset, .. } => offset,
-        crate::buffer::Cursor::InBlock { offset, .. } => offset,
-        crate::buffer::Cursor::InBlockResult { .. } => 0,
-    };
-    let text = edit.current_text();
-    let mut row = 0usize;
-    let mut col = 0usize;
-    for ch in text.chars().take(offset) {
-        if ch == '\n' {
-            row += 1;
-            col = 0;
-        } else {
-            col += 1;
-        }
-    }
-    (row, col)
+    edit.cursor_row_col()
 }

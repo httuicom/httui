@@ -18,9 +18,9 @@ use crate::input::parser::git_panel::parse_git_panel;
 use crate::modal::ModalOutcome;
 use crate::vim::mode::Mode;
 use crate::vim::parser::{
-    parse_cmdline, parse_content_search, parse_db_row_detail, parse_db_settings_modal,
-    parse_fence_edit, parse_http_response_detail, parse_insert, parse_normal, parse_quickopen,
-    parse_search, parse_tree, parse_tree_prompt, parse_visual,
+    parse_cmdline, parse_content_search, parse_db_row_detail, parse_fence_edit,
+    parse_http_response_detail, parse_insert, parse_normal, parse_quickopen, parse_search,
+    parse_tree, parse_tree_prompt, parse_visual,
 };
 
 // Test-only imports: the in-file `mod tests` below uses `use
@@ -57,7 +57,9 @@ pub fn dispatch(app: &mut App, key: KeyEvent) {
     // Terminal quirk: most terminals report Ctrl+Space as
     // `KeyCode::Char(' ')` with CONTROL set, some emit the legacy
     // NUL byte form (`Char('\0')`). Accept both.
+    let in_form = app.form_input_active();
     if app.vim.mode == Mode::Insert
+        && !in_form
         && key.modifiers.contains(KeyModifiers::CONTROL)
         && matches!(key.code, KeyCode::Char(' ') | KeyCode::Char('\0'))
     {
@@ -77,13 +79,22 @@ pub fn dispatch(app: &mut App, key: KeyEvent) {
         Mode::DbRowDetail => parse_db_row_detail(&mut app.vim, key),
         Mode::HttpResponseDetail => parse_http_response_detail(&mut app.vim, key),
         Mode::FenceEdit => parse_fence_edit(key),
-        Mode::DbSettings => parse_db_settings_modal(key),
         Mode::ContentSearch => parse_content_search(key),
         Mode::Git => parse_git_panel(key),
         Mode::Modal => {
             handle_modal_key(app, key);
             return;
         }
+    };
+    // A form field takes text editing only — `:`, `/`, tabs, runs and
+    // pickers would act on the app behind the modal.
+    let action = if in_form {
+        match crate::modal::form_field_action(action) {
+            Some(a) => a,
+            None => return,
+        }
+    } else {
+        action
     };
 
     // Snapshot the pre-swap cursor so the post-action "reparse on
@@ -116,7 +127,7 @@ pub fn dispatch(app: &mut App, key: KeyEvent) {
     // synthetic prose (= the original block's raw) back into the doc
     // and teleport the cursor out of the block.
     let was_in_prose = matches!(cursor_before_swap, Some(Cursor::InProse { .. }));
-    if was_exit_insert && was_in_prose {
+    if was_exit_insert && was_in_prose && !in_form {
         if let Some(Cursor::InProse { segment_idx, .. }) = app.document().map(|d| d.cursor()) {
             if let Some(doc) = app.document_mut() {
                 if doc.reparse_prose_at(segment_idx) {
@@ -129,7 +140,7 @@ pub fn dispatch(app: &mut App, key: KeyEvent) {
     // the completion popup against the new prefix. `InsertChar` and
     // `DeleteBackward` are the two paths that shift the prefix at
     // the cursor; everything else is a no-op for the popup.
-    if matches!(action, Action::InsertChar(_) | Action::DeleteBackward) {
+    if matches!(action, Action::InsertChar(_) | Action::DeleteBackward) && !in_form {
         refresh_completion_popup(app);
     }
 }
@@ -239,15 +250,11 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
         | Action::CloseVaultCreateForm
         | Action::VaultCreateFormFocusNext
         | Action::VaultCreateFormFocusPrev
-        | Action::VaultCreateFormChar(_)
-        | Action::VaultCreateFormBackspace
         | Action::VaultCreateFormSubmit
         | Action::OpenVaultCloneForm
         | Action::CloseVaultCloneForm
         | Action::VaultCloneFormFocusNext
         | Action::VaultCloneFormFocusPrev
-        | Action::VaultCloneFormChar(_)
-        | Action::VaultCloneFormBackspace
         | Action::VaultCloneFormSubmit
         | Action::OpenVaultOpenPicker
         | Action::CloseVaultOpenPicker
@@ -259,8 +266,6 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
         | Action::MoveVaultMissingSecretsCursor(_)
         | Action::VaultMissingSecretsEnterEdit
         | Action::VaultMissingSecretsCancelEdit
-        | Action::VaultMissingSecretsChar(_)
-        | Action::VaultMissingSecretsBackspace
         | Action::VaultMissingSecretsSave
         | Action::VaultMissingSecretsSkip => {
             crate::input::apply::pickers::apply_pickers(app, action, recording)
@@ -273,13 +278,6 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
         | Action::CancelConnectionDelete
         | Action::ConnectionFormFocusNext
         | Action::ConnectionFormFocusPrev
-        | Action::ConnectionFormChar(_)
-        | Action::ConnectionFormBackspace
-        | Action::ConnectionFormDelete
-        | Action::ConnectionFormCursorLeft
-        | Action::ConnectionFormCursorRight
-        | Action::ConnectionFormCursorHome
-        | Action::ConnectionFormCursorEnd
         | Action::ConnectionFormCycleDriver(_)
         | Action::ConnectionFormToggleReadonly
         | Action::ConnectionFormSubmit
@@ -297,24 +295,10 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
         | Action::OpenEnvForm
         | Action::OpenEnvEditForm
         | Action::CloseEnvForm
-        | Action::EnvFormChar(_)
-        | Action::EnvFormBackspace
-        | Action::EnvFormDelete
-        | Action::EnvFormCursorLeft
-        | Action::EnvFormCursorRight
-        | Action::EnvFormHome
-        | Action::EnvFormEnd
         | Action::EnvFormSubmit
         | Action::OpenVarForm
         | Action::OpenVarEditForm
         | Action::CloseVarForm
-        | Action::VarFormChar(_)
-        | Action::VarFormBackspace
-        | Action::VarFormDelete
-        | Action::VarFormCursorLeft
-        | Action::VarFormCursorRight
-        | Action::VarFormHome
-        | Action::VarFormEnd
         | Action::VarFormFocusNext
         | Action::VarFormFocusPrev
         | Action::VarFormToggleSecret
@@ -325,8 +309,6 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
         | Action::CancelEnvOrVarDelete
         | Action::OpenEnvCloneForm
         | Action::CloseEnvCloneForm
-        | Action::EnvCloneFormChar(_)
-        | Action::EnvCloneFormBackspace
         | Action::EnvCloneFormFocusToggle
         | Action::EnvCloneFormMoveVarCursor(_)
         | Action::EnvCloneFormToggleVar
@@ -495,13 +477,6 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
         | Action::ContentSearchDelete
         | Action::CopyAsCurl
         | Action::CycleDisplayMode
-        | Action::DbSettingsBackspace
-        | Action::DbSettingsChar(..)
-        | Action::DbSettingsCursorEnd
-        | Action::DbSettingsCursorHome
-        | Action::DbSettingsCursorLeft
-        | Action::DbSettingsCursorRight
-        | Action::DbSettingsDelete
         | Action::DbSettingsFocusNext
         | Action::DbSettingsFocusPrev
         | Action::DeleteBackward

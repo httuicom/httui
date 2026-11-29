@@ -109,6 +109,7 @@ impl App {
                 items,
                 selected: 0,
                 editing: false,
+                input: None,
             },
         ));
         self.vim.mode = crate::vim::mode::Mode::Modal;

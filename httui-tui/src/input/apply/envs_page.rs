@@ -1,8 +1,9 @@
 //! V4 P2-P4 (2026-05-23): Vars + Envs page handlers.
 
+use crate::app::form_input;
 use crate::app::{
-    App, EnvFormState, EnvSummary, EnvsPageState, EnvsPaneFocus, StatusKind, VarFormFocus,
-    VarFormState, VarRow,
+    App, EditSubMode, EnvFormState, EnvSummary, EnvsPageState, EnvsPaneFocus, StatusKind,
+    VarFormFocus, VarFormState, VarRow,
 };
 use crate::input::action::Action;
 use crate::vim::lineedit::LineEdit;
@@ -50,72 +51,14 @@ pub(crate) fn apply_envs(app: &mut App, action: Action) {
         Action::CloseEnvForm => {
             close_form_and_reopen(app, |m| matches!(m, Some(crate::modal::Modal::EnvForm(_))));
         }
-        Action::EnvFormChar(c) => with_env_form(app, |f| f.name.insert_char(c)),
-        Action::EnvFormBackspace => with_env_form(app, |f| {
-            f.name.delete_before();
-        }),
-        Action::EnvFormDelete => with_env_form(app, |f| {
-            f.name.delete_after();
-        }),
-        Action::EnvFormCursorLeft => with_env_form(app, |f| f.name.move_left()),
-        Action::EnvFormCursorRight => with_env_form(app, |f| f.name.move_right()),
-        Action::EnvFormHome => with_env_form(app, |f| f.name.move_home()),
-        Action::EnvFormEnd => with_env_form(app, |f| f.name.move_end()),
         Action::EnvFormSubmit => env_form_submit(app),
         Action::OpenVarForm => open_var_form(app, false),
         Action::OpenVarEditForm => open_var_form(app, true),
         Action::CloseVarForm => {
             close_form_and_reopen(app, |m| matches!(m, Some(crate::modal::Modal::VarForm(_))));
         }
-        Action::VarFormChar(c) => with_var_form(app, |f| match f.focus {
-            VarFormFocus::Key => f.key.insert_char(c),
-            VarFormFocus::Value => f.value.insert_char(c),
-            VarFormFocus::Secret => {}
-        }),
-        Action::VarFormBackspace => with_var_form(app, |f| {
-            match f.focus {
-                VarFormFocus::Key => {
-                    f.key.delete_before();
-                }
-                VarFormFocus::Value => {
-                    f.value.delete_before();
-                }
-                VarFormFocus::Secret => {}
-            };
-        }),
-        Action::VarFormDelete => with_var_form(app, |f| {
-            match f.focus {
-                VarFormFocus::Key => {
-                    f.key.delete_after();
-                }
-                VarFormFocus::Value => {
-                    f.value.delete_after();
-                }
-                VarFormFocus::Secret => {}
-            };
-        }),
-        Action::VarFormCursorLeft => with_var_form(app, |f| match f.focus {
-            VarFormFocus::Key => f.key.move_left(),
-            VarFormFocus::Value => f.value.move_left(),
-            VarFormFocus::Secret => {}
-        }),
-        Action::VarFormCursorRight => with_var_form(app, |f| match f.focus {
-            VarFormFocus::Key => f.key.move_right(),
-            VarFormFocus::Value => f.value.move_right(),
-            VarFormFocus::Secret => {}
-        }),
-        Action::VarFormHome => with_var_form(app, |f| match f.focus {
-            VarFormFocus::Key => f.key.move_home(),
-            VarFormFocus::Value => f.value.move_home(),
-            VarFormFocus::Secret => {}
-        }),
-        Action::VarFormEnd => with_var_form(app, |f| match f.focus {
-            VarFormFocus::Key => f.key.move_end(),
-            VarFormFocus::Value => f.value.move_end(),
-            VarFormFocus::Secret => {}
-        }),
-        Action::VarFormFocusNext => with_var_form(app, |f| f.focus = f.focus.next()),
-        Action::VarFormFocusPrev => with_var_form(app, |f| f.focus = f.focus.prev()),
+        Action::VarFormFocusNext => var_form_refocus(app, VarFormFocus::next),
+        Action::VarFormFocusPrev => var_form_refocus(app, VarFormFocus::prev),
         Action::VarFormToggleSecret => with_var_form(app, |f| f.is_secret = !f.is_secret),
         Action::VarFormSubmit => var_form_submit(app),
         Action::OpenEnvDeleteConfirm => open_env_delete_confirm(app),
@@ -125,44 +68,17 @@ pub(crate) fn apply_envs(app: &mut App, action: Action) {
             // Reopen envs page (cheap reload).
             let _ = open_envs_page(app);
         }
-        Action::OpenEnvCloneForm => super::envs_clone::open_env_clone_form(app),
         Action::CloseEnvCloneForm => {
             close_form_and_reopen(app, |m| {
                 matches!(m, Some(crate::modal::Modal::EnvCloneForm(_)))
             });
         }
-        Action::EnvCloneFormChar(c) => {
-            super::envs_clone::with_clone_form(app, |f| f.name.insert_char(c))
-        }
-        Action::EnvCloneFormBackspace => super::envs_clone::with_clone_form(app, |f| {
-            f.name.delete_before();
-        }),
-        Action::EnvCloneFormFocusToggle => super::envs_clone::with_clone_form(app, |f| {
-            use crate::app::EnvCloneFormFocus;
-            f.focus = match f.focus {
-                EnvCloneFormFocus::Name => EnvCloneFormFocus::Vars,
-                EnvCloneFormFocus::Vars => EnvCloneFormFocus::Name,
-            };
-        }),
-        Action::EnvCloneFormMoveVarCursor(d) => super::envs_clone::with_clone_form(app, |f| {
-            if f.vars.is_empty() {
-                return;
-            }
-            let last = f.vars.len() as i64 - 1;
-            f.selected_var = ((f.selected_var as i64 + d as i64).clamp(0, last)) as usize;
-        }),
-        Action::EnvCloneFormToggleVar => super::envs_clone::with_clone_form(app, |f| {
-            if let Some(row) = f.vars.get_mut(f.selected_var) {
-                row.checked = !row.checked;
-            }
-        }),
-        Action::EnvCloneFormToggleAll => super::envs_clone::with_clone_form(app, |f| {
-            let any_unchecked = f.vars.iter().any(|v| !v.checked);
-            for row in &mut f.vars {
-                row.checked = any_unchecked;
-            }
-        }),
-        Action::EnvCloneFormSubmit => super::envs_clone::env_clone_form_submit(app),
+        Action::OpenEnvCloneForm
+        | Action::EnvCloneFormFocusToggle
+        | Action::EnvCloneFormMoveVarCursor(_)
+        | Action::EnvCloneFormToggleVar
+        | Action::EnvCloneFormToggleAll
+        | Action::EnvCloneFormSubmit => super::envs_clone::apply_clone(app, action),
         _ => unreachable!("apply_envs: variante fora do grupo"),
     }
 }
@@ -338,20 +254,22 @@ fn open_env_form(app: &mut App, edit: bool) {
     if edit && editing_name.is_none() {
         return;
     }
-    let state = EnvFormState {
+    let mut state = EnvFormState {
         name: editing_name
             .as_deref()
             .map(LineEdit::from_str)
             .unwrap_or_default(),
         editing: editing_name,
         error: None,
+        input: None,
     };
+    form_input::open(&mut state, EditSubMode::Insert);
     app.modal = Some(crate::modal::Modal::EnvForm(state));
-    app.vim.mode = Mode::Modal;
-    app.vim.reset_pending();
+    app.sync_form_vim_mode();
 }
 
 fn env_form_submit(app: &mut App) {
+    with_env_form(app, form_input::sync);
     let (name, editing) = if let Some(crate::modal::Modal::EnvForm(s)) = app.modal.as_ref() {
         (s.name.as_str().trim().to_string(), s.editing.clone())
     } else {
@@ -428,18 +346,29 @@ fn open_var_form(app: &mut App, edit: bool) {
             focus: VarFormFocus::Value,
             editing: Some(v.key),
             error: None,
+            input: None,
         },
         None => VarFormState {
             env_name,
             ..Default::default()
         },
     };
+    let mut state = state;
+    form_input::open(&mut state, EditSubMode::Insert);
     app.modal = Some(crate::modal::Modal::VarForm(state));
-    app.vim.mode = Mode::Modal;
-    app.vim.reset_pending();
+    app.sync_form_vim_mode();
+}
+
+fn var_form_refocus(app: &mut App, step: fn(VarFormFocus) -> VarFormFocus) {
+    let sub_mode = app.form_field_sub_mode();
+    with_var_form(app, |f| {
+        form_input::refocus(f, sub_mode, |f| f.focus = step(f.focus))
+    });
+    app.sync_form_vim_mode();
 }
 
 fn var_form_submit(app: &mut App) {
+    with_var_form(app, form_input::sync);
     let (env_name, key, value, is_secret) =
         if let Some(crate::modal::Modal::VarForm(s)) = app.modal.as_ref() {
             (

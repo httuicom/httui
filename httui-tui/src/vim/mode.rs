@@ -42,12 +42,6 @@ pub enum Mode {
     /// `App.fence_edit`; the prompt renders in the status bar like
     /// `TreePrompt` so the editor under it stays visible.
     FenceEdit,
-    /// `gs` on a DB block — open the settings modal with multiple
-    /// fields (limit + timeout). Tab cycles fields, Enter saves all,
-    /// Esc cancels. State lives on `App.db_settings`. Picked over
-    /// chord-per-field (`gl`/`gw`) per the
-    /// `project_tui_block_settings_modal.md` user-memory.
-    DbSettings,
     /// `<C-f>` — open the content-search modal. Per-keystroke FTS5
     /// query over `httui-core::search::search_index`. Up/Down (or
     /// Ctrl-n/p) navigate; Enter opens the picked file in a new tab.
@@ -73,7 +67,6 @@ impl Mode {
             Mode::DbRowDetail => "ROW",
             Mode::HttpResponseDetail => "RESP",
             Mode::FenceEdit => "EDIT",
-            Mode::DbSettings => "SET",
             Mode::ContentSearch => "FIND",
             Mode::Git => "GIT",
             Mode::Modal => "MOD",
@@ -92,7 +85,6 @@ impl Mode {
             Mode::DbRowDetail => Color::LightBlue,
             Mode::HttpResponseDetail => Color::LightBlue,
             Mode::FenceEdit => Color::LightYellow,
-            Mode::DbSettings => Color::LightYellow,
             Mode::ContentSearch => Color::LightGreen,
             Mode::Git => Color::LightMagenta,
             Mode::Modal => Color::LightBlue,
@@ -118,7 +110,6 @@ mod tests {
             Mode::DbRowDetail,
             Mode::HttpResponseDetail,
             Mode::FenceEdit,
-            Mode::DbSettings,
             Mode::ContentSearch,
             Mode::Git,
             Mode::Modal,
@@ -153,7 +144,6 @@ mod tests {
         assert_eq!(Mode::DbRowDetail.label(), "ROW");
         assert_eq!(Mode::HttpResponseDetail.label(), "RESP");
         assert_eq!(Mode::FenceEdit.label(), "EDIT");
-        assert_eq!(Mode::DbSettings.label(), "SET");
         assert_eq!(Mode::ContentSearch.label(), "FIND");
         assert_eq!(Mode::Modal.label(), "MOD");
         assert_eq!(Mode::Tree.label(), "TREE");

@@ -5,7 +5,8 @@
 //! handlers. Mechanically split out of `pickers.rs` (tui-V10) to keep
 //! that file under the 600-line size gate. No behavior change.
 
-use crate::app::{App, StatusKind};
+use crate::app::form_input;
+use crate::app::{App, EditSubMode, StatusKind};
 use crate::vim::mode::Mode;
 
 use crate::vault::helpers::read_dir_entries;
@@ -127,16 +128,25 @@ pub(crate) fn open_vault_create_form(app: &mut App) {
         .ok()
         .unwrap_or_else(|| ".".to_string());
     app.resume_vault_picker = true;
-    app.modal = Some(crate::modal::Modal::VaultCreateForm(
-        crate::app::VaultCreateFormState {
-            parent: LineEdit::from_str(default_parent),
-            name: LineEdit::new(),
-            focus: crate::app::VaultCreateFormFocus::Name,
-            error: None,
-        },
-    ));
-    app.vim.mode = Mode::Modal;
-    app.vim.reset_pending();
+    let mut state = crate::app::VaultCreateFormState {
+        parent: LineEdit::from_str(default_parent),
+        name: LineEdit::new(),
+        focus: crate::app::VaultCreateFormFocus::Name,
+        error: None,
+        input: None,
+    };
+    form_input::open(&mut state, EditSubMode::Insert);
+    app.modal = Some(crate::modal::Modal::VaultCreateForm(state));
+    app.sync_form_vim_mode();
+}
+
+/// Tab between the two fields (next and prev coincide).
+pub(crate) fn vault_create_form_refocus(app: &mut App) {
+    let sub_mode = app.form_field_sub_mode();
+    with_vault_create_form(app, |f| {
+        form_input::refocus(f, sub_mode, |f| f.focus = f.focus.next())
+    });
+    app.sync_form_vim_mode();
 }
 
 pub(crate) fn apply_close_vault_create_form(app: &mut App) {
@@ -158,6 +168,7 @@ pub(crate) fn with_vault_create_form(
 /// the user can fix and resubmit. Success closes the modal and the
 /// status bar reflects the new active vault.
 pub(crate) fn apply_vault_create_form_submit(app: &mut App) {
+    with_vault_create_form(app, form_input::sync);
     let (parent_raw, name_raw) =
         if let Some(crate::modal::Modal::VaultCreateForm(s)) = app.modal.as_ref() {
             (s.parent.as_str().to_string(), s.name.as_str().to_string())
@@ -193,16 +204,25 @@ pub(crate) fn open_vault_clone_form(app: &mut App) {
         .ok()
         .unwrap_or_else(|| ".".to_string());
     app.resume_vault_picker = true;
-    app.modal = Some(crate::modal::Modal::VaultCloneForm(
-        crate::app::VaultCloneFormState {
-            url: LineEdit::new(),
-            parent: LineEdit::from_str(default_parent),
-            focus: crate::app::VaultCloneFormFocus::Url,
-            error: None,
-        },
-    ));
-    app.vim.mode = Mode::Modal;
-    app.vim.reset_pending();
+    let mut state = crate::app::VaultCloneFormState {
+        url: LineEdit::new(),
+        parent: LineEdit::from_str(default_parent),
+        focus: crate::app::VaultCloneFormFocus::Url,
+        error: None,
+        input: None,
+    };
+    form_input::open(&mut state, EditSubMode::Insert);
+    app.modal = Some(crate::modal::Modal::VaultCloneForm(state));
+    app.sync_form_vim_mode();
+}
+
+/// Tab between the two fields (next and prev coincide).
+pub(crate) fn vault_clone_form_refocus(app: &mut App) {
+    let sub_mode = app.form_field_sub_mode();
+    with_vault_clone_form(app, |f| {
+        form_input::refocus(f, sub_mode, |f| f.focus = f.focus.next())
+    });
+    app.sync_form_vim_mode();
 }
 
 pub(crate) fn apply_close_vault_clone_form(app: &mut App) {
@@ -222,6 +242,7 @@ pub(crate) fn with_vault_clone_form(
 
 /// Validate URL + parent → git_clone → switch_vault. Errors inline.
 pub(crate) fn apply_vault_clone_form_submit(app: &mut App) {
+    with_vault_clone_form(app, form_input::sync);
     let (url_raw, parent_raw) =
         if let Some(crate::modal::Modal::VaultCloneForm(s)) = app.modal.as_ref() {
             (s.url.as_str().to_string(), s.parent.as_str().to_string())
@@ -399,7 +420,7 @@ pub(crate) fn apply_move_vault_missing_secrets_cursor(app: &mut App, delta: i32)
         .saturating_add(delta as i64)
         .clamp(0, last);
     state.selected = next as usize;
-    state.editing = false;
+    stop_editing(state);
 }
 
 pub(crate) fn with_missing_secrets(
@@ -411,10 +432,37 @@ pub(crate) fn with_missing_secrets(
     }
 }
 
+/// Start typing the selected row's value.
+pub(crate) fn apply_missing_secrets_enter_edit(app: &mut App) {
+    with_missing_secrets(app, |s| {
+        s.editing = true;
+        form_input::open(s, EditSubMode::Insert);
+    });
+    app.sync_form_vim_mode();
+}
+
+/// Drop the typed value and go back to browsing the list.
+pub(crate) fn apply_missing_secrets_cancel_edit(app: &mut App) {
+    with_missing_secrets(app, |s| {
+        if let Some(row) = s.items.get_mut(s.selected) {
+            row.value = crate::vim::lineedit::LineEdit::new();
+        }
+        stop_editing(s);
+    });
+    app.vim.mode = Mode::Modal;
+    app.vim.reset_pending();
+}
+
+fn stop_editing(s: &mut crate::app::VaultMissingSecretsState) {
+    s.editing = false;
+    s.input = None;
+}
+
 /// Enter while editing — push the entered value into the keychain
 /// and drop the row from `pending_secrets`. Closes the modal when
 /// nothing pending is left.
 pub(crate) fn apply_vault_missing_secrets_save(app: &mut App) {
+    with_missing_secrets(app, form_input::sync);
     let (key, value) = {
         let Some(crate::modal::Modal::VaultMissingSecrets(state)) = app.modal.as_ref() else {
             return;
@@ -441,7 +489,7 @@ pub(crate) fn apply_vault_missing_secrets_save(app: &mut App) {
             row.saved = true;
             row.value = crate::vim::lineedit::LineEdit::new();
         }
-        state.editing = false;
+        stop_editing(state);
         let next_unsaved = state
             .items
             .iter()
@@ -460,6 +508,9 @@ pub(crate) fn apply_vault_missing_secrets_save(app: &mut App) {
         app.modal = None;
         app.vim.enter_normal();
         app.set_status(StatusKind::Info, "all secrets saved");
+    } else {
+        app.vim.mode = Mode::Modal;
+        app.vim.reset_pending();
     }
 }
 

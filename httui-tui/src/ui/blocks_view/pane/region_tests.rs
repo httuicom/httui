@@ -15,8 +15,10 @@ fn multiline_edit_pans_to_keep_caret_visible() {
     let mut pane = crate::pane::Pane::empty();
     pane.block_edit = Some(Box::new(crate::app::RegionEdit {
         field: EditField::DbQuery,
-        doc,
-        sub_mode: crate::app::EditSubMode::Insert,
+        input: crate::app::TextInput {
+            doc,
+            sub_mode: crate::app::EditSubMode::Insert,
+        },
     }));
     let backend = TestBackend::new(40, 4);
     let mut terminal = Terminal::new(backend).unwrap();
@@ -61,8 +63,10 @@ fn multiline_edit_scrolls_vertically_to_the_caret_row() {
     let mut pane = crate::pane::Pane::empty();
     pane.block_edit = Some(Box::new(crate::app::RegionEdit {
         field: EditField::DbQuery,
-        doc,
-        sub_mode: crate::app::EditSubMode::Insert,
+        input: crate::app::TextInput {
+            doc,
+            sub_mode: crate::app::EditSubMode::Insert,
+        },
     }));
     let backend = TestBackend::new(40, 4);
     let mut terminal = Terminal::new(backend).unwrap();
@@ -106,8 +110,10 @@ fn multiline_json_body_is_syntax_highlighted() {
     let mut pane = crate::pane::Pane::empty();
     pane.block_edit = Some(Box::new(crate::app::RegionEdit {
         field: EditField::HttpBody,
-        doc,
-        sub_mode: crate::app::EditSubMode::Insert,
+        input: crate::app::TextInput {
+            doc,
+            sub_mode: crate::app::EditSubMode::Insert,
+        },
     }));
     let backend = TestBackend::new(30, 5);
     let mut terminal = Terminal::new(backend).unwrap();
