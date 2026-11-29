@@ -139,6 +139,11 @@ fi
 mkdir -p target/coverage
 
 RUST_LCOV=target/coverage/rust.lcov
+# A git hook run from a linked worktree gets absolute GIT_DIR /
+# GIT_INDEX_FILE. Tests that spawn `git` in temp dirs would inherit
+# them and rewrite this worktree's index, so the test run drops them;
+# git rediscovers the repository from the working directory.
+NO_HOOK_GIT_ENV=(env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE)
 FE_LCOV=httui-desktop/coverage/lcov.info
 
 if [ "$HAS_RS" -eq 1 ]; then
@@ -173,7 +178,7 @@ if [ "$HAS_RS" -eq 1 ]; then
 
     if [ ${#UNIQUE_PKGS[@]} -eq 0 ]; then
         echo "coverage-check: no recognized crate among touched .rs files; running workspace"
-        cargo llvm-cov --workspace --lcov --output-path "$RUST_LCOV" >/dev/null
+        "${NO_HOOK_GIT_ENV[@]}" cargo llvm-cov --workspace --lcov --output-path "$RUST_LCOV" >/dev/null
     else
         echo "coverage-check: running cargo llvm-cov for ${UNIQUE_PKGS[*]} ..."
         # Build a list of -p args
@@ -181,7 +186,7 @@ if [ "$HAS_RS" -eq 1 ]; then
         for p in "${UNIQUE_PKGS[@]}"; do
             PKG_ARGS+=("--package" "$p")
         done
-        cargo llvm-cov "${PKG_ARGS[@]}" --lcov --output-path "$RUST_LCOV" >/dev/null
+        "${NO_HOOK_GIT_ENV[@]}" cargo llvm-cov "${PKG_ARGS[@]}" --lcov --output-path "$RUST_LCOV" >/dev/null
     fi
 fi
 
