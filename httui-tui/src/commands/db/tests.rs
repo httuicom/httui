@@ -1095,3 +1095,70 @@ async fn resolve_connection_id_with_unknown_key_errors() {
         .unwrap_err();
     assert!(err.contains("not found"), "got {err:?}");
 }
+
+#[test]
+fn strip_leading_sql_comments_handles_unterminated_comments() {
+    use super::strip_leading_sql_comments;
+    assert_eq!(strip_leading_sql_comments("-- only a comment"), "");
+    assert_eq!(strip_leading_sql_comments("/* never closed"), "");
+    assert_eq!(strip_leading_sql_comments("/* a */ -- b\n SELECT 1"), "SELECT 1");
+}
+
+#[test]
+fn empty_query_is_classified_as_a_single_statement() {
+    use super::{is_cacheable_query, is_writing_query};
+    assert!(!is_cacheable_query(""));
+    assert!(!is_writing_query("   "));
+}
+
+#[test]
+fn db_cache_hash_folds_only_referenced_env_vars() {
+    let mut env = std::collections::HashMap::new();
+    env.insert("TENANT".to_string(), "acme".to_string());
+    env.insert("UNUSED".to_string(), "x".to_string());
+    let with_ref = compute_db_cache_hash("SELECT {{TENANT}}", Some("c"), &env);
+    let mut other = env.clone();
+    other.insert("UNUSED".to_string(), "changed".to_string());
+    assert_eq!(
+        with_ref,
+        compute_db_cache_hash("SELECT {{TENANT}}", Some("c"), &other),
+        "unreferenced vars don't change the hash"
+    );
+    other.insert("TENANT".to_string(), "globex".to_string());
+    assert_ne!(
+        with_ref,
+        compute_db_cache_hash("SELECT {{TENANT}}", Some("c"), &other)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn save_db_cache_async_persists_a_row_under_the_hash() {
+    use httui_core::executor::db::types::DbResult;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let pool = httui_core::db::init_db(tmp.path()).await.unwrap();
+    let rows = vec![serde_json::json!({"n": 1})];
+    save_db_cache_async(
+        pool.clone(),
+        "q.md".into(),
+        "hash-1".into(),
+        Some("q".into()),
+        serde_json::json!({"results": [{"kind": "select", "rows": rows}]}),
+        7,
+        &[DbResult::Select {
+            columns: vec![],
+            rows: vec![serde_json::json!({"n": 1})],
+            has_more: false,
+        }],
+    );
+    for _ in 0..100 {
+        if let Ok(Some(row)) =
+            httui_core::block_results::get_block_result(&pool, "q.md", "hash-1").await
+        {
+            assert_eq!(row.elapsed_ms, 7);
+            assert!(row.response.contains("\"n\":1"));
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("cache row never landed");
+}
