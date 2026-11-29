@@ -1,0 +1,51 @@
+{
+  "version": "0.4.6",
+  "notes": "### Added\n\n- **TUI**: switch between the results of a multi-statement DB block (`SELECT …; UPDATE …; SELECT …`) with `g)` / `g(` in vim mode or `Alt+)` / `Alt+(` in standard mode (rebindable as `result_set_next` / `result_set_prev`). DOC and BLOCKS views show the same statement strip, a `Results (N)` tab and an `i/n` marker in the summary.\n- **Desktop**: alias definition, references and rename for `{{refs}}` via the language server ([#97](https://github.com/httuicom/httui/pull/97)); secret env vars are flagged in the `{{ref}}` highlight ([#98](https://github.com/httuicom/httui/pull/98)).\n- **Desktop**: crash viewer panel with global panic capture ([#100](https://github.com/httuicom/httui/pull/100)) and local, opt-in feature-usage telemetry dashboard ([#99](https://github.com/httuicom/httui/pull/99)).\n- **Desktop**: grammar-driven HTTP fence highlighting ([#90](https://github.com/httuicom/httui/pull/90), [#91](https://github.com/httuicom/httui/pull/91)); `httui-lsp` ships on Windows ([#89](https://github.com/httuicom/httui/pull/89)).\n\n### Changed\n\n- **TUI**: the session is restored in full on reopen — every tab, pane split, open document, cursor and scroll position, in both DOC and BLOCKS views. It is saved continuously (so closing the terminal or `kill` still restores) to `tui-session.toml` next to `user.toml`; the old `tui_view_state` entries in `user.toml` are no longer read.\n- **TUI**: auto-closing pairs follow nvim-autopairs — they now apply in prose too (an apostrophe after a word stays single), work while the SQL completion popup is open, and Enter between `{}`, `[]` or `()` opens an indented line. Enter keeps the current line's indentation.\n- **TUI**: block templates (`gN`) pick a free alias (`db2`, `req3`, …) instead of always inserting `db1` / `req1`.\n- **Desktop**: skip full-document rescans for tables and merge conflicts ([#94](https://github.com/httuicom/httui/pull/94)); httui-lang pinned to 0.2.7 ([#95](https://github.com/httuicom/httui/pull/95), [#96](https://github.com/httuicom/httui/pull/96)).\n\n### Fixed\n\n- **TUI**: running one DB block no longer makes its result show up in other blocks. Blocks are identified by position instead of alias, cached results are matched by content hash on reopen (the alias is only a fallback when unique), and a result finishing after you switched tab or pane lands in the document that ran it.\n- **TUI**: multi-statement results are no longer stuck on the first statement — the table, row detail, export, row navigation and summaries follow the selected statement, and a leading mutation shows `N rows affected` instead of hiding the panel.\n- **TUI**: loading more rows re-runs only the statement on screen; it used to re-execute the whole block, mutations included.\n- **TUI**: the write confirmation, read-only guard and result cache inspect every statement — `SELECT 1; DELETE FROM t` now asks before running and is never served from cache.\n- **TUI**: non-ASCII text in SQL (`'São Paulo'`) reaches the database intact.\n- **TUI**: auto-closing pairs fired in vim insert mode inside block bodies only in theory — never in practice.\n- **TUI**: the BLOCKS-view header shows HTTP status text, latency and size, and DB row/affected counts with elapsed time.",
+  "pub_date": "2026-11-29T12:26:50.296Z",
+  "platforms": {
+    "darwin-aarch64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUdm1WdmJyUFQ3MzRVYTFDSlRueVlGOHRHL2IxVThKOVErdDg1S1J6YmozcTdlamI1YTRNdFJyQThGZXhuaTZja1hnUzlKS2ZlZ3RaOUQ5dzE3dFdnZXRhR1pVRWJsbmc4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTU0MjQxCWZpbGU6aHR0dWkuYXBwLnRhci5negp4eTlxMjVmTE1mdk9EYmNUV0dGMTFzV2VIOUFWMGdOTkphRGI2MFgwYTdOK0lvTmwydzFzRmZ2UlNrVlU5N25QTHUycXI5aFZDWjcyWmVzR0lhcldEUT09Cg==",
+      "url": "https://github.com/httuicom/httui/releases/download/v0.4.6/httui_aarch64.app.tar.gz"
+    },
+    "darwin-aarch64-app": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUdm1WdmJyUFQ3MzRVYTFDSlRueVlGOHRHL2IxVThKOVErdDg1S1J6YmozcTdlamI1YTRNdFJyQThGZXhuaTZja1hnUzlKS2ZlZ3RaOUQ5dzE3dFdnZXRhR1pVRWJsbmc4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTU0MjQxCWZpbGU6aHR0dWkuYXBwLnRhci5negp4eTlxMjVmTE1mdk9EYmNUV0dGMTFzV2VIOUFWMGdOTkphRGI2MFgwYTdOK0lvTmwydzFzRmZ2UlNrVlU5N25QTHUycXI5aFZDWjcyWmVzR0lhcldEUT09Cg==",
+      "url": "https://github.com/httuicom/httui/releases/download/v0.4.6/httui_aarch64.app.tar.gz"
+    },
+    "linux-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUdm1WdmJyUFQ3MzN5MkN4WHFWNTJPUWxnbVU4SUduaEU3aW9aazh4ZVZBQ29CNm9HWlJ3L0tyRjJVdzR1TXRJUDlrSVlXNG1jcG4rcnphSU5HcGZ5TnhKN3VNTitYK0E0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTU0NjA3CWZpbGU6aHR0dWlfMC40LjZfYW1kNjQuQXBwSW1hZ2UKYm84QnBtWEJ0RXUvbkJ1ZXJ3RFF2bVNhbEtpaWkybEJWNDZBRG5ZNmtUazZPbEw2RlBMWHM2WFhqVVhUT3g5QnF4K3Avb0I0ZjEyQ0o3ZkNpOHBYQXc9PQo=",
+      "url": "https://github.com/httuicom/httui/releases/download/v0.4.6/httui_0.4.6_amd64.AppImage"
+    },
+    "linux-x86_64-appimage": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUdm1WdmJyUFQ3MzN5MkN4WHFWNTJPUWxnbVU4SUduaEU3aW9aazh4ZVZBQ29CNm9HWlJ3L0tyRjJVdzR1TXRJUDlrSVlXNG1jcG4rcnphSU5HcGZ5TnhKN3VNTitYK0E0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTU0NjA3CWZpbGU6aHR0dWlfMC40LjZfYW1kNjQuQXBwSW1hZ2UKYm84QnBtWEJ0RXUvbkJ1ZXJ3RFF2bVNhbEtpaWkybEJWNDZBRG5ZNmtUazZPbEw2RlBMWHM2WFhqVVhUT3g5QnF4K3Avb0I0ZjEyQ0o3ZkNpOHBYQXc9PQo=",
+      "url": "https://github.com/httuicom/httui/releases/download/v0.4.6/httui_0.4.6_amd64.AppImage"
+    },
+    "linux-x86_64-deb": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUdm1WdmJyUFQ3MzlESFJab1QrOVhaM2pvN2ZYNHNCNUpaV1JKOUpqTUhzbXFQSzNnVmhZaFJBYjllNllYVjZORFhEbHF4UVd4ZjBEYU9BMGd4MzNPUFJkZ3hsa2tQMWcwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTU0NjA4CWZpbGU6aHR0dWlfMC40LjZfYW1kNjQuZGViCmRyMGI5ZFFpZFRISTRGZkRPeWJaZ2psQVRBUndHbTBmemdUMWpNQ1pSWjdGVEhMeENaYnNEeVAxYkMrYWNQcGJyODREM1VjcEF1TnBDSUNLNEtRU0F3PT0K",
+      "url": "https://github.com/httuicom/httui/releases/download/v0.4.6/httui_0.4.6_amd64.deb"
+    },
+    "linux-x86_64-rpm": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUdm1WdmJyUFQ3Mzl4UXVGeXFNc0pKRFdpbHZSaFVSeDZoY1c5eGg5L3ZHbVU3SmVxY2NlRkFtT2c0OEt0VUZYSE9Fb1gvc21ZMXVsU0JrTEE2djFYS1h4RVdVR3FNU0FnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTU0NjA4CWZpbGU6aHR0dWktMC40LjYtMS54ODZfNjQucnBtCjdzZHdTbmdRWW81OHgyNTN6YVhncEtrOHpRZlMwMVFIbnk1UngycklGQTdvbWtiTVZqRGNVRk11bWxHalNjVk1hOHFYZ3NzZGJFRTJ5ektqbENrbkJBPT0K",
+      "url": "https://github.com/httuicom/httui/releases/download/v0.4.6/httui-0.4.6-1.x86_64.rpm"
+    },
+    "darwin-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUdm1WdmJyUFQ3MzUvbmt6VEphUVRidHV0eS9WT1ZrODJ5Tmp6d0dBeFczUGZTWlQ2L3k1Sm85WjcyeVozWnFOUEhpTjMxNGQyTE1oNVdjUVdMK3VuYmJ2TFR4d3IrS3dnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTU0ODE3CWZpbGU6aHR0dWkuYXBwLnRhci5negp0ZTNoUTcrQjdNdjJsT0haUmNtUk5KTzhqNDlhakd6QUdKQ1ZEVk1ra0JncXVIWmJnckk3TC9lSFB5aHpIVTJEYWZKVXdqVTR0Y0o0dU5IV2RnTklBUT09Cg==",
+      "url": "https://github.com/httuicom/httui/releases/download/v0.4.6/httui_x64.app.tar.gz"
+    },
+    "darwin-x86_64-app": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUdm1WdmJyUFQ3MzUvbmt6VEphUVRidHV0eS9WT1ZrODJ5Tmp6d0dBeFczUGZTWlQ2L3k1Sm85WjcyeVozWnFOUEhpTjMxNGQyTE1oNVdjUVdMK3VuYmJ2TFR4d3IrS3dnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTU0ODE3CWZpbGU6aHR0dWkuYXBwLnRhci5negp0ZTNoUTcrQjdNdjJsT0haUmNtUk5KTzhqNDlhakd6QUdKQ1ZEVk1ra0JncXVIWmJnckk3TC9lSFB5aHpIVTJEYWZKVXdqVTR0Y0o0dU5IV2RnTklBUT09Cg==",
+      "url": "https://github.com/httuicom/httui/releases/download/v0.4.6/httui_x64.app.tar.gz"
+    },
+    "windows-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUdm1WdmJyUFQ3MzZBaUNCYW1FbDk0VFBCckZxc0NhblA5eCttUnZydG9JaURFSzVXSXBzTXp6TW5xV3VGRm0wd1diK1JsT1dZVXYvejVERWhpNHFLMjI0SUp4SGc4TlF3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTU1MjA1CWZpbGU6aHR0dWlfMC40LjZfeDY0X2VuLVVTLm1zaQppalBSZTdwcDhZUXphUG8zSEtmSk9EUCtFZHQ4R2UrcDR6STZ0R0J1Q1JmSXh4SVlGZUVlMFhUdWRjYlZxV1VKWHFlSDF6L1NqY1Z1UmpDVTlDbHBCQT09Cg==",
+      "url": "https://github.com/httuicom/httui/releases/download/v0.4.6/httui_0.4.6_x64_en-US.msi"
+    },
+    "windows-x86_64-msi": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUdm1WdmJyUFQ3MzZBaUNCYW1FbDk0VFBCckZxc0NhblA5eCttUnZydG9JaURFSzVXSXBzTXp6TW5xV3VGRm0wd1diK1JsT1dZVXYvejVERWhpNHFLMjI0SUp4SGc4TlF3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTU1MjA1CWZpbGU6aHR0dWlfMC40LjZfeDY0X2VuLVVTLm1zaQppalBSZTdwcDhZUXphUG8zSEtmSk9EUCtFZHQ4R2UrcDR6STZ0R0J1Q1JmSXh4SVlGZUVlMFhUdWRjYlZxV1VKWHFlSDF6L1NqY1Z1UmpDVTlDbHBCQT09Cg==",
+      "url": "https://github.com/httuicom/httui/releases/download/v0.4.6/httui_0.4.6_x64_en-US.msi"
+    },
+    "windows-x86_64-nsis": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUdm1WdmJyUFQ3Mzl2OHQ2Q1orOSs1WEMxaTgrNkdmOS8ybWhKTGViS00ybGlqa2lrWkcxN0puNnZsNlB0YmMxYnFUQndiY2xDQlQ3ZUhVVHJhckJGekZzTVU0ZEdmb0E0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTU1MjA1CWZpbGU6aHR0dWlfMC40LjZfeDY0LXNldHVwLmV4ZQpsMUF3cXpScGg2aWtOS25Mc0syaTN4TWxKUTlCbnNFMWducUQ1a2NJeVBLVDVFQXIzOUk5S0xRWnhxc1IxVThTempUcmlwSGZ2RCtYOE9hQlBYRVFEQT09Cg==",
+      "url": "https://github.com/httuicom/httui/releases/download/v0.4.6/httui_0.4.6_x64-setup.exe"
+    }
+  }
+}

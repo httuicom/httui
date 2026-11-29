@@ -111,6 +111,8 @@ fn print_help() {
          USAGE:\n    \
              httui [TUI_ARGS...]          Open the terminal UI (default)\n    \
              httui desktop [APP_ARGS...]  Open the desktop application\n    \
+             httui update                 Update httui to the latest release\n    \
+             httui update --check         Check for a newer release without installing\n    \
              httui --help                 Show this message\n    \
              httui --version              Show launcher version\n\
          \n\
