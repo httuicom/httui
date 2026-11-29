@@ -9,7 +9,7 @@ pub mod refs;
 mod result;
 
 pub(crate) use cache::http_cache_inputs_of;
-use cache::{http_block_cache_inputs, is_mutation_method, persist_http_cache_async};
+use cache::{http_block_cache_inputs, persist_http_cache_async};
 use result::{
     active_file_path_string, http_response_to_json, record_history_async, snapshot_block_meta,
 };
@@ -225,28 +225,25 @@ pub fn handle_http_block_result(
             let response_json = http_response_to_json(response);
             b.cached_result = Some(response_json.clone());
             b.state = ExecutionState::Success;
-            // Persist body to SQLite so re-opening the file (or a
-            // sibling block in another doc) sees the response without
-            // a re-run. Skipping mutation methods matches the
-            // desktop's `MUTATION_METHODS` guard — those are
-            // side-effectful so a stale cache hit would mislead.
+            // Persist so reopening the file shows the last response.
+            // Every method is kept: a run always executes, the stored
+            // row is only the result shown on reopen (and the desktop
+            // never serves a mutation from it either).
             if let Some(meta) = http_cache_meta.as_ref() {
-                if !is_mutation_method(&meta.method) {
-                    persist_http_cache_async(
-                        app,
-                        meta.file_path.clone(),
-                        meta.alias.clone(),
-                        (
-                            meta.method.clone(),
-                            meta.url.clone(),
-                            meta.params.clone(),
-                            meta.headers.clone(),
-                            meta.body.clone(),
-                        ),
-                        response_json,
-                        response.elapsed_ms as i64,
-                    );
-                }
+                persist_http_cache_async(
+                    app,
+                    meta.file_path.clone(),
+                    meta.alias.clone(),
+                    (
+                        meta.method.clone(),
+                        meta.url.clone(),
+                        meta.params.clone(),
+                        meta.headers.clone(),
+                        meta.body.clone(),
+                    ),
+                    response_json,
+                    response.elapsed_ms as i64,
+                );
             }
             // In BLOCKS view the response summary lives inside the
             // `[4] Response` region (200 OK · 937ms · 2.1kb on its

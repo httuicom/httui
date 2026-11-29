@@ -89,16 +89,6 @@ fn enabled_kv_pairs(value: Option<&serde_json::Value>) -> Vec<(String, String)> 
         .collect()
 }
 
-/// True for methods that intentionally bypass the cache write —
-/// idempotent reads are cacheable, side-effect mutations aren't.
-/// Matches the desktop's `MUTATION_METHODS` set.
-pub(super) fn is_mutation_method(method: &str) -> bool {
-    matches!(
-        method.to_ascii_uppercase().as_str(),
-        "POST" | "PUT" | "PATCH" | "DELETE"
-    )
-}
-
 /// Compute the cache hash + spawn the SQLite save. The current env's
 /// `key->value` snapshot is read on the calling thread (cheap,
 /// already cached in the store) so the spawned task only does the
@@ -149,17 +139,6 @@ pub(super) fn persist_http_cache_async(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn mutation_method_set_matches_desktop() {
-        assert!(is_mutation_method("POST"));
-        assert!(is_mutation_method("put"));
-        assert!(is_mutation_method("Patch"));
-        assert!(is_mutation_method("DELETE"));
-        assert!(!is_mutation_method("GET"));
-        assert!(!is_mutation_method("HEAD"));
-        assert!(!is_mutation_method("OPTIONS"));
-    }
 
     #[test]
     fn enabled_kv_pairs_drops_disabled_and_empty_keys() {
@@ -327,5 +306,63 @@ mod tests {
         // (the serde path is the same shape regardless.)
         let response = serde_json::Value::Null;
         persist_http_cache_async(&app, abs, None, inputs, response, 0);
+    }
+
+    /// One-shot local HTTP server answering `200 OK`; returns its base URL.
+    async fn serve_once() -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            if let Ok((mut sock, _)) = listener.accept().await {
+                let mut buf = [0u8; 2048];
+                let _ = sock.read(&mut buf).await;
+                let body = "{\"created\":1}";
+                let resp = format!(
+                    "HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    /// A mutation's response is kept too: reopening the note shows the
+    /// last POST result like it does for a GET.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_post_response_is_back_after_reopening_the_note() {
+        let url = serve_once().await;
+        let md = format!("```http alias=create\nPOST {url}/items\n\n{{\"name\":\"x\"}}\n```\n");
+        let (mut app, idx, _d, _v) = app_with_block(&md).await;
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        app.event_sender = Some(tx);
+        crate::commands::http::apply_run_http_block(&mut app, idx);
+        let outcome = loop {
+            match tokio::time::timeout(std::time::Duration::from_secs(10), rx.recv()).await {
+                Ok(Some(crate::event::AppEvent::HttpBlockResult { outcome, .. })) => break outcome,
+                Ok(Some(_)) => continue,
+                other => panic!("no result: {other:?}"),
+            }
+        };
+        crate::commands::http::handle_http_block_result(&mut app, idx, outcome);
+        let rel = app.active_pane().unwrap().document_path.clone().unwrap();
+        let mut cached = None;
+        for _ in 0..50 {
+            let doc = crate::document_loader::load_and_hydrate(
+                &app.vault_path,
+                &rel,
+                app.pool_manager.app_pool(),
+                &app.environments_store,
+            )
+            .unwrap();
+            cached = doc.block_at(idx).and_then(|b| b.cached_result.clone());
+            if cached.is_some() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        let cached = cached.expect("the POST response is stored for reopen");
+        assert_eq!(cached.get("status").and_then(|v| v.as_u64()), Some(201));
     }
 }
