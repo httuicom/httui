@@ -2320,11 +2320,11 @@ dependencies = [
 
 [[package]]
 name = "httui-launcher"
-version = "0.1.0"
+version = "0.4.6"
 
 [[package]]
 name = "httui-mcp"
-version = "0.1.0"
+version = "0.4.6"
 dependencies = [
  "anyhow",
  "clap",
@@ -2371,7 +2371,7 @@ dependencies = [
 
 [[package]]
 name = "httui-tui"
-version = "0.1.0"
+version = "0.4.6"
 dependencies = [
  "arboard",
  "chrono",
