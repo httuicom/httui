@@ -75,9 +75,7 @@ pub const CONNECTIONS_PAGE: Hints = &[
 ];
 pub const ENVS_PAGE_ENVS: Hints = &[
     ("Tab", "vars"),
-    ("j/k", "move"),
-    ("1-9", "activate"),
-    ("a", "activate"),
+    ("1-9/a", "activate"),
     ("n", "new"),
     ("e", "edit"),
     ("c", "clone"),

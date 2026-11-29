@@ -545,7 +545,7 @@ mod tests {
         let line: String = (0..80)
             .map(|x| buf.cell((x, 0)).unwrap().symbol().to_string())
             .collect();
-        assert!(line.contains("1-9 activate"), "hint envs sem 1-9: {line:?}");
+        assert!(line.contains("1-9/a activate"), "{line:?}");
     }
 
     #[test]

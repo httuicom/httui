@@ -132,7 +132,7 @@ fn render_editor(frame: &mut Frame, area: Rect, state: &SettingsPageState, rows:
                 Style::default().fg(palette::muted()),
             ));
         }
-        lines.push(row_line(spans, idx == cursor));
+        lines.push(row_line(spans, idx == cursor, area.width));
     }
     lines.push(Line::from(""));
     lines.push(Line::from(Span::styled(
@@ -161,7 +161,7 @@ fn render_theme(frame: &mut Frame, area: Rect, state: &SettingsPageState, rows: 
             Span::styled(row.name.clone(), label_style),
             Span::styled(suffix, Style::default().fg(palette::amber())),
         ];
-        lines.push(row_line(spans, idx == cursor));
+        lines.push(row_line(spans, idx == cursor, area.width));
     }
     lines.push(Line::from(""));
     lines.push(Line::from(Span::styled(
@@ -236,7 +236,7 @@ fn render_keymaps(
                 Style::default().fg(palette::amber()),
             ));
         }
-        lines.push(row_line(spans, is_selected));
+        lines.push(row_line(spans, is_selected, area.width));
 
         if is_selected {
             if let Some(cap) = state.capture.as_ref() {
@@ -257,17 +257,17 @@ fn render_keymaps(
 
 /// A settings row; the selected one takes the shared selected-row
 /// highlight across the whole row, its text in the highlight's colors.
-fn row_line(spans: Vec<Span<'static>>, selected: bool) -> Line<'static> {
+fn row_line(spans: Vec<Span<'static>>, selected: bool, width: u16) -> Line<'static> {
     if !selected {
         return Line::from(spans);
     }
-    Line::from(
-        spans
-            .into_iter()
-            .map(|s| Span::raw(s.content))
-            .collect::<Vec<_>>(),
-    )
-    .style(crate::ui::modal_frame::selected_row())
+    let mut spans: Vec<Span<'static>> = spans.into_iter().map(|s| Span::raw(s.content)).collect();
+    // Pad to the row's width so the highlight spans it like a list's.
+    let used: usize = spans.iter().map(|s| s.content.chars().count()).sum();
+    spans.push(Span::raw(
+        " ".repeat(usize::from(width).saturating_sub(used)),
+    ));
+    Line::from(spans).style(crate::ui::modal_frame::selected_row())
 }
 
 fn scroll_offset(cursor: usize, visible: usize, total: usize) -> usize {
@@ -571,6 +571,8 @@ mod tests {
         let selected = crate::ui::modal_frame::selected_row();
         let cell = &buf[(2, row)];
         assert_eq!(cell.bg, selected.bg.unwrap(), "shared highlight on the row");
+        let far = &buf[(buf.area.width - 3, row)];
+        assert_eq!(far.bg, selected.bg.unwrap(), "highlight spans the row");
         assert_eq!(cell.fg, selected.fg.unwrap());
         let other = (0..buf.area.height)
             .find(|&y| {
