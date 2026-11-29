@@ -76,12 +76,13 @@ pub(crate) fn apply_tree_nav(app: &mut App, action: Action, _recording: bool) {
                 // populated tab → push a new tab and activate it. This
                 // matches the user's mental model (each Enter on the
                 // sidebar leaves a trail of open tabs without needing a
-                // separate `Ctrl+Enter` chord). Re-activating the block
-                // already open is a no-op — resetting the region (or
-                // stacking a duplicate tab) would throw away the
-                // user's place inside the card.
+                // separate `Ctrl+Enter` chord). A block already open in
+                // the pane focuses its tab — resetting the region or
+                // stacking a duplicate would throw away the user's place
+                // inside the card.
                 if let Some(pane) = app.active_pane_mut() {
-                    if pane.block_selected == Some(target) {
+                    if let Some(idx) = pane.tab_showing(target) {
+                        pane.swap_to_tab(idx);
                         app.vim.enter_normal();
                         return;
                     }

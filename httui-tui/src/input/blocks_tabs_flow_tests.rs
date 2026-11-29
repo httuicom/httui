@@ -140,3 +140,28 @@ async fn a_pane_with_unsaved_edits_to_another_note_keeps_them() {
         })
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reopening_a_block_open_in_another_tab_focuses_that_tab() {
+    let (mut app, _d, _v) = app_in_blocks().await;
+    open_from_sidebar(&mut app, 0);
+    open_from_sidebar(&mut app, 1);
+    assert_eq!(app.active_pane().unwrap().tab_count(), 2);
+    open_from_sidebar(&mut app, 0);
+    let pane = app.active_pane().unwrap();
+    assert_eq!(pane.tab_count(), 2, "no duplicate tab");
+    assert_eq!(
+        pane.block_selected,
+        Some(BlockRef {
+            file_idx: 0,
+            block_idx: 0
+        }),
+        "the first tab is active again"
+    );
+    open_from_sidebar(&mut app, 0);
+    assert_eq!(
+        app.active_pane().unwrap().tab_count(),
+        2,
+        "still no duplicate"
+    );
+}

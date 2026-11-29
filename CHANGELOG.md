@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **TUI**: BLOCKS view shows a request's query parameters: with the URL line focused, the request card opens a `Params` tab (read-only; edit them on the URL or in DOC view).
 - **TUI**: a block opened from the sidebar in a new BLOCKS tab shows its last result instead of "no response" until it runs again.
+- **TUI**: `Enter` on a sidebar block that is already open in another BLOCKS tab of the pane switches to that tab instead of opening a duplicate.
 - **TUI**: the Settings page saves to the config file the TUI was started with (`--config`) instead of always writing the default `~/.config/httui/config.toml`.
 
 ## [0.4.8] - 2026-11-29
