@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **TUI**: every modal closes with `Esc`, `Ctrl-C` or `q`. `q` is still typed into a query or prompt line, a form field being edited and a key rebind; in vim the DB row and HTTP response detail views close on `Esc` / `q` once no command is pending (standard mode keeps `Ctrl-C` there for copy).
 - **TUI**: BLOCKS view shows a request's query parameters: with the URL line focused, the request card opens a `Params` tab (read-only; edit them on the URL or in DOC view).
 - **TUI**: a block opened from the sidebar in a new BLOCKS tab shows its last result instead of "no response" until it runs again.
 - **TUI**: `Enter` on a sidebar block that is already open in another BLOCKS tab of the pane switches to that tab instead of opening a duplicate.

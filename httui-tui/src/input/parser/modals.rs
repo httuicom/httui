@@ -35,12 +35,9 @@ pub fn parse_db_row_detail(state: &mut VimState, key: KeyEvent) -> Action {
         code, modifiers, ..
     } = key;
     match (modifiers, code) {
-        // Modal close is `Ctrl-C` only — `Esc` and `q` are reserved
-        // for their normal vim semantics (cancelling a chord and
-        // macro-recording, respectively). Closing on either felt
-        // accidental once standard yank chords like `yi{` were in
-        // play: a stray `Esc` to clear a pending count would
-        // teleport-close the modal.
+        // Close arrives as `Ctrl-C`: `modal::close_keys` turns `Esc`
+        // and `q` into it only while no chord is pending, so an `Esc`
+        // that clears a count or an operator never closes the modal.
         (KeyModifiers::CONTROL, KeyCode::Char('c')) => return Action::CloseDbRowDetail,
         // `Y` (uppercase) → copy the whole row as JSON. Distinct
         // from `y` so the standard yank chord family (`yy`, `y$`,
