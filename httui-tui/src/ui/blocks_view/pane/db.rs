@@ -109,7 +109,7 @@ fn render_db_result_region(
                 .split(inner);
             render_region_tabs(frame, parts[0], "Result", &labels, 0, focused, Vec::new());
             if parts[1].height > 0 {
-                frame.render_widget(Paragraph::new("(no result — press r to run)"), parts[1]);
+                paint_not_run(frame, parts[1], "result", &ctx.run_key);
             }
             return;
         }
@@ -196,7 +196,7 @@ fn render_db_result_region(
             {
                 frame.render_widget(Paragraph::new(lines), chunks[1]);
             } else {
-                frame.render_widget(Paragraph::new("(no result — press r to run)"), chunks[1]);
+                paint_not_run(frame, chunks[1], "result", &ctx.run_key);
             }
         }
         ResultPanelTab::Messages => {

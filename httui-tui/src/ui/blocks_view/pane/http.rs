@@ -281,7 +281,7 @@ fn render_http_response_region(
             );
         }
         _ => {
-            frame.render_widget(Paragraph::new("(no response — press r to run)"), chunks[1]);
+            paint_not_run(frame, chunks[1], "response", &ctx.run_key);
         }
     }
 }

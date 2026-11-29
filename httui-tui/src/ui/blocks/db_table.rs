@@ -350,33 +350,21 @@ pub(crate) fn build_result_table(
         }
     }
 
+    // Column names only: drivers report a type for some columns and not
+    // others (SQLite expressions have none), so labels would read
+    // inconsistently. Types still right-align numeric columns.
     let name_style = Style::default()
-        .fg(Color::White)
+        .fg(super::super::palette::foreground())
         .add_modifier(Modifier::BOLD);
-    let type_style = Style::default().fg(Color::DarkGray);
     let header = Row::new(
-        columns_meta
+        columns
             .iter()
             .enumerate()
-            .map(|(i, (name, ty))| {
-                let col_w = widths[i] as usize;
-                let name_chars = name.chars().count();
-                let mut spans: Vec<Span<'static>> = Vec::with_capacity(3);
-                spans.push(Span::styled(
-                    truncate_with_ellipsis(name, col_w),
+            .map(|(i, name)| {
+                Cell::from(Span::styled(
+                    truncate_with_ellipsis(name, widths[i] as usize),
                     name_style,
-                ));
-                // Only render the type label when it fits AFTER the
-                // name with a 1-space gap.
-                if !ty.is_empty() {
-                    let used = name_chars.min(col_w);
-                    let remaining = col_w.saturating_sub(used + 1);
-                    if remaining >= ty.chars().count() {
-                        spans.push(Span::raw(" "));
-                        spans.push(Span::styled(ty.clone(), type_style));
-                    }
-                }
-                Cell::from(Line::from(spans))
+                ))
             })
             .collect::<Vec<_>>(),
     )

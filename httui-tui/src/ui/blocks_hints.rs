@@ -90,6 +90,11 @@ pub fn blocks_key_hints(app: &App) -> Vec<(String, &'static str)> {
         .collect()
 }
 
+/// The BLOCKS run chord as displayed (`r` unless remapped).
+pub fn run_key(app: &App) -> String {
+    key_text(app, Key::Bound("blocks_run"))
+}
+
 fn key_text(app: &App, key: Key) -> String {
     match key {
         Key::Fixed(k) => k.to_string(),

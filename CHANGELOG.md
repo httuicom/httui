@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **TUI**: the focused region in BLOCKS view is lifted on its own panel background in every theme (new `region_focus_bg` palette slot), and only its active sub-tab is highlighted; the other regions' active tab is underlined.
 - **TUI**: the BLOCKS view status bar hints the keys for the current state (`Tab region  Enter edit  r run  gt result tab  go doc  g? help` while navigating; `i insert  Esc done  Ctrl-S save` while editing), following vim / standard mode and any keymap remap.
 - **TUI**: BLOCKS sidebar rows show the block's HTTP method in its color (`POST login`) or `SQL`, with a dot for the last run (green 2xx, amber 3xx/4xx, red 5xx or error) from the run history and the open panes; the tab bar names blocks the same way.
+- **TUI**: DB result tables list column names only: type labels showed on some columns and not others, depending on width and driver. Empty BLOCKS panes and not-yet-run results show a centered hint with the run key (`press r to run`, or your remap).
 - **TUI**: in BLOCKS view a wide pane shows the request (or query) and its response side by side; a narrower pane stacks them, with the body / query editor starting at 5 lines and growing as you type, up to half the pane, instead of a fixed half-and-half split. Settings → Editor sets the width where panes switch to side by side (or turns it off), the editor's starting height and its maximum height (`Enter` steps forward, `-` steps back).
 
 ### Fixed

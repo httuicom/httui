@@ -109,7 +109,7 @@ async fn a_block_opened_in_a_new_tab_shows_its_last_result() {
     assert_eq!(app.active_pane().unwrap().tab_count(), 2, "a second tab");
     let text = screen(&mut app);
     assert!(
-        !text.contains("no response"),
+        !text.contains("No response yet"),
         "the cached result shows:\n{text}"
     );
     assert!(text.contains("201"), "{text}");
@@ -322,4 +322,25 @@ async fn sidebar_rows_show_the_method_and_the_last_run_dot() {
         Some(crate::ui::palette::success()),
         "open pane: 201"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn empty_states_are_centered_and_name_the_run_key() {
+    let (mut app, _d, _v) = app_in_blocks().await;
+    let empty = screen(&mut app);
+    let line = empty
+        .lines()
+        .find(|l| l.contains("Select a block"))
+        .expect("pane empty state");
+    let pane: &str = line.split('│').nth(1).unwrap();
+    let lead = pane.len() - pane.trim_start().len();
+    let trail = pane.len() - pane.trim_end().len();
+    assert!(lead > 10 && lead.abs_diff(trail) <= 2, "centered: {pane:?}");
+
+    open_from_sidebar(&mut app, 0);
+    let text = screen(&mut app);
+    assert!(text.contains("No response yet"), "{text}");
+    assert!(text.contains("press r to run"), "{text}");
+    app.config.keymap.set("blocks_run", "alt+r".into());
+    assert!(screen(&mut app).contains("press Alt-R to run"));
 }

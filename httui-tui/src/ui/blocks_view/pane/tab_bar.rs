@@ -244,6 +244,7 @@ mod tests {
                 running: None,
                 popup_cursor_cell: &mut cell,
                 layout: Default::default(),
+                run_key: "r".into(),
             };
             render_tab_bar(f, area, pane, true, &ctx);
         })

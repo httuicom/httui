@@ -31,6 +31,9 @@ pub struct BlocksRenderCtx<'a> {
     /// doesn't fit BLOCKS-view geometry).
     pub popup_cursor_cell: &'a mut Option<(u16, u16)>,
     pub layout: RegionLayout,
+    /// The run chord as the user sees it (`r`, or their remap), for the
+    /// "press … to run" empty states.
+    pub run_key: String,
 }
 
 /// Paint one BLOCKS leaf: its selected block's cards, or the empty

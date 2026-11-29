@@ -73,34 +73,52 @@ pub(super) fn render_leaf(
 }
 
 fn paint_empty_state(frame: &mut Frame, area: Rect) {
-    if area.height < 2 {
-        return;
-    }
+    paint_centered(
+        frame,
+        area,
+        &[
+            "Select a block from the sidebar".into(),
+            "Enter on a block opens it here · Tab cycles regions".into(),
+        ],
+    );
+}
+
+/// `lines` centered in `area`, the first one bold, all muted. Empty
+/// states of a pane or a region use it.
+fn paint_centered(frame: &mut Frame, area: Rect, lines: &[String]) {
     let muted = Style::default().fg(crate::ui::palette::muted());
-    let mid = area.y + area.height / 2;
-    let lines = [
-        ("Select a block from the sidebar", true),
-        ("Enter on a block opens it here · Tab cycles regions", false),
-    ];
-    for (offset, (text, bold)) in lines.iter().enumerate() {
-        let y = mid.saturating_add(offset as u16);
+    let top = area.y + area.height.saturating_sub(lines.len() as u16) / 2;
+    for (i, text) in lines.iter().enumerate() {
+        let y = top + i as u16;
         if y >= area.y + area.height {
             break;
         }
-        let style = if *bold {
+        let style = if i == 0 {
             muted.add_modifier(Modifier::BOLD)
         } else {
             muted
         };
-        let line = Line::from(Span::styled(text.to_string(), style));
         let row = Rect {
             x: area.x,
             y,
             width: area.width,
             height: 1,
         };
-        frame.render_widget(Paragraph::new(line), row);
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(text.clone(), style)))
+                .alignment(ratatui::layout::Alignment::Center),
+            row,
+        );
     }
+}
+
+/// "No result yet / press r to run", with the configured run key.
+fn paint_not_run(frame: &mut Frame, area: Rect, what: &str, run_key: &str) {
+    paint_centered(
+        frame,
+        area,
+        &[format!("No {what} yet"), format!("press {run_key} to run")],
+    );
 }
 
 fn paint_missing(frame: &mut Frame, area: Rect) {
