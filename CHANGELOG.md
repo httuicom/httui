@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **TUI**: BLOCKS sidebar rows show the block's HTTP method in its color (`POST login`) or `SQL`, with a dot for the last run (green 2xx, amber 3xx/4xx, red 5xx or error) from the run history and the open panes; the tab bar names blocks the same way.
 - **TUI**: DB result tables list column names only: type labels showed on some columns and not others, depending on width and driver. Empty BLOCKS panes and not-yet-run results show a centered hint with the run key (`press r to run`, or your remap).
 - **TUI**: in BLOCKS view a wide pane shows the request (or query) and its response side by side; a narrower pane stacks them, with the body / query editor starting at 5 lines and growing as you type, up to half the pane, instead of a fixed half-and-half split. Settings → Editor sets the width where panes switch to side by side (or turns it off), the editor's starting height and its maximum height (`Enter` steps forward, `-` steps back).
+- The TUI, the desktop app and the MCP server share one `httui-core` version, pinned by release tag, so they can no longer drift apart.
 
 ### Fixed
 
@@ -23,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **TUI**: a block opened from the sidebar in a new BLOCKS tab shows its last result instead of "no response" until it runs again.
 - **TUI**: `Enter` on a sidebar block that is already open in another BLOCKS tab of the pane switches to that tab instead of opening a duplicate.
 - **TUI**: the Settings page saves to the config file the TUI was started with (`--config`) instead of always writing the default `~/.config/httui/config.toml`.
+- **TUI / Desktop**: on macOS a new release asks for the keychain password once instead of once per secret or connection: all secrets now live in one keychain item ([httui-core v0.1.1](https://github.com/httuicom/httui-core/releases/tag/v0.1.1)). The first launch after the update still asks once per secret, one last time, while each one is copied over. Choose "Always Allow".
 
 ## [0.4.8] - 2026-11-29
 
