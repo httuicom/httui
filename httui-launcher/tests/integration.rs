@@ -27,6 +27,10 @@ fn help_flag_prints_usage_and_exits_success() {
         stdout.contains("USAGE:") && stdout.contains("httui desktop"),
         "stdout: {stdout}"
     );
+    assert!(
+        stdout.contains("httui update ") && stdout.contains("httui update --check"),
+        "stdout: {stdout}"
+    );
 }
 
 #[test]

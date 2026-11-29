@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Post-0.4.7 work lands here.
 
+### Added
+
+- **TUI**: `httui update` installs the latest release from the terminal, without opening the desktop app. It replaces the macOS `.app` bundle or the AppImage in place, or hands the `.deb` / `.rpm` to `dpkg` / `rpm` through `sudo`. Downloads are checked against the desktop updater's signing key before anything is installed. `httui update --check` only reports whether a newer release exists, and `--force` reinstalls the current release. Other installs (Windows, `cargo install`, source builds) get a link to the release page.
+
 ## [0.4.7] - 2026-11-29
 
 ### Changed

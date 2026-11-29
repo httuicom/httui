@@ -30,15 +30,21 @@ mod sql_completion;
 mod terminal;
 mod tree;
 mod ui;
+mod update;
 mod vault;
 mod vim;
 
-use crate::cli::Cli;
+use crate::cli::{Cli, Command};
 use crate::error::{TuiError, TuiResult};
 
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
     let cli = Cli::parse();
+    // Dispatched before tracing/config/db/terminal setup: updating must
+    // work even when that state is broken, and prints plain lines.
+    if let Some(Command::Update(args)) = &cli.command {
+        return update::run(args).await;
+    }
     match run(cli).await {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {
