@@ -212,3 +212,19 @@ async fn without_params_the_url_focus_keeps_the_last_visited_tab() {
     assert!(rows.iter().any(|r| r.contains("Content-Type")), "Headers");
     assert!(!rows.iter().any(|r| r.contains("(no query params)")));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_db_result_summary_sits_on_the_result_tab_row() {
+    let note = "# db\n\n```db-sqlite alias=q connection=local\nSELECT 1\n```\n";
+    let (mut app, _d, _v) = app_in_blocks_on(Config::default(), note).await;
+    screen_rows(&mut app);
+    let doc = app.active_pane_mut().unwrap().document.as_mut().unwrap();
+    let idx = crate::app::block_segment(doc, 0, "db-sqlite").unwrap();
+    doc.block_at_mut(idx).unwrap().cached_result = Some(serde_json::json!({
+        "results": [{"kind": "select", "rows": [{"a": 1}, {"a": 2}]}],
+        "stats": {"elapsed_ms": 7}
+    }));
+    let rows = screen_rows(&mut app);
+    let tabs = &rows[row_of(&rows, "Messages")];
+    assert!(tabs.contains("● 2 rows · 7ms"), "{tabs}");
+}

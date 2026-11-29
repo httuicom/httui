@@ -165,3 +165,21 @@ async fn reopening_a_block_open_in_another_tab_focuses_that_tab() {
         "still no duplicate"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_last_run_status_sits_on_the_response_tab_row() {
+    let (mut app, _d, _v) = app_in_blocks().await;
+    cache_result(&app, 1, 201).await;
+    open_from_sidebar(&mut app, 0);
+    open_from_sidebar(&mut app, 1);
+    let text = screen(&mut app);
+    let rows: Vec<&str> = text.lines().collect();
+    let response = rows.iter().find(|r| r.contains("Response")).unwrap();
+    assert!(response.contains("● 201 Created"), "{response}");
+    let header = rows
+        .iter()
+        .find(|r| r.contains("fetch") && r.contains("GET"))
+        .unwrap();
+    assert!(!header.contains("201"), "header keeps only Run: {header}");
+    assert!(header.contains("Run"), "{header}");
+}

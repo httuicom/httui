@@ -59,6 +59,7 @@ pub(super) fn render_http_regions(
             ],
             active_cell,
             req_focused,
+            Vec::new(),
         );
         if parts[1].height > 0 {
             if active_cell == 0 {
@@ -97,6 +98,7 @@ pub(super) fn render_http_regions(
     render_http_response_region(
         frame,
         chunks[1],
+        parsed,
         pane_focused && region == 3,
         file,
         block,
@@ -162,6 +164,7 @@ pub(super) fn render_params_rows(
 fn render_http_response_region(
     frame: &mut Frame,
     area: Rect,
+    parsed: &ParsedView,
     focused: bool,
     file: &FileBlocks,
     block: &BlockMeta,
@@ -191,7 +194,20 @@ fn render_http_response_region(
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(1), Constraint::Min(0)])
         .split(inner);
-    render_region_tabs(frame, chunks[0], "Response", &labels, active_cell, focused);
+    let status = if running.is_some() {
+        Vec::new()
+    } else {
+        run_status::run_status_spans(parsed, true)
+    };
+    render_region_tabs(
+        frame,
+        chunks[0],
+        "Response",
+        &labels,
+        active_cell,
+        focused,
+        status,
+    );
     if chunks[1].height == 0 {
         return;
     }

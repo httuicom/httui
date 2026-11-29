@@ -33,7 +33,7 @@ pub(super) fn render_db_regions(
             .direction(Direction::Vertical)
             .constraints([Constraint::Length(1), Constraint::Min(0)])
             .split(inner);
-        render_region_tabs(frame, parts[0], "Query", &[], 0, query_focused);
+        render_region_tabs(frame, parts[0], "Query", &[], 0, query_focused, Vec::new());
         if parts[1].height > 0 {
             let query_caret = render_multiline_region(
                 frame,
@@ -56,6 +56,7 @@ pub(super) fn render_db_regions(
     render_db_result_region(
         frame,
         chunks[1],
+        parsed,
         block_type,
         pane_focused && region == 2,
         file,
@@ -74,6 +75,7 @@ pub(super) fn render_db_regions(
 fn render_db_result_region(
     frame: &mut Frame,
     area: Rect,
+    parsed: &ParsedView,
     block_type: &str,
     focused: bool,
     file: &FileBlocks,
@@ -105,7 +107,7 @@ fn render_db_result_region(
                     ratatui::layout::Constraint::Min(0),
                 ])
                 .split(inner);
-            render_region_tabs(frame, parts[0], "Result", &labels, 0, focused);
+            render_region_tabs(frame, parts[0], "Result", &labels, 0, focused, Vec::new());
             if parts[1].height > 0 {
                 frame.render_widget(Paragraph::new("(no result — press r to run)"), parts[1]);
             }
@@ -140,7 +142,15 @@ fn render_db_result_region(
             ratatui::layout::Constraint::Min(0),
         ])
         .split(inner);
-    render_region_tabs(frame, chunks[0], "Result", &labels, active, focused);
+    render_region_tabs(
+        frame,
+        chunks[0],
+        "Result",
+        &labels,
+        active,
+        focused,
+        run_status::run_status_spans(parsed, false),
+    );
     if multi {
         crate::ui::blocks::result_tabs::render_result_subtabs(
             frame,

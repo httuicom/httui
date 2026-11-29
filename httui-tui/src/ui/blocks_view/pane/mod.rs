@@ -21,6 +21,7 @@ mod db;
 mod footer;
 mod header;
 mod http;
+mod run_status;
 mod tab_bar;
 
 pub(super) fn render_leaf(
@@ -236,6 +237,7 @@ fn render_region_tabs(
     labels: &[String],
     active: usize,
     focused: bool,
+    right: Vec<Span<'static>>,
 ) {
     if area.width == 0 || area.height == 0 {
         return;
@@ -270,6 +272,13 @@ fn render_region_tabs(
         };
         spans.push(Span::styled(format!(" {label} "), style));
         spans.push(Span::raw(" "));
+    }
+    // Right-aligned extras (the last-run summary) only when they fit.
+    let used: usize = spans.iter().map(|s| s.content.chars().count()).sum();
+    let extra: usize = right.iter().map(|s| s.content.chars().count()).sum();
+    if !right.is_empty() && used + extra < area.width as usize {
+        spans.push(Span::raw(" ".repeat(area.width as usize - used - extra)));
+        spans.extend(right);
     }
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
