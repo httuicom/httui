@@ -139,6 +139,10 @@ jobs:
           sed -i.bak "s/\"version\": \".*\"/\"version\": \"$BUNDLE_VERSION\"/" httui-desktop/src-tauri/tauri.conf.json && rm httui-desktop/src-tauri/tauri.conf.json.bak
           sed -i.bak "s/\"version\": \".*\"/\"version\": \"$BUNDLE_VERSION\"/" httui-desktop/package.json && rm httui-desktop/package.json.bak
           sed -i.bak "s/^version = \".*\"/version = \"$BUNDLE_VERSION\"/" httui-desktop/src-tauri/Cargo.toml && rm httui-desktop/src-tauri/Cargo.toml.bak
+          # Workspace crates (httui-tui, httui launcher, httui-mcp) inherit
+          # `[workspace.package].version` — the only top-level `version =`
+          # in the root manifest. Without this the TUI reports 0.1.0.
+          sed -i.bak "s/^version = \".*\"/version = \"$BUNDLE_VERSION\"/" Cargo.toml && rm Cargo.toml.bak
 
       - name: Extract release notes from CHANGELOG.md
         id: notes

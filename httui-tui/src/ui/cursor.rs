@@ -43,38 +43,6 @@ pub fn render_prose_cursor(
     frame.set_cursor_position((x, y));
 }
 
-/// Park the terminal cursor inside a focused block at the requested
-/// body row — `line` is body-relative (line 0 = first body row),
-/// `cursor_x` the display column inside that line, `left` the
-/// horizontal pan of the body text. A cursor outside the panned
-/// window hides instead of clamping (a clamped caret lies about its
-/// column).
-///
-/// Card layout: top border → header bar → fence header → body →
-/// fence closer → footer bar → bottom border. Body starts at
-/// `area.y + 3` (border + chrome header + fence header) and the
-/// first body cell is one column right of the left border.
-pub fn render_inblock_cursor(frame: &mut Frame, area: Rect, line: usize, cursor_x: u16, left: u16) {
-    if area.width <= 1 || area.height <= 4 {
-        return;
-    }
-    let max_y = area.y.saturating_add(area.height.saturating_sub(3));
-    let Some(x) = project_x(
-        cursor_x,
-        left,
-        area.x.saturating_add(1),
-        area.width.saturating_sub(2),
-    ) else {
-        return;
-    };
-    let y = area
-        .y
-        .saturating_add(3)
-        .saturating_add(line as u16)
-        .min(max_y);
-    frame.set_cursor_position((x, y));
-}
-
 fn offset_to_line_col(rope: &Rope, offset: usize) -> (usize, usize) {
     let total = rope.len_chars();
     let off = offset.min(total);

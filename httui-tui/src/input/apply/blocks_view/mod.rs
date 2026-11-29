@@ -58,8 +58,12 @@ pub(crate) fn apply_blocks_view(app: &mut App, action: Action) {
         Action::BlocksFieldAdvanceNext => field_advance_next(app),
         Action::BlocksFieldOpenBelow => field_open_below(app),
         Action::BlocksFieldOpenAbove => field_open_above(app),
-        Action::BlocksResponseNextTab => shift_response_subtab(app, 1),
-        Action::BlocksResponsePrevTab => shift_response_subtab(app, -1),
+        Action::BlocksResponseNextTab => {
+            shift_response_subtab(app, 1);
+        }
+        Action::BlocksResponsePrevTab => {
+            shift_response_subtab(app, -1);
+        }
         Action::BlocksTreeNewBlock => tree_new_block(app),
         Action::BlocksTreeReorderUp => tree_reorder_block(app, -1),
         Action::BlocksTreeReorderDown => tree_reorder_block(app, 1),
@@ -301,8 +305,9 @@ fn apply_to_nth_leaf(
 /// Cycle the result/response sub-tab on the focused pane via the
 /// shared, BlockId-keyed `ResultPanelTab` — the same state the DOC view
 /// cycles, so a choice carries across views/panes for the same block.
-/// Applies only on the result band (HTTP region 3, DB region 2).
-fn shift_response_subtab(app: &mut App, delta: isize) {
+/// Applies only on the result band (HTTP region 3, DB region 2);
+/// returns whether it did, so `gt`/`gT` can fall back elsewhere.
+pub(crate) fn shift_response_subtab(app: &mut App, delta: isize) -> bool {
     let target = app
         .blocks_workspace
         .as_ref()
@@ -323,7 +328,7 @@ fn shift_response_subtab(app: &mut App, delta: isize) {
             ))
         });
     let Some((file, line_start, block_type)) = target else {
-        return;
+        return false;
     };
     let id = result_tab_block_id(&file, line_start);
     let current = app
@@ -337,6 +342,7 @@ fn shift_response_subtab(app: &mut App, delta: isize) {
         current.prev_for(&block_type)
     };
     app.result_tabs.insert(id, next);
+    true
 }
 
 /// Mirrors `block_node_id` in `ui::blocks_view::pane`. The two MUST
@@ -567,6 +573,39 @@ mod tests {
         }
         apply_blocks_view(&mut app, Action::BlocksResponseNextTab);
         assert!(app.result_tabs.is_empty());
+    }
+
+    /// `gt` / `gT` on the result band cycle Result / Messages / … and
+    /// leave the file tabs alone.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn gt_on_the_result_band_cycles_result_tabs_not_buffers() {
+        let (mut app, _d, _v) = enter_blocks_on_first_http().await;
+        app.tabs
+            .tabs
+            .push(crate::pane::TabState::new(crate::pane::Pane::empty()));
+        app.tabs.active = 0;
+        if let Some(p) = app.active_pane_mut() {
+            p.block_region = 3;
+        }
+        crate::input::dispatch::apply_action(&mut app, Action::TabNext, false);
+        assert_eq!(app.tabs.active, 0, "buffer unchanged");
+        let tab = app.result_tabs.values().next().copied();
+        assert!(
+            tab.is_some_and(|t| t != crate::app::ResultPanelTab::Result),
+            "{tab:?}"
+        );
+        crate::input::dispatch::apply_action(&mut app, Action::TabPrev, false);
+        assert_eq!(app.tabs.active, 0);
+        assert_eq!(
+            app.result_tabs.values().next().copied(),
+            Some(crate::app::ResultPanelTab::Result)
+        );
+        // Off the band, `gt` keeps its previous meaning.
+        if let Some(p) = app.active_pane_mut() {
+            p.block_region = 0;
+        }
+        crate::input::dispatch::apply_action(&mut app, Action::TabNext, false);
+        assert_eq!(app.tabs.active, 1);
     }
 
     #[tokio::test(flavor = "multi_thread")]

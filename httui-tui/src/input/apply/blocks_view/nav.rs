@@ -77,7 +77,9 @@ pub(crate) fn cycle_band_subtab(app: &mut App, delta: isize) {
                     pane.note_req_tab();
                 }
             }
-            3 => shift_response_subtab(app, delta),
+            3 => {
+                shift_response_subtab(app, delta);
+            }
             _ => {}
         }
     } else if region == 2 {

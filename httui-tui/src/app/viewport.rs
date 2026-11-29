@@ -130,7 +130,7 @@ pub(crate) fn follow_cursor_x(doc: &Document, left: u16, width: u16) -> u16 {
             let col = off - raw.line_to_char(line);
             let cursor_x = display_col(raw.line(line).chars(), col);
             // Body text sits one cell inside the card's left border and
-            // one short of the right border (see render_inblock_cursor).
+            // one short of the right border (see `place_block_caret` in ui::document).
             follow_x(left, width.saturating_sub(2), cursor_x)
         }
         Cursor::InBlockResult { .. } => 0,

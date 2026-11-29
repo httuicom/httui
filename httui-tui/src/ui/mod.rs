@@ -7,6 +7,7 @@ mod block_template_picker;
 mod blocks;
 mod blocks_unsaved_prompt;
 mod blocks_view;
+mod clip;
 mod completion_popup;
 mod confirm_prompt;
 mod connection_form;

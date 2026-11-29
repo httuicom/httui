@@ -271,8 +271,8 @@ pub(crate) fn rebuild_completion_popup(app: &mut App, allow_empty_prefix: bool) 
 // All DB-domain helpers (`build_db_executor_params`,
 // `compute_db_cache_hash`, the SQL classifiers, ref/bind resolvers,
 // `summarize_db_response`, `load_active_env_vars`, `resolve_connection_id`,
-// `resolve_connection_id_sync`, `save_db_cache_async`,
-// `db_summary_from_value`) moved to `crate::commands::db`. The imports
+// `resolve_connection_id_sync`, `save_db_cache_async`) moved to
+// `crate::commands::db`. The imports
 // at the top bring them into local scope so the existing
 // `apply_run_block` / `handle_db_block_result` / `rebuild_completion_popup`
 // call sites keep working until those flows migrate too (next session).
