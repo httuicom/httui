@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Post-0.4.8 work lands here.
+### Fixed
+
+- **TUI / Desktop**: on macOS a new release asks for the keychain password once instead of once per secret or connection: all secrets now live in one keychain item ([httui-core v0.1.1](https://github.com/httuicom/httui-core/releases/tag/v0.1.1)). The first launch after the update still asks once per secret, one last time, while each one is copied over. Choose "Always Allow".
+
+### Changed
+
+- The TUI, the desktop app and the MCP server share one `httui-core` version, pinned by release tag, so they can no longer drift apart.
 
 ## [0.4.8] - 2026-11-29
 
