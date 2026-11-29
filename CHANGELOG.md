@@ -7,7 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Post-0.4.7 work lands here.
+### Fixed
+
+- **TUI**: the response of a POST / PUT / PATCH / DELETE request is kept like a GET's, so reopening the note shows the block's last result instead of an empty response.
 
 ## [0.4.7] - 2026-11-29
 
