@@ -2,6 +2,7 @@
 //! per-segment renderer → cursor → status bar.
 
 mod anchor;
+pub(crate) mod ansi;
 mod block_history;
 mod block_template_picker;
 mod blocks;

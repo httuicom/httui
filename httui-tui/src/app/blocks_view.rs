@@ -273,7 +273,7 @@ impl BlocksWorkspace {
 pub fn region_count_for(block_type: &str) -> usize {
     if block_type == "http" {
         4
-    } else if block_type.starts_with("db") {
+    } else if block_type.starts_with("db") || block_type == "shell" {
         3
     } else {
         0
@@ -294,6 +294,13 @@ pub fn region_label(block_type: &str, index: usize) -> &'static str {
             0 => "Connection",
             1 => "Query",
             2 => "Result",
+            _ => "?",
+        }
+    } else if block_type == "shell" {
+        match index {
+            0 => "Shell",
+            1 => "Command",
+            2 => "Output",
             _ => "?",
         }
     } else {
@@ -322,6 +329,8 @@ pub enum EditField {
     /// `[2] Query` — DB SQL body (multi-line). Stored as the `query`
     /// string in `ParsedBlock.params`.
     DbQuery,
+    /// A shell block's command (multi-line), stored as `command`.
+    ShellCommand,
 }
 
 /// Vim sub-mode within an active EDIT buffer. Standard profile is
@@ -542,6 +551,24 @@ impl BlockDraft {
         self.block
             .params
             .get("query")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+    }
+
+    /// Set a shell block's command; the serializer writes it as the body.
+    pub fn set_command(&mut self, value: String) {
+        let params = self
+            .block
+            .params
+            .as_object_mut()
+            .expect("ParsedBlock.params is always an object");
+        params.insert("command".to_string(), serde_json::Value::String(value));
+    }
+
+    pub fn command(&self) -> &str {
+        self.block
+            .params
+            .get("command")
             .and_then(|v| v.as_str())
             .unwrap_or("")
     }

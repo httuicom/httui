@@ -166,7 +166,10 @@ fn resolve_label(
     let Some(block) = file.blocks.get(sel.block_idx) else {
         return (String::new(), "untitled".to_string());
     };
-    let method = if block.block_type == "http" || block.block_type.starts_with("db") {
+    let method = if block.block_type == "http"
+        || block.block_type.starts_with("db")
+        || block.block_type == "shell"
+    {
         crate::ui::tree::kind_label(&block.block_type, block.method.as_deref()).0
     } else {
         String::new()

@@ -172,6 +172,11 @@ pub fn kind_label(block_type: &str, method: Option<&str>) -> (String, ratatui::s
         )
     } else if block_type.starts_with("db") {
         ("SQL".into(), crate::ui::palette::popup_border_accent())
+    } else if block_type == "shell" {
+        (
+            crate::ui::blocks::shell_panel::KIND_LABEL.into(),
+            crate::ui::blocks::shell_panel::kind_color(),
+        )
     } else {
         (block_type.to_string(), crate::ui::palette::muted())
     }

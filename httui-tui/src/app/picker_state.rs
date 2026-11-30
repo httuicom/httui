@@ -381,6 +381,10 @@ impl BlockTemplate {
             label: "SQLite Query",
             text: "```db-sqlite alias=db1\nSELECT 1;\n```\n",
         },
+        BlockTemplate {
+            label: "Shell command",
+            text: "```shell alias=cmd1 cwd=.\necho hello\n```\n",
+        },
     ];
 
     /// Template text with its `alias=<base>1` bumped to the first
@@ -610,10 +614,11 @@ mod tests {
     #[test]
     fn block_template_all_ships_the_v1_set_in_frequency_order() {
         let all = BlockTemplate::ALL;
-        assert_eq!(all.len(), 3);
+        assert_eq!(all.len(), 4);
         assert_eq!(all[0].label, "HTTP GET");
         assert_eq!(all[1].label, "HTTP POST (JSON)");
         assert_eq!(all[2].label, "SQLite Query");
+        assert_eq!(all[3].label, "Shell command");
     }
 
     #[test]
@@ -630,6 +635,7 @@ mod tests {
         // Spot-check the fence kinds.
         assert!(BlockTemplate::ALL[0].text.starts_with("```http"));
         assert!(BlockTemplate::ALL[2].text.starts_with("```db-sqlite"));
+        assert!(BlockTemplate::ALL[3].text.starts_with("```shell"));
     }
 
     #[test]

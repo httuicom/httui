@@ -23,6 +23,7 @@ pub(crate) mod db_table;
 pub(crate) mod http_panel;
 pub(crate) mod ref_highlight;
 pub(crate) mod result_tabs;
+pub(crate) mod shell_panel;
 
 /// Lookup `connection_id → human_name` so DB block footers can show
 /// `connection: prod-db` instead of a UUID. Empty map = render the
@@ -112,7 +113,7 @@ pub fn render_block_with_selection(
     // ` ``` ` line visually fences only the source the user edits.
     // The result panel belongs to the card chrome, not to the
     // markdown source.
-    let block_owns_closer = b.is_http() || b.is_db();
+    let block_owns_closer = b.is_http() || b.is_db() || b.is_shell();
 
     // Carve fence rows when the cursor is on, just below header and
     // just above footer. When the block owns its own closer (HTTP /
@@ -160,6 +161,19 @@ pub fn render_block_with_selection(
             names,
             result_tab,
             selected,
+            body_left,
+        );
+        return;
+    }
+
+    if b.is_shell() {
+        shell_panel::render_shell_inner(
+            frame,
+            middle,
+            b,
+            result_tab,
+            selected,
+            selected_row.is_some(),
             body_left,
         );
         return;

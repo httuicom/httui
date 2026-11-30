@@ -44,6 +44,8 @@ pub(super) fn render_db_header_bar(
         http_panel::http_header_left_spans(b, bg)
     } else if b.is_db() {
         db_header_left_spans(b, names, bg)
+    } else if b.is_shell() {
+        super::shell_panel::shell_header_left_spans(b, bg)
     } else if b.is_e2e() {
         generic_header_left_spans(b, "E2E", Color::Green, bg)
     } else {
@@ -65,6 +67,8 @@ pub(super) fn render_db_header_bar(
     let used: u16 = left.iter().map(|s| s.content.chars().count() as u16).sum();
     let hint = if b.is_db() || b.is_http() {
         "r run  ·  gh history  ·  gx export  ·  gs settings "
+    } else if b.is_shell() {
+        "r run "
     } else {
         "r run  ·  gh history  ·  gs settings "
     };
@@ -202,6 +206,8 @@ pub(super) fn render_db_footer_bar(
         http_panel::http_footer_spans(b, bg, dot_color, dot_label)
     } else if b.is_db() {
         db_footer_spans(b, names, bg, dot_color, dot_label)
+    } else if b.is_shell() {
+        super::shell_panel::shell_footer_spans(b, bg, dot_color)
     } else {
         let l = vec![
             Span::raw(" "),

@@ -7,7 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Post-0.4.12 work lands here.
+### Added
+
+- **TUI**: shell blocks. A ```` ```shell alias=pods cwd=~/infra ```` fence runs its body as a command through your `$SHELL` (with your rc file, so aliases work), in DOC and BLOCKS view, from the same `r` / `Alt-R` as other blocks. `cwd=` is required (`~`, absolute, or relative to the vault root); `timeout=` (ms) and `output=json|text` are optional.
+  - Output streams in live under `Output` (JSON formatted and colored when stdout is JSON, otherwise the text with its terminal colors), `Stderr` and `Raw` tabs, with `exit 0 · 1400ms` (or the failure, timeout or cancel) beside them; `.` / Ctrl-C cancels the whole process group.
+  - `{{refs}}` reach the command as environment variables, never as text pasted into it, so a value with `;` or `$(...)` is never executed; secret values are masked in the output.
+  - The first run of each command in a session asks before running it; a shell block never runs on its own as another block's dependency. Commands get no terminal or stdin, so interactive programs (vim, ssh prompts) don't work.
+  - The new block template offers "Shell command"; the sidebar names these blocks `SH`.
+- The `httui-core` pin moves to the commit that adds the shell fence and executor (to be released as v0.1.2).
 
 ## [0.4.12] - 2026-11-30
 

@@ -1,0 +1,295 @@
+//! The shell block end to end on a real app: the DOC card, asking before
+//! the first run, a real `/bin/sh` run streamed back into the block, the
+//! BLOCKS pane, editing the command and the dependency gate.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use httui_core::db::init_db;
+use ratatui::backend::TestBackend;
+use ratatui::Terminal;
+use tempfile::TempDir;
+use tokio::sync::mpsc::UnboundedReceiver;
+
+use crate::app::{App, AppView, ConfirmPayload, EditField};
+use crate::buffer::block::ExecutionState;
+use crate::buffer::shell_result::ShellView;
+use crate::buffer::{Cursor, Segment};
+use crate::config::{Config, EditorMode};
+use crate::event::AppEvent;
+use crate::input::scope::dispatch;
+use crate::vault::ResolvedVault;
+
+const NOTE: &str = "# ops\n\n```shell alias=hi cwd=.\necho \"hi {{NAME}}\"\necho warn >&2\n```\n\n```shell alias=bare\necho x\n```\n";
+
+async fn app_on(note: &str) -> (App, UnboundedReceiver<AppEvent>, TempDir, TempDir) {
+    let data = TempDir::new().unwrap();
+    let vault = TempDir::new().unwrap();
+    std::fs::write(vault.path().join("ops.md"), note).unwrap();
+    std::fs::create_dir_all(vault.path().join("envs")).unwrap();
+    std::fs::write(
+        vault.path().join("envs/local.toml"),
+        "[vars]\nNAME = \"ana\"\n",
+    )
+    .unwrap();
+    let pool = init_db(data.path()).await.unwrap();
+    let resolved = ResolvedVault {
+        vault: vault.path().to_path_buf(),
+    };
+    let mut app = App::new(Config::default(), resolved, pool);
+    app.environments_store
+        .set_active_env(Some("local"))
+        .await
+        .unwrap();
+    app.config.editor.mode = EditorMode::Vim;
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    app.event_sender = Some(tx);
+    app.open_document(PathBuf::from("ops.md"), true).unwrap();
+    (app, rx, data, vault)
+}
+
+fn block_indices(app: &App) -> Vec<usize> {
+    app.document()
+        .unwrap()
+        .segments()
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| s.is_block().then_some(i))
+        .collect()
+}
+
+fn cursor_on(app: &mut App, idx: usize) {
+    app.document_mut().unwrap().set_cursor(Cursor::InBlock {
+        segment_idx: idx,
+        offset: 0,
+    });
+}
+
+fn block(app: &App, idx: usize) -> crate::buffer::block::BlockNode {
+    match &app.document().unwrap().segments()[idx] {
+        Segment::Block(b) => b.clone(),
+        _ => panic!("not a block"),
+    }
+}
+
+fn key(code: KeyCode, mods: KeyModifiers) -> KeyEvent {
+    KeyEvent::new(code, mods)
+}
+
+fn screen(app: &mut App, w: u16, h: u16) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+    terminal.draw(|f| crate::ui::render(f, app)).unwrap();
+    let buf = terminal.backend().buffer().clone();
+    (0..h)
+        .map(|y| {
+            (0..w)
+                .map(|x| buf[(x, y)].symbol().to_string())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Feed the run's events back into the app until the result lands.
+async fn drain_run(app: &mut App, rx: &mut UnboundedReceiver<AppEvent>) {
+    loop {
+        let ev = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+            .await
+            .expect("run finished in time")
+            .expect("channel open");
+        match ev {
+            AppEvent::ShellBlockChunk { segment_idx, chunk } => {
+                crate::commands::shell::handle_shell_block_chunk(app, segment_idx, chunk)
+            }
+            AppEvent::ShellBlockResult {
+                segment_idx,
+                outcome,
+            } => {
+                crate::commands::shell::handle_shell_block_result(app, segment_idx, outcome);
+                return;
+            }
+            _ => {}
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_doc_card_names_the_block_and_flags_a_missing_cwd() {
+    let (mut app, _rx, _d, _v) = app_on(NOTE).await;
+    let text = screen(&mut app, 120, 30);
+    assert!(text.contains("SH"), "{text}");
+    assert!(text.contains("hi"), "{text}");
+    assert!(text.contains("cwd= required"), "{text}");
+    assert!(text.contains("press `r` to run"), "{text}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn running_asks_first_then_streams_the_output_into_the_block() {
+    let (mut app, mut rx, _d, _v) = app_on(NOTE).await;
+    let idx = block_indices(&app)[0];
+    cursor_on(&mut app, idx);
+    dispatch(&mut app, key(KeyCode::Char('r'), KeyModifiers::ALT));
+    let Some(crate::modal::Modal::ConfirmPrompt(prompt)) = app.modal.as_ref() else {
+        panic!("expected the run prompt, got {:?}", app.modal);
+    };
+    assert!(matches!(prompt.payload, ConfirmPayload::ShellSegment(i) if i == idx));
+    assert!(
+        prompt.body.contains("echo \"hi {{NAME}}\" …"),
+        "{}",
+        prompt.body
+    );
+    dispatch(&mut app, key(KeyCode::Char('y'), KeyModifiers::NONE));
+    assert!(app.modal.is_none());
+    assert_eq!(block(&app, idx).state, ExecutionState::Running);
+    assert!(app.running_query.is_some());
+    drain_run(&mut app, &mut rx).await;
+
+    let b = block(&app, idx);
+    assert_eq!(b.state, ExecutionState::Success);
+    let result = b.cached_result.clone().unwrap();
+    let view = ShellView::of(&result);
+    assert_eq!(
+        view.stdout, "hi ana\n",
+        "env ref resolved through the environment"
+    );
+    assert_eq!(view.stderr, "warn\n");
+    assert!(app.running_query.is_none());
+    let text = screen(&mut app, 120, 30);
+    assert!(text.contains("Output") && text.contains("Stderr"), "{text}");
+    assert!(text.contains("hi ana"), "{text}");
+    assert!(text.contains("exit 0"), "{text}");
+
+    // Trusted now: the second run goes straight through.
+    dispatch(&mut app, key(KeyCode::Char('r'), KeyModifiers::ALT));
+    assert!(app.modal.is_none());
+    drain_run(&mut app, &mut rx).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn declining_the_prompt_or_lacking_a_cwd_does_not_run() {
+    let (mut app, _rx, _d, _v) = app_on(NOTE).await;
+    let blocks = block_indices(&app);
+    cursor_on(&mut app, blocks[0]);
+    dispatch(&mut app, key(KeyCode::Char('r'), KeyModifiers::ALT));
+    dispatch(&mut app, key(KeyCode::Char('n'), KeyModifiers::NONE));
+    assert!(app.modal.is_none());
+    assert!(app.running_query.is_none());
+    assert_eq!(block(&app, blocks[0]).state, ExecutionState::Idle);
+
+    cursor_on(&mut app, blocks[1]);
+    dispatch(&mut app, key(KeyCode::Char('r'), KeyModifiers::ALT));
+    assert!(app.modal.is_none(), "no prompt without a cwd");
+    assert!(matches!(
+        block(&app, blocks[1]).state,
+        ExecutionState::Error(ref m) if m.contains("cwd= is required")
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failing_command_keeps_its_output_and_reads_failed() {
+    let note = "```shell alias=boom cwd=.\necho oops >&2; exit 3\n```\n";
+    let (mut app, mut rx, _d, _v) = app_on(note).await;
+    let idx = block_indices(&app)[0];
+    cursor_on(&mut app, idx);
+    let b = block(&app, idx);
+    let key_ = crate::commands::shell::trust_key(".", b.params["command"].as_str().unwrap());
+    app.shell_trusted.insert(key_);
+    crate::commands::refs::start_run_chain(&mut app, idx);
+    drain_run(&mut app, &mut rx).await;
+    let b = block(&app, idx);
+    assert!(matches!(b.state, ExecutionState::Error(ref m) if m.starts_with("exit 3")));
+    let result = b.cached_result.unwrap();
+    assert_eq!(ShellView::of(&result).stderr, "oops\n");
+    let text = screen(&mut app, 100, 24);
+    assert!(text.contains("failed") && text.contains("exit 3"), "{text}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelling_keeps_what_was_printed() {
+    let note = "```shell alias=slow cwd=.\necho started; sleep 30\n```\n";
+    let (mut app, mut rx, _d, _v) = app_on(note).await;
+    let idx = block_indices(&app)[0];
+    cursor_on(&mut app, idx);
+    app.shell_trusted.insert(crate::commands::shell::trust_key(
+        ".",
+        "echo started; sleep 30",
+    ));
+    crate::commands::refs::start_run_chain(&mut app, idx);
+    // Wait for the first chunk, then cancel.
+    match tokio::time::timeout(Duration::from_secs(10), rx.recv())
+        .await
+        .unwrap()
+        .unwrap()
+    {
+        AppEvent::ShellBlockChunk { segment_idx, chunk } => {
+            crate::commands::shell::handle_shell_block_chunk(&mut app, segment_idx, chunk);
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+    let partial = block(&app, idx).cached_result.unwrap();
+    assert!(ShellView::of(&partial).running);
+    crate::commands::db::cancel_running_query(&mut app);
+    drain_run(&mut app, &mut rx).await;
+    let b = block(&app, idx);
+    let result = b.cached_result.unwrap();
+    let view = ShellView::of(&result);
+    assert!(view.cancelled && !view.running);
+    assert_eq!(view.stdout, "started\n");
+    assert_eq!(b.state, ExecutionState::Error("cancelled".into()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shell_dependency_never_runs_on_its_own() {
+    let note = "```shell alias=tok cwd=.\necho t\n```\n\n```http alias=call\nGET https://x.test/{{tok.output}}\n```\n";
+    let (mut app, _rx, _d, _v) = app_on(note).await;
+    let blocks = block_indices(&app);
+    crate::commands::refs::start_run_chain(&mut app, blocks[1]);
+    assert!(app.running_query.is_none());
+    let status = app
+        .status_message
+        .as_ref()
+        .map(|s| s.text.clone())
+        .unwrap_or_default();
+    assert!(status.contains("run `tok` first"), "{status}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_blocks_pane_shows_command_and_output_and_edits_the_command() {
+    let (mut app, mut rx, _d, _v) = app_on(NOTE).await;
+    let idx = block_indices(&app)[0];
+    cursor_on(&mut app, idx);
+    for c in "go".chars() {
+        dispatch(&mut app, key(KeyCode::Char(c), KeyModifiers::NONE));
+    }
+    assert_eq!(app.view(), AppView::Blocks);
+    let text = screen(&mut app, 160, 30);
+    assert!(
+        text.contains("Command") && text.contains("Output"),
+        "{text}"
+    );
+    assert!(text.contains("SH"), "{text}");
+
+    app.active_pane_mut().unwrap().block_region = 1;
+    assert_eq!(
+        crate::input::apply::blocks_view::field_for_focus(&app),
+        Some(EditField::ShellCommand)
+    );
+    app.active_pane_mut().unwrap().block_region = 2;
+    assert_eq!(
+        crate::input::apply::blocks_view::field_for_focus(&app),
+        None
+    );
+
+    let b = block(&app, idx);
+    app.shell_trusted.insert(crate::commands::shell::trust_key(
+        ".",
+        b.params["command"].as_str().unwrap(),
+    ));
+    crate::commands::refs::start_run_chain(&mut app, idx);
+    drain_run(&mut app, &mut rx).await;
+    let text = screen(&mut app, 160, 30);
+    assert!(text.contains("hi ana"), "{text}");
+    assert!(text.contains("Stderr 1"), "{text}");
+    assert!(text.contains("exit 0"), "{text}");
+}

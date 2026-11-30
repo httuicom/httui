@@ -373,6 +373,7 @@ fn field_label(field: &crate::app::EditField) -> &'static str {
         crate::app::EditField::HttpHeaderValue(_) => "header value",
         crate::app::EditField::HttpBody => "body",
         crate::app::EditField::DbQuery => "query",
+        crate::app::EditField::ShellCommand => "command",
     }
 }
 
@@ -392,6 +393,7 @@ pub(crate) fn running_chip_label(app: &App) -> Option<String> {
         .and_then(|s| match s {
             Segment::Block(b) if b.is_http() => Some("HTTP"),
             Segment::Block(b) if b.is_db() => Some("DB"),
+            Segment::Block(b) if b.is_shell() => Some("SH"),
             _ => None,
         })
         .unwrap_or("running");

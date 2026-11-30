@@ -503,7 +503,7 @@ pub(crate) fn field_advance_next(app: &mut App) {
         // commit is enough — user can `Tab` (NAV) to switch region.
         EditField::HttpUrl => {}
         // Multi-line fields shouldn't reach here (resolver excludes them).
-        EditField::HttpBody | EditField::DbQuery => {}
+        EditField::HttpBody | EditField::DbQuery | EditField::ShellCommand => {}
     }
 }
 

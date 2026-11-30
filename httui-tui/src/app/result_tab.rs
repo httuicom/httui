@@ -48,6 +48,13 @@ impl ResultPanelTab {
                 ResultPanelTab::Raw => "Raw",
             };
         }
+        if block_type == "shell" {
+            return match self {
+                ResultPanelTab::Messages => "Stderr",
+                ResultPanelTab::Raw => "Raw",
+                _ => "Output",
+            };
+        }
         self.label()
     }
 
@@ -60,6 +67,12 @@ impl ResultPanelTab {
                 ResultPanelTab::Messages,
                 ResultPanelTab::Plan,
                 ResultPanelTab::Stats,
+                ResultPanelTab::Raw,
+            ]
+        } else if block_type == "shell" {
+            &[
+                ResultPanelTab::Result,
+                ResultPanelTab::Messages,
                 ResultPanelTab::Raw,
             ]
         } else {

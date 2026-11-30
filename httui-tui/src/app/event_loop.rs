@@ -211,6 +211,15 @@ fn handle_app_event(app: &mut App, ev: AppEvent) -> bool {
         AppEvent::HttpBlockChunk { segment_idx, chunk } => {
             crate::commands::http::handle_http_block_chunk(app, segment_idx, chunk);
         }
+        AppEvent::ShellBlockChunk { segment_idx, chunk } => {
+            crate::commands::shell::handle_shell_block_chunk(app, segment_idx, chunk);
+        }
+        AppEvent::ShellBlockResult {
+            segment_idx,
+            outcome,
+        } => {
+            crate::commands::shell::handle_shell_block_result(app, segment_idx, outcome);
+        }
         AppEvent::SchemaLoaded {
             connection_id,
             result,

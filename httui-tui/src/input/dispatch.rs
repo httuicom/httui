@@ -212,6 +212,8 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
         | Action::CancelDbRun => {
             crate::input::apply::completion::apply_completion(app, action, recording)
         }
+        Action::ConfirmShellRun => crate::commands::shell::apply_confirm_shell_run(app),
+        Action::CancelShellRun => crate::commands::shell::apply_cancel_shell_run(app),
         Action::OpenDbRowDetail
         | Action::CloseDbRowDetail
         | Action::CopyDbRowDetailJson

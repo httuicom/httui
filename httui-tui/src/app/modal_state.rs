@@ -122,6 +122,7 @@ pub enum ConfirmPayload {
     EnvName(String),
     Var { env_name: String, key: String },
     HeaderRow(usize),
+    ShellSegment(usize),
 }
 
 /// Open instance of the DB export-format picker. Anchored to the DB

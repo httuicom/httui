@@ -93,6 +93,7 @@ pub(crate) fn commit_edit(app: &mut App) {
         }
         EditField::HttpBody => draft.set_body(value),
         EditField::DbQuery => draft.set_query(value),
+        EditField::ShellCommand => draft.set_command(value),
     }
     // Restore vim NORMAL on the (now hidden) field so the next Enter
     // doesn't land in stale Insert state.
@@ -243,6 +244,7 @@ pub(crate) fn sync_edit_to_doc_in_memory(app: &mut App) {
                 }
                 EditField::HttpBody => draft.set_body(text.clone()),
                 EditField::DbQuery => draft.set_query(text.clone()),
+                EditField::ShellCommand => draft.set_command(text.clone()),
             }
         }
     }
@@ -255,6 +257,7 @@ pub(crate) fn sync_edit_to_doc_in_memory(app: &mut App) {
         EditField::HttpHeaderKey(_) | EditField::HttpHeaderValue(_) => "headers",
         EditField::HttpBody => "body",
         EditField::DbQuery => "query",
+        EditField::ShellCommand => "command",
     };
     let Some((idx, _)) = crate::app::selected_block_segment(app) else {
         return;
@@ -326,6 +329,9 @@ pub(crate) fn field_for_focus(app: &App) -> Option<EditField> {
             _ => None,
         };
     }
+    if block.block_type == "shell" {
+        return (pane.block_region == 1).then_some(EditField::ShellCommand);
+    }
     None
 }
 
@@ -342,6 +348,7 @@ pub(crate) fn current_field_value(app: &App, field: &EditField) -> Option<String
         EditField::HttpHeaderValue(row) => draft.header_at(*row, 1).to_string(),
         EditField::HttpBody => draft.body().to_string(),
         EditField::DbQuery => draft.query().to_string(),
+        EditField::ShellCommand => draft.command().to_string(),
     };
     Some(out)
 }

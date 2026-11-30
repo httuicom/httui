@@ -15,7 +15,7 @@ documentation = "https://github.com/httuicom/httui#readme"
 # One pin for every crate, so the TUI, the desktop app and the MCP server
 # always read secrets and the database the same way.
 [workspace.dependencies]
-httui-core = { git = "https://github.com/httuicom/httui-core", tag = "v0.1.1" }
+httui-core = { git = "https://github.com/httuicom/httui-core", rev = "d53159afb66194ba8df8a308f80bca52594b80d9" }
 
 # Slimmer dev-time artifacts. `line-tables-only` keeps panic backtraces
 # pointing at file:line but drops the heavy DWARF type info that pushes

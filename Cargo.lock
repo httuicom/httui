@@ -2285,7 +2285,7 @@ checksum = "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
 [[package]]
 name = "httui-core"
 version = "0.1.1"
-source = "git+https://github.com/httuicom/httui-core?tag=v0.1.1#9e97e759ec4fcff876df328f1e709e480515c534"
+source = "git+https://github.com/httuicom/httui-core?rev=d53159afb66194ba8df8a308f80bca52594b80d9#d53159afb66194ba8df8a308f80bca52594b80d9"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2293,6 +2293,7 @@ dependencies = [
  "dirs",
  "futures-util",
  "keyring",
+ "libc",
  "once_cell",
  "percent-encoding",
  "regex",

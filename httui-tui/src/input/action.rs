@@ -155,6 +155,10 @@ pub enum Action {
     CompletionDismiss,
     ConfirmDbRun,
     CancelDbRun,
+    /// `y` on the "run this shell command?" prompt: trust the command
+    /// for the session and run it.
+    ConfirmShellRun,
+    CancelShellRun,
     OpenDbExportPicker,
     CloseDbExportPicker,
     MoveDbExportPickerCursor(i32),

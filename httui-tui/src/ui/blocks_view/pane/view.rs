@@ -16,6 +16,8 @@ pub(super) struct ParsedView {
     pub params: Vec<(String, String, bool)>,
     pub body: String,
     pub connection: Option<String>,
+    /// A shell block's working directory as written in the fence.
+    pub cwd: Option<String>,
     pub cached: String,
     pub cached_json: Option<serde_json::Value>,
     /// Active statement of a multi-statement DB result.
@@ -32,6 +34,7 @@ impl ParsedView {
             params: Vec::new(),
             body: String::new(),
             connection: None,
+            cwd: None,
             cached: String::new(),
             cached_json: None,
             result_idx: 0,
@@ -165,6 +168,7 @@ fn parsed_to_view(p: &httui_core::blocks::parser::ParsedBlock, raw: String) -> P
         .get("body")
         .and_then(|v| v.as_str())
         .or_else(|| p.params.get("query").and_then(|v| v.as_str()))
+        .or_else(|| p.params.get("command").and_then(|v| v.as_str()))
         .unwrap_or("")
         .trim_end_matches('\n')
         .to_string();
@@ -181,6 +185,11 @@ fn parsed_to_view(p: &httui_core::blocks::parser::ParsedBlock, raw: String) -> P
         params,
         body,
         connection,
+        cwd: p
+            .params
+            .get("cwd")
+            .and_then(|v| v.as_str())
+            .map(str::to_string),
         cached: String::new(),
         cached_json: None,
         result_idx: 0,

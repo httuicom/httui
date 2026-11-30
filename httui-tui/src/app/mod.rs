@@ -184,6 +184,11 @@ pub struct App {
     pub user_config_path: PathBuf,
     pub persist: crate::persist::PersistState,
     pub sidebar_summary: SidebarSummary,
+    /// Shell commands the user agreed to run this session, keyed by
+    /// `commands::shell::trust_key` (cwd + command as written). A vault
+    /// cloned from someone else can carry any command, so each new one
+    /// asks first.
+    pub shell_trusted: std::collections::HashSet<u64>,
 }
 
 impl App {
@@ -251,6 +256,7 @@ impl App {
             user_config_path,
             persist: crate::persist::PersistState::default(),
             sidebar_summary: SidebarSummary::default(),
+            shell_trusted: std::collections::HashSet::new(),
         };
         app.load_initial_document();
         app.refresh_active_env_name();

@@ -207,6 +207,10 @@ impl BlockNode {
         self.block_type == "e2e"
     }
 
+    pub fn is_shell(&self) -> bool {
+        self.block_type == "shell"
+    }
+
     /// Re-derive `block_type` / `alias` / `display_mode` / `params`
     /// from the current `raw` rope. Preserves `id`, `state`, and
     /// `cached_result` — those live on the BlockNode, not in the

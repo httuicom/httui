@@ -23,6 +23,7 @@ pub(super) fn render_header(
         return;
     }
     let is_http = block.block_type == "http";
+    let is_shell = block.block_type == "shell";
     let method = parsed.method.as_deref().unwrap_or("GET");
     let url_edit = pane
         .block_edit
@@ -42,6 +43,11 @@ pub(super) fn render_header(
     }
     let (method_label, method_color) = if is_http {
         (method.to_string(), method_chip_color(method))
+    } else if is_shell {
+        (
+            crate::ui::blocks::shell_panel::KIND_LABEL.to_string(),
+            crate::ui::blocks::shell_panel::kind_color(),
+        )
     } else {
         ("SQL".to_string(), crate::ui::palette::popup_border_accent())
     };
@@ -78,6 +84,17 @@ pub(super) fn render_header(
             let url = parsed.url.clone().unwrap_or_default();
             left.extend(refs_spans(&url, false));
         }
+    } else if is_shell {
+        left.push(match parsed.cwd.as_deref() {
+            Some(cwd) => Span::styled(
+                cwd.to_string(),
+                Style::default().fg(crate::ui::palette::muted()),
+            ),
+            None => Span::styled(
+                "cwd= required",
+                Style::default().fg(crate::ui::palette::amber()),
+            ),
+        });
     } else {
         let conn = parsed
             .connection

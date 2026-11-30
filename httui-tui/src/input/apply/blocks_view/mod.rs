@@ -304,7 +304,8 @@ pub(crate) fn shift_response_subtab(app: &mut App, delta: isize) -> bool {
             let file = ws.index.files.get(sel.file_idx)?;
             let block = file.blocks.get(sel.block_idx)?;
             let on_result = (block.block_type == "http" && pane.block_region == 3)
-                || (block.block_type.starts_with("db") && pane.block_region == 2);
+                || ((block.block_type.starts_with("db") || block.block_type == "shell")
+                    && pane.block_region == 2);
             if !on_result {
                 return None;
             }
