@@ -460,10 +460,9 @@ pub enum Action {
     // so no dedicated `BlocksTabNext` / `BlocksTabPrev` variants live
     // here — both `gt`/`gT` and `Ctrl+PgDn`/`Ctrl+PgUp` re-use the
     // unified action.
-    /// `K` (vim NORMAL) / `Alt+K` (standard): show the hover-preview
-    /// popup for the `{{ref}}` token under the cursor. Resolves
-    /// against the same env vars + previous blocks the runtime uses.
-    /// No-op when the cursor isn't on a complete `{{ref}}`.
+    /// `K` (vim NORMAL) / `Alt+K` (standard): hover for the cursor —
+    /// the language server's in DOC view, the `{{ref}}` preview of the
+    /// field being edited in BLOCKS view.
     ShowRefPreview,
     Noop,
 }

@@ -8,7 +8,8 @@
 //!   one error over line 0, chars 0..4, whose message is `v<version>`.
 //!   A change whose text holds `__die__` makes it exit 3 instead; text
 //!   holding `__ask__` first sends a `workspace/configuration` request.
-//! - completion / hover / semanticTokens/full → fixed replies
+//! - completion / semanticTokens/full → fixed replies
+//! - hover → [`HOVER_MARKDOWN`], or `null` for a URI holding `nohover`
 //! - `shutdown` → null; `exit` → exit 0
 //!
 //! Mode `crash` exits 2 before reading anything.
@@ -56,7 +57,10 @@ while IFS= read -r line; do
         textDocument/completion)
           send '{"jsonrpc":"2.0","id":'"$id"',"result":[{"label":"req1","kind":6,"detail":"block alias"}]}' ;;
         textDocument/hover)
-          send '{"jsonrpc":"2.0","id":'"$id"',"result":{"contents":{"kind":"markdown","value":"**hover**"}}}' ;;
+          case "$uri" in
+            *nohover*) send '{"jsonrpc":"2.0","id":'"$id"',"result":null}' ;;
+            *) send '{"jsonrpc":"2.0","id":'"$id"',"result":{"contents":{"kind":"markdown","value":__HOVER__}}}' ;;
+          esac ;;
         textDocument/semanticTokens/full)
           send '{"jsonrpc":"2.0","id":'"$id"',"result":{"data":[0,0,3,0,1]}}' ;;
         shutdown)
@@ -70,6 +74,30 @@ done
 /// Upper bound for any wait in these tests.
 pub(super) const WAIT: Duration = Duration::from_secs(15);
 
+/// The hover the fake answers with, shaped like the real server's.
+pub(super) const HOVER_MARKDOWN: &str = "**req1.response.body** \u{2014} object\n\n\
+    - `id`: number\n- `name`: string\n\n\
+    last value: `{\"id\":42}`\n\n\
+    ```json\n{\"id\": 42}\n```\n\n\
+    _inferred from the last successful run_";
+
+/// `text` as a JSON string literal of ASCII only: the script frames
+/// replies with `${#body}`, which counts characters, not bytes, under a
+/// UTF-8 locale.
+fn ascii_json(text: &str) -> String {
+    let mut out = String::new();
+    for ch in serde_json::to_string(text).unwrap().chars() {
+        if ch.is_ascii() {
+            out.push(ch);
+        } else {
+            for unit in ch.encode_utf16(&mut [0; 2]) {
+                out.push_str(&format!("\\u{unit:04x}"));
+            }
+        }
+    }
+    out
+}
+
 pub(super) struct FakeServer {
     // Keeps the script and the log on disk for the server's lifetime.
     dir: TempDir,
@@ -78,7 +106,8 @@ pub(super) struct FakeServer {
 impl FakeServer {
     pub(super) fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("fake-lsp.sh"), SCRIPT).unwrap();
+        let script = SCRIPT.replace("__HOVER__", &ascii_json(HOVER_MARKDOWN));
+        std::fs::write(dir.path().join("fake-lsp.sh"), script).unwrap();
         Self { dir }
     }
 

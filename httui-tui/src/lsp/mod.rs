@@ -25,6 +25,7 @@
 mod cursor;
 pub mod diagnostics;
 mod host;
+mod hover;
 pub mod position;
 pub mod protocol;
 mod requests;
@@ -35,6 +36,10 @@ pub mod uri;
 mod fake_server;
 #[cfg(all(test, unix))]
 mod host_tests;
+#[cfg(all(test, unix))]
+mod hover_tests;
+#[cfg(all(test, unix))]
+mod test_harness;
 
 use httui_core::lsp::ServerEvent;
 use serde_json::Value;
@@ -47,6 +52,7 @@ pub use cursor::{cursor_diagnostic, cursor_target, request_completion, request_h
 pub use diagnostics::{Diagnostic, DiagnosticsStore, Severity};
 #[allow(unused_imports)]
 pub use host::{Backoff, Launch, LspHost, LspStatus, OpenDoc};
+pub use hover::{show_hover, HoverPopup};
 #[allow(unused_imports)]
 pub use position::{LineIndex, Position, Range};
 #[allow(unused_imports)]
@@ -128,8 +134,17 @@ pub fn start_with(
 
 /// Fold an [`LspEvent`] into `app`.
 pub fn handle_event(app: &mut App, event: LspEvent) {
+    let hover = match &event {
+        LspEvent::Reply(r) if r.kind == RequestKind::Hover => {
+            Some((r.ticket, r.outcome.as_ref().err().cloned()))
+        }
+        _ => None,
+    };
     let effect = app.lsp.handle(event);
     apply(app, effect);
+    if let Some((ticket, error)) = hover {
+        hover::on_reply(app, ticket, error);
+    }
 }
 
 /// Per-tick housekeeping: respawn a crashed server once its backoff

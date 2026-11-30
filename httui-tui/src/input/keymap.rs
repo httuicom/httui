@@ -197,7 +197,7 @@ pub fn standard_actions() -> Vec<ActionSpec> {
         // between file-tab and block-tab cycling.
         spec("blocks_tab_new", "ctrl+t", Action::BlocksTabNew),
         spec("blocks_tab_close", "ctrl+q", Action::BlocksTabClose),
-        // `K` / `Alt+K` hover-preview for `{{ref}}` under the cursor.
+        // `K` / `Alt+K` hover for the cursor (`Action::ShowRefPreview`).
         // Vim's `K` is bound directly in the normal parser (it's the
         // canonical chord); the standard binding here is what shows
         // up in Settings → Keymaps for non-vim users.

@@ -156,11 +156,15 @@ pub enum Modal {
     /// for confirm/cancel — see [`ConfirmPromptState`]. The per-flow
     /// data lives in `ConfirmPayload` so action appliers extract it.
     ConfirmPrompt(ConfirmPromptState),
-    /// `K` (vim NORMAL) / `Alt+K` (standard): hover-preview of the
-    /// `{{ref}}` under the cursor — shows the resolved value plus
-    /// where it came from (env var / block alias). Esc / q / Ctrl-C
-    /// close. Read-only, so no key gets forwarded back to the editor.
+    /// `K` (vim NORMAL) / `Alt+K` (standard) in BLOCKS view: preview
+    /// of the `{{ref}}` under the cursor of the field being edited —
+    /// the resolved value plus where it came from (env var / block
+    /// alias). Esc / q / Ctrl-C close; any other key closes and reaches
+    /// the editor.
     RefPreview(crate::ref_preview::RefPreviewState),
+    /// `K` / `Alt+K` in DOC view: the language server's hover for the
+    /// cursor. Closes like [`Modal::RefPreview`].
+    Hover(crate::lsp::HoverPopup),
 }
 
 /// Tag for the open [`Modal::Prompt`]. Carries the per-kind context
@@ -244,7 +248,7 @@ impl Modal {
             Modal::Settings(s) => settings_page_handle_key(s.capture.is_some(), key),
             Modal::BlocksUnsavedPrompt(s) => blocks_unsaved_prompt_handle_key(s, key),
             Modal::ConfirmPrompt(s) => confirm_prompt_handle_key(s, key),
-            Modal::RefPreview(_) => ref_preview_handle_key(key),
+            Modal::RefPreview(_) | Modal::Hover(_) => ref_preview_handle_key(key),
         }
     }
 

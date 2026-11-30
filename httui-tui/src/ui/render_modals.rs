@@ -171,14 +171,24 @@ pub(super) fn render_modals(
         help::render(frame, editor_area, app.config.editor.mode);
     }
 
-    // Ref hover-preview popup — opened by `K` (vim) / `Alt+K` (std)
-    // when the cursor sits inside a `{{ref}}`. Anchors at the caret
-    // cell (same source the SQL-completion popup uses) so the popup
-    // sits one row below the ref the user is hovering. Falls back to
-    // a centered overlay when no caret cell is published (DOC view).
-    // Esc / `q` / Ctrl-C close.
+    // BLOCKS ref preview — opened by `K` (vim) / `Alt+K` (std) on a
+    // `{{ref}}` in the field being edited. Anchors at the caret cell
+    // the field publishes, one row below the ref.
     if let Some(crate::modal::Modal::RefPreview(state)) = app.modal.as_ref() {
         ref_preview::render(frame, editor_area, state, popup_cursor_cell);
+    }
+
+    // DOC hover from the language server, under the caret inside the
+    // focused pane.
+    if let Some(crate::modal::Modal::Hover(popup)) = app.modal.as_ref() {
+        let (area, anchor) = block_popup_area(app, editor_area, focused_pane, popup.segment_idx);
+        let caret = match focused_pane {
+            Some(crate::ui::blocks_view::FocusedPane::Doc { area }) => {
+                hover_popup::doc_caret_cell(app, area)
+            }
+            _ => popup_cursor_cell,
+        };
+        hover_popup::render(frame, area, popup, caret, anchor);
     }
 
     // Block-template picker: centered for `gN` / `/` in DOC; opened

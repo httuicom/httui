@@ -129,11 +129,15 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     };
 
     // CompletionPopup is a passive overlay — keystrokes still flow
-    // into the underlying block, so the editor cursor must stay.
-    let modal_owns_input = app
-        .modal
-        .as_ref()
-        .is_some_and(|m| !matches!(m, crate::modal::Modal::CompletionPopup(_)));
+    // into the underlying block, so the editor cursor must stay. The
+    // hover popup describes the text under the caret, so that text
+    // keeps its focused look too.
+    let modal_owns_input = app.modal.as_ref().is_some_and(|m| {
+        !matches!(
+            m,
+            crate::modal::Modal::CompletionPopup(_) | crate::modal::Modal::Hover(_)
+        )
+    });
     let suppress_cursor = matches!(
         app.vim.mode,
         Mode::CommandLine

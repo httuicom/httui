@@ -367,7 +367,12 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
         | Action::BlocksTabClose => {
             crate::input::apply::blocks_view::apply_blocks_view(app, action)
         }
-        Action::ShowRefPreview => crate::ref_preview::show_ref_preview(app),
+        // BLOCKS fields live outside the note's source text, so the
+        // server can't be asked about them.
+        Action::ShowRefPreview if matches!(app.view(), crate::app::AppView::Blocks) => {
+            crate::ref_preview::show_ref_preview(app)
+        }
+        Action::ShowRefPreview => crate::lsp::show_hover(app),
         Action::ResultSetNext => crate::input::apply::result_set::cycle_result_set(app, 1),
         Action::ResultSetPrev => crate::input::apply::result_set::cycle_result_set(app, -1),
         Action::JumpNextBlock

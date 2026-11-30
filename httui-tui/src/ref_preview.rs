@@ -1,4 +1,6 @@
-//! `{{ref}}` hover-preview infrastructure for the BLOCKS + DOC views.
+//! `{{ref}}` preview for the BLOCKS view, whose edit fields live outside
+//! the note's source text. DOC view asks the language server instead
+//! (`lsp::show_hover`).
 //!
 //! When the user presses `K` (vim NORMAL) or `Alt+K` (standard) with
 //! the cursor sitting INSIDE a complete `{{...}}` reference, this
@@ -192,10 +194,10 @@ fn truncate_for_preview(s: &str) -> String {
     format!("{head}…")
 }
 
-/// `Action::ShowRefPreview` applier. Reads the active document
-/// (BLOCKS EDIT redirects to its field sub-doc automatically) plus
-/// the cursor, locates the `{{ref}}` under the cursor and opens the
-/// preview modal. Status-bar feedback when no ref is found so the
+/// `Action::ShowRefPreview` applier in BLOCKS view. Reads the active
+/// document (BLOCKS EDIT redirects to its field sub-doc automatically)
+/// plus the cursor, locates the `{{ref}}` under the cursor and opens
+/// the preview modal. Status-bar feedback when no ref is found so the
 /// chord doesn't feel silently dropped.
 pub fn show_ref_preview(app: &mut App) {
     let (segment_idx, offset) = match app.document().map(|d| d.cursor()) {
@@ -254,23 +256,18 @@ pub fn show_ref_preview(app: &mut App) {
     app.modal = Some(Modal::RefPreview(state));
 }
 
-/// Resolve the segment index in `pane.document` that corresponds to
-/// the block the user is currently editing (BLOCKS EDIT) or the
-/// segment the cursor is on (DOC view). Matches `completion::
+/// Segment index in `pane.document` of the block the user is editing
+/// (BLOCKS EDIT); `None` outside a field edit. Matches `completion::
 /// blocks_edit` semantics so both popups see the same "what block am
 /// I in" answer.
 fn focused_block_segment_idx(app: &App) -> Option<usize> {
-    if !matches!(app.view(), crate::app::AppView::Blocks) {
-        return None;
-    }
     app.active_pane()?.block_edit.as_ref()?;
     crate::app::selected_block_segment(app).map(|(idx, _)| idx)
 }
 
 /// The pane's `document_path` is the same `PathBuf` the runtime
-/// hands to `hydrate_segments_blocking` and the cache writer. It's
-/// relative in DOC view (set by `open_in_new_tab`) and absolute in
-/// BLOCKS EDIT (set by `enter_edit::load_and_hydrate`); the SQLite
+/// hands to `hydrate_segments_blocking` and the cache writer (absolute
+/// in BLOCKS EDIT, set by `enter_edit::load_and_hydrate`); the SQLite
 /// `block_results.file_path` column mirrors that exactly, so we hand
 /// it through untouched.
 fn pane_file_key(app: &App) -> Option<std::path::PathBuf> {
@@ -300,8 +297,8 @@ mod applier_tests {
 
     /// Build an `App` rooted at a fresh vault containing `note.md`
     /// (caller supplies the body) plus an isolated SQLite pool. The
-    /// initial active leaf carries that doc with its relative path,
-    /// mirroring the `open_in_new_tab` flow.
+    /// initial active leaf carries that doc with its relative path and
+    /// shows it in BLOCKS view, the only view this preview serves.
     async fn app_with_note(body: &str) -> (App, TempDir, TempDir) {
         let data = TempDir::new().unwrap();
         let vault = TempDir::new().unwrap();
@@ -316,6 +313,8 @@ mod applier_tests {
         if let Some(leaf) = app.active_pane_mut() {
             *leaf = Pane::new(doc, rel);
         }
+        app.set_view(AppView::Blocks);
+        app.blocks_workspace = Some(BlocksWorkspace::new(BlockIndex::build(&app.vault_path)));
         (app, data, vault)
     }
 
@@ -368,14 +367,9 @@ mod applier_tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn focused_block_segment_idx_returns_none_outside_blocks_view() {
-        let (mut app, _d, _v) = app_with_note("```http alias=a\nGET https://x\n```\n").await;
-        // DOC view → helper bails.
-        assert!(matches!(app.view(), AppView::Doc));
-        assert!(focused_block_segment_idx(&app).is_none());
-        // BLOCKS view but no block_edit → also None.
-        app.set_view(AppView::Blocks);
-        app.blocks_workspace = Some(BlocksWorkspace::new(BlockIndex::build(&app.vault_path)));
+    async fn focused_block_segment_idx_needs_a_field_edit() {
+        let (app, _d, _v) = app_with_note("```http alias=a\nGET https://x\n```\n").await;
+        assert!(matches!(app.view(), AppView::Blocks));
         assert!(focused_block_segment_idx(&app).is_none());
     }
 

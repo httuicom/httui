@@ -14,6 +14,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::JoinHandle;
 
 use super::diagnostics::{DiagnosticsStore, Published};
+use super::hover::HoverWait;
 use super::position::LineIndex;
 use super::protocol::{self, Legend};
 use super::requests::LspResults;
@@ -114,6 +115,7 @@ pub struct LspHost {
     pub(super) results: LspResults,
     pub(super) next_ticket: Ticket,
     pub(super) inflight: HashMap<(RequestKind, String), (Ticket, JoinHandle<()>)>,
+    pub(super) hover_wait: Option<HoverWait>,
     crashes: u32,
     ready_since: Option<Instant>,
     respawn_at: Option<Instant>,
@@ -134,6 +136,7 @@ impl Default for LspHost {
             results: LspResults::default(),
             next_ticket: 0,
             inflight: HashMap::new(),
+            hover_wait: None,
             crashes: 0,
             ready_since: None,
             respawn_at: None,
