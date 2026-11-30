@@ -343,3 +343,53 @@ async fn n_in_the_sidebar_picks_a_type_and_opens_the_new_block() {
         .text
         .contains("new Shell block: cmd1"));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_run_confirm_opens_by_the_block_in_the_focused_split() {
+    let (mut app, _rx, _d, _v) = app_on(NOTE).await;
+    let ctrl_w = |app: &mut App, c: char| {
+        dispatch(app, key(KeyCode::Char('w'), KeyModifiers::CONTROL));
+        dispatch(app, key(KeyCode::Char(c), KeyModifiers::NONE));
+    };
+    let (w, h) = (200u16, 40u16);
+    let confirm_at = |app: &mut App| {
+        let rows: Vec<String> = screen(app, w, h).lines().map(str::to_string).collect();
+        let y = rows
+            .iter()
+            .position(|r| r.contains("Run shell command?"))
+            .unwrap_or_else(|| panic!("no confirm:\n{}", rows.join("\n")));
+        (y, rows[y].find("Run shell command?").unwrap())
+    };
+    // DOC, split right: the confirm sits in the right pane by the block.
+    ctrl_w(&mut app, 'v');
+    ctrl_w(&mut app, 'l');
+    let first = block_indices(&app)[0];
+    cursor_on(&mut app, first);
+    dispatch(&mut app, key(KeyCode::Char('r'), KeyModifiers::NONE));
+    assert!(matches!(
+        app.modal,
+        Some(crate::modal::Modal::ConfirmPrompt(_))
+    ));
+    let (_, right) = confirm_at(&mut app);
+    dispatch(&mut app, key(KeyCode::Esc, KeyModifiers::NONE));
+    ctrl_w(&mut app, 'h');
+    cursor_on(&mut app, first);
+    dispatch(&mut app, key(KeyCode::Char('r'), KeyModifiers::NONE));
+    let (_, left) = confirm_at(&mut app);
+    assert!(right > left + (w as usize) / 4, "right {right} left {left}");
+    dispatch(&mut app, key(KeyCode::Esc, KeyModifiers::NONE));
+
+    // BLOCKS: right under the block header.
+    for c in "go".chars() {
+        dispatch(&mut app, key(KeyCode::Char(c), KeyModifiers::NONE));
+    }
+    assert_eq!(app.view(), AppView::Blocks);
+    dispatch(&mut app, key(KeyCode::Char('r'), KeyModifiers::NONE));
+    let rows: Vec<String> = screen(&mut app, w, h).lines().map(str::to_string).collect();
+    let (y, _) = confirm_at(&mut app);
+    let header = rows
+        .iter()
+        .position(|r| r.contains("hi") && r.contains("SH") && r.contains("▶ Run"))
+        .unwrap_or_else(|| panic!("no header:\n{}", rows.join("\n")));
+    assert_eq!(y, header + 1, "{}", rows.join("\n"));
+}

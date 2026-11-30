@@ -53,6 +53,42 @@ pub(crate) struct BlockAnchor {
     pub height: u16,
 }
 
+/// A `width`×`height` popup inside `area`: by the anchored block —
+/// above it when there is room in `area`, else below, left-aligned two
+/// cells in — or centered in `area` without an anchor.
+pub(crate) fn anchored_rect(
+    area: Rect,
+    width: u16,
+    height: u16,
+    anchor: Option<BlockAnchor>,
+) -> Rect {
+    let width = width.min(area.width.saturating_sub(2)).max(1);
+    let bottom = area.y.saturating_add(area.height);
+    let (x, y) = match anchor {
+        Some(a) => {
+            let max_x = area.x + area.width.saturating_sub(width);
+            let above = a.screen_top.checked_sub(height).filter(|t| *t >= area.y);
+            let below = a.screen_top.saturating_add(a.height);
+            let y = match above {
+                Some(top) => top,
+                None if below.saturating_add(height) <= bottom => below,
+                None => bottom.saturating_sub(height).max(area.y),
+            };
+            ((area.x + 2).min(max_x), y)
+        }
+        None => (
+            area.x + area.width.saturating_sub(width) / 2,
+            area.y + area.height.saturating_sub(height) / 2,
+        ),
+    };
+    Rect {
+        x,
+        y,
+        width,
+        height,
+    }
+}
+
 /// Fallback policy when a popup of fixed `(w, h)` won't fit one row
 /// below the caret. Different popups want different trade-offs:
 ///

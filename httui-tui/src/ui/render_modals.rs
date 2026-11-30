@@ -284,7 +284,14 @@ pub(super) fn render_modals(
 
     // Generic y/n confirm — painted last so it floats over anything else.
     if let Some(crate::modal::Modal::ConfirmPrompt(state)) = app.modal.as_ref() {
-        confirm_prompt::render(frame, editor_area, state);
+        use crate::app::ConfirmPayload;
+        let block = match state.payload {
+            ConfirmPayload::ShellSegment(idx) | ConfirmPayload::DbSegment(idx) => Some(idx),
+            ConfirmPayload::TableRow(_) => crate::app::selected_block_segment(app).map(|(i, _)| i),
+            _ => None,
+        };
+        let placed = block.map(|seg| block_popup_area(app, editor_area, focused_pane, seg));
+        confirm_prompt::render(frame, editor_area, state, placed);
     }
 }
 
