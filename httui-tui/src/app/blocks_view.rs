@@ -16,6 +16,8 @@ pub struct BlockMeta {
     pub alias: Option<String>,
     pub block_type: String,
     pub line_start: usize,
+    /// HTTP method (`GET`, `POST`, …); `None` for other block types.
+    pub method: Option<String>,
 }
 
 impl BlockMeta {
@@ -76,6 +78,13 @@ fn collect_files(vault: &Path, entries: &[FileEntry], out: &mut Vec<FileBlocks>)
                 alias: p.alias.clone(),
                 block_type: p.block_type.clone(),
                 line_start: p.line_start,
+                method: (p.block_type == "http").then(|| {
+                    p.params
+                        .get("method")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("GET")
+                        .to_ascii_uppercase()
+                }),
             })
             .collect();
         out.push(FileBlocks {
@@ -618,12 +627,14 @@ mod tests {
             alias: Some("login".into()),
             block_type: "http".into(),
             line_start: 5,
+            method: None,
         };
         assert_eq!(with_alias.label(), "login");
         let no_alias = BlockMeta {
             alias: None,
             block_type: "http".into(),
             line_start: 5,
+            method: None,
         };
         assert_eq!(no_alias.label(), "L6");
     }
@@ -638,6 +649,7 @@ mod tests {
                     alias: Some("q".into()),
                     block_type: "http".into(),
                     line_start: 1,
+                    method: None,
                 }],
             }],
         };

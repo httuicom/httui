@@ -16,20 +16,13 @@ pub fn render(frame: &mut Frame, area: Rect, state: &GitConflictResolverState) {
         .direction(Direction::Horizontal)
         .constraints([Constraint::Length(30), Constraint::Min(30)])
         .split(area);
+    crate::ui::modal_frame::fill_panel(frame, area);
     render_file_list(frame, outer[0], state);
     render_versions(frame, outer[1], state);
 }
 
 fn render_file_list(frame: &mut Frame, area: Rect, state: &GitConflictResolverState) {
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(crate::ui::palette::popup_border_accent()))
-        .title(Span::styled(
-            format!(" Conflicts ({}) ", state.files.len()),
-            Style::default()
-                .fg(crate::ui::palette::popup_border_accent())
-                .add_modifier(Modifier::BOLD),
-        ));
+    let block = crate::ui::modal_frame::modal_block(format!(" Conflicts ({}) ", state.files.len()));
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
@@ -46,12 +39,7 @@ fn render_file_list(frame: &mut Frame, area: Rect, state: &GitConflictResolverSt
             ]))
         })
         .collect();
-    let list = List::new(items).highlight_style(
-        Style::default()
-            .bg(Color::Yellow)
-            .fg(crate::ui::palette::popup_bg())
-            .add_modifier(Modifier::BOLD),
-    );
+    let list = List::new(items).highlight_style(crate::ui::modal_frame::selected_row());
     let mut s = ListState::default();
     if !state.files.is_empty() {
         s.select(Some(state.selected_file.min(state.files.len() - 1)));
@@ -60,9 +48,7 @@ fn render_file_list(frame: &mut Frame, area: Rect, state: &GitConflictResolverSt
 }
 
 fn render_versions(frame: &mut Frame, area: Rect, state: &GitConflictResolverState) {
-    let outer_block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(crate::ui::palette::muted()));
+    let outer_block = crate::ui::modal_frame::modal_block("");
     let inner = outer_block.inner(area);
     frame.render_widget(outer_block, area);
 
@@ -91,21 +77,7 @@ fn render_versions(frame: &mut Frame, area: Rect, state: &GitConflictResolverSta
     render_column(frame, cols[1], "2 — ours", &ours_body, Color::Yellow);
     render_column(frame, cols[2], "3 — theirs", &theirs_body, Color::Green);
 
-    let hint = Line::from(vec![
-        Span::styled(
-            " [1] ",
-            Style::default().fg(crate::ui::palette::popup_key_label()),
-        ),
-        Span::raw("base   "),
-        Span::styled("[2] ", Style::default().fg(Color::Yellow)),
-        Span::raw("ours   "),
-        Span::styled("[3] ", Style::default().fg(Color::Green)),
-        Span::raw("theirs   "),
-        Span::styled("[j/k] ", Style::default().fg(Color::Gray)),
-        Span::raw("file   "),
-        Span::styled("[Esc] ", Style::default().fg(Color::Gray)),
-        Span::raw("close"),
-    ]);
+    let hint = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::CONFLICT_RESOLVER);
     frame.render_widget(Paragraph::new(hint), hints_area);
 }
 
@@ -189,9 +161,9 @@ mod tests {
     fn paints_hint_row_with_keyboard_shortcuts() {
         let state = GitConflictResolverState::new(vec!["a.md".into()]);
         let text = render_to_text(&state, 150, 14);
-        assert!(text.contains("[1]"));
-        assert!(text.contains("[2]"));
-        assert!(text.contains("[3]"));
-        assert!(text.contains("[Esc]"));
+        assert!(text.contains("1 base"));
+        assert!(text.contains("2 ours"));
+        assert!(text.contains("3 theirs"));
+        assert!(text.contains("Esc/q close"));
     }
 }

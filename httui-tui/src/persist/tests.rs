@@ -429,6 +429,7 @@ fn block_matches_prefers_alias_then_line_start() {
         alias: Some("login".into()),
         block_type: "http".into(),
         line_start: 5,
+        method: None,
     };
     let key = |alias: Option<&str>, line_start| BlockKey {
         alias: alias.map(Into::into),
@@ -441,6 +442,7 @@ fn block_matches_prefers_alias_then_line_start() {
         alias: None,
         block_type: "http".into(),
         line_start: 7,
+        method: None,
     };
     assert!(block_matches(&bare, &key(None, 7)));
     assert!(!block_matches(&bare, &key(None, 8)));

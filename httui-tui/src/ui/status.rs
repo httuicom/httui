@@ -226,9 +226,10 @@ pub fn render_status_bar(frame: &mut Frame, area: Rect, app: &App) {
         // Push the version tail flush-right so the mode/context group on
         // the left gets room to breathe instead of all crowding the edge.
         let right = blocks_view_status_tail();
-        let left_w: usize = spans.iter().map(|s| s.content.chars().count()).sum();
         let right_w: usize = right.iter().map(|s| s.content.chars().count()).sum();
         let total = area.width as usize;
+        push_key_hints(&mut spans, app, total.saturating_sub(right_w));
+        let left_w: usize = spans.iter().map(|s| s.content.chars().count()).sum();
         if total > left_w + right_w {
             spans.push(Span::raw(" ".repeat(total - left_w - right_w)));
         }
@@ -241,6 +242,27 @@ pub fn render_status_bar(frame: &mut Frame, area: Rect, app: &App) {
     }
     let line = Line::from(spans);
     frame.render_widget(Paragraph::new(line), area);
+}
+
+/// Append the BLOCKS key hints (`Tab region  Enter edit  r run …`) while
+/// the line stays within `budget` columns, dropping the ones that don't
+/// fit from the end.
+fn push_key_hints(spans: &mut Vec<Span<'static>>, app: &App, budget: usize) {
+    let mut used: usize = spans.iter().map(|s| s.content.chars().count()).sum();
+    let key_style = Style::default().fg(crate::ui::palette::secondary());
+    let label_style = Style::default().fg(crate::ui::palette::muted());
+    let mut sep = "   ";
+    for (key, label) in crate::ui::blocks_hints::blocks_key_hints(app) {
+        let w = sep.chars().count() + key.chars().count() + 1 + label.chars().count();
+        if used + w >= budget {
+            break;
+        }
+        spans.push(Span::raw(sep));
+        spans.push(Span::styled(key, key_style));
+        spans.push(Span::styled(format!(" {label}"), label_style));
+        used += w;
+        sep = "  ";
+    }
 }
 
 /// Trailing status segment for BLOCKS view — just the binary version.

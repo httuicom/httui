@@ -9,9 +9,9 @@
 
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
-    style::{Color, Modifier, Style},
+    style::{Color, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, List, ListItem, ListState, Paragraph},
+    widgets::{List, ListItem, ListState, Paragraph},
     Frame,
 };
 
@@ -39,33 +39,14 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &VaultPickerState) {
         .bg(crate::ui::palette::popup_bg())
         .fg(crate::ui::palette::foreground());
 
-    {
-        let buf = frame.buffer_mut();
-        for y in popup.y..popup.y.saturating_add(popup.height) {
-            for x in popup.x..popup.x.saturating_add(popup.width) {
-                if let Some(cell) = buf.cell_mut((x, y)) {
-                    cell.set_symbol(" ");
-                    cell.set_style(bg_style);
-                }
-            }
-        }
-    }
+    crate::ui::modal_frame::fill_panel(frame, popup);
 
     let title = format!(
         " Pick vault · {}/{} ",
         state.selected + 1,
         state.entries.len()
     );
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .border_type(ratatui::widgets::BorderType::Rounded)
-        .title(title)
-        .style(bg_style)
-        .border_style(
-            Style::default()
-                .fg(crate::ui::palette::border())
-                .bg(crate::ui::palette::popup_bg()),
-        );
+    let outer = crate::ui::modal_frame::modal_block(title);
     let inner = outer.inner(popup);
     frame.render_widget(outer, popup);
 
@@ -103,49 +84,26 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &VaultPickerState) {
             ]))
         })
         .collect();
-    let list = List::new(items).style(bg_style).highlight_style(
-        Style::default()
-            .bg(super::palette::selection_bg())
-            .fg(crate::ui::palette::foreground())
-            .add_modifier(Modifier::BOLD),
-    );
+    let list = List::new(items)
+        .style(bg_style)
+        .highlight_style(crate::ui::modal_frame::selected_row());
     let mut list_state = ListState::default();
     list_state.select(Some(
         state.selected.min(state.entries.len().saturating_sub(1)),
     ));
     frame.render_stateful_widget(list, body_area, &mut list_state);
 
-    // Minimal hint footer: bold accent key, dim label, `·` separator.
-    // No coloured background blocks — they read as noise once you
-    // have 4+ chips on screen.
-    let key_style = Style::default()
-        .fg(crate::ui::palette::accent())
-        .add_modifier(Modifier::BOLD);
-    let label_style = Style::default().fg(crate::ui::palette::muted());
-    let sep_style = Style::default().fg(crate::ui::palette::muted());
-    let hint = |pairs: &[(&str, &str)]| {
-        let mut spans: Vec<Span<'static>> = Vec::with_capacity(pairs.len() * 4);
-        for (i, (key, label)) in pairs.iter().enumerate() {
-            if i > 0 {
-                spans.push(Span::styled("  ·  ".to_string(), sep_style));
-            }
-            spans.push(Span::styled((*key).to_string(), key_style));
-            spans.push(Span::raw(" "));
-            spans.push(Span::styled((*label).to_string(), label_style));
-        }
-        Line::from(spans)
-    };
-
     frame.render_widget(
-        Paragraph::new(hint(&[("n", "new"), ("c", "clone"), ("o", "open")])).style(bg_style),
+        Paragraph::new(crate::ui::modal_frame::hint_line(
+            crate::ui::modal_hints::VAULT_PICKER_VERBS,
+        ))
+        .style(bg_style),
         verbs_area,
     );
     frame.render_widget(
-        Paragraph::new(hint(&[
-            ("jk", "navigate"),
-            ("Enter", "switch"),
-            ("Esc", "close"),
-        ]))
+        Paragraph::new(crate::ui::modal_frame::hint_line(
+            crate::ui::modal_hints::VAULT_PICKER,
+        ))
         .style(bg_style),
         nav_area,
     );

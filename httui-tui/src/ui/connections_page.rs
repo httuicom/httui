@@ -9,7 +9,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Wrap},
+    widgets::{List, ListItem, ListState, Paragraph, Wrap},
     Frame,
 };
 
@@ -35,29 +35,10 @@ pub fn render(
         .bg(crate::ui::palette::popup_bg())
         .fg(crate::ui::palette::foreground());
 
-    // Hard-fill so editor content underneath doesn't bleed through.
-    {
-        let buf = frame.buffer_mut();
-        for y in area.y..area.y.saturating_add(area.height) {
-            for x in area.x..area.x.saturating_add(area.width) {
-                if let Some(cell) = buf.cell_mut((x, y)) {
-                    cell.set_symbol(" ");
-                    cell.set_style(bg_style);
-                }
-            }
-        }
-    }
+    crate::ui::modal_frame::fill_panel(frame, area);
 
     let title = format!(" Connections · {} ", state.connections.len());
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .title(title)
-        .style(bg_style)
-        .border_style(
-            Style::default()
-                .fg(Color::LightBlue)
-                .bg(crate::ui::palette::popup_bg()),
-        );
+    let outer = crate::ui::modal_frame::modal_block(title);
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
 
@@ -154,13 +135,8 @@ fn render_sidebar(
 
     let list = List::new(items)
         .style(bg)
-        .highlight_style(
-            Style::default()
-                .bg(crate::ui::palette::selection_bg())
-                .fg(crate::ui::palette::foreground())
-                .add_modifier(Modifier::BOLD),
-        )
-        .highlight_symbol("▌");
+        .highlight_style(crate::ui::modal_frame::selected_row())
+        .highlight_symbol("");
 
     let mut list_state = ListState::default();
     list_state.select(Some(state.selected));
@@ -435,13 +411,8 @@ fn centered_rect(area: Rect) -> Rect {
 }
 
 fn render_hint(frame: &mut Frame, area: Rect, _bg: Style) {
-    let hint = " jk nav · n/e/t/D · o set · O clear · Esc close ";
-    let para = Paragraph::new(Span::styled(
-        hint,
-        Style::default()
-            .fg(crate::ui::palette::muted())
-            .bg(crate::ui::palette::popup_bg())
-            .add_modifier(Modifier::ITALIC),
+    let para = Paragraph::new(crate::ui::modal_frame::hint_line(
+        crate::ui::modal_hints::CONNECTIONS_PAGE,
     ));
     frame.render_widget(para, area);
 }
@@ -640,10 +611,9 @@ mod tests {
             ..Default::default()
         };
         let text = render_page(&state, 80, 24);
-        assert!(text.contains("jk nav"));
-        assert!(text.contains("Esc close"));
-        assert!(text.contains("o set"));
-        assert!(text.contains("O clear"));
+        assert!(text.contains("n new"));
+        assert!(text.contains("Esc/q close"), "{text}");
+        assert!(text.contains("o/O override"));
     }
 
     #[test]

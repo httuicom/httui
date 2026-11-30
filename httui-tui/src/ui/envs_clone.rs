@@ -1,18 +1,18 @@
 //! V4 P5 (2026-05-23): clone-env form renderer. Extraído de
 //! `ui/envs_page.rs` pra respeitar size limit do DoD. Reusa
-//! `truncate`/`fill`/`centered` do `envs_page` (pub(super)).
+//! `truncate`/`centered` do `envs_page` (pub(super)).
 
 use ratatui::{
     layout::Rect,
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Wrap},
+    widgets::{List, ListItem, ListState, Paragraph, Wrap},
     Frame,
 };
 
 use crate::app::{EnvCloneFormFocus, EnvCloneFormState};
 
-use super::envs_page::{centered, fill, truncate};
+use super::envs_page::{centered, truncate};
 
 /// Clone-env form. Layout = nome (1 linha) + checklist de vars
 /// (scroll); focus visible no campo ativo. Retorna posição do cursor
@@ -27,18 +27,9 @@ pub fn render_env_clone_form(
     let bg = Style::default()
         .bg(crate::ui::palette::popup_bg())
         .fg(crate::ui::palette::foreground());
-    fill(frame, area, bg);
+    crate::ui::modal_frame::fill_panel(frame, area);
     let title = format!(" Clone env · from {} ", state.source);
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .border_type(ratatui::widgets::BorderType::Rounded)
-        .title(title)
-        .style(bg)
-        .border_style(
-            Style::default()
-                .fg(crate::ui::palette::popup_border_accent())
-                .bg(crate::ui::palette::popup_bg()),
-        );
+    let outer = crate::ui::modal_frame::modal_block(title);
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
 
@@ -127,12 +118,9 @@ pub fn render_env_clone_form(
                 .add_modifier(Modifier::BOLD),
         )));
     }
-    footer_lines.push(Line::from(Span::styled(
-        " Tab next · space toggle · a all/none · Enter clone · Esc cancel",
-        Style::default()
-            .fg(crate::ui::palette::muted())
-            .add_modifier(Modifier::ITALIC),
-    )));
+    footer_lines.push(crate::ui::modal_frame::hint_line(
+        crate::ui::modal_hints::ENV_CLONE,
+    ));
     let footer_area = Rect {
         x: inner_pad.x,
         y: list_y.saturating_add(list_h),
@@ -207,17 +195,14 @@ fn render_clone_var_list(frame: &mut Frame, area: Rect, state: &EnvCloneFormStat
         })
         .collect();
     let highlight = if focused {
-        Style::default()
-            .bg(crate::ui::palette::selection_bg())
-            .fg(crate::ui::palette::foreground())
-            .add_modifier(Modifier::BOLD)
+        crate::ui::modal_frame::selected_row()
     } else {
-        Style::default()
+        crate::ui::modal_frame::selected_row_unfocused()
     };
     let list = List::new(items)
         .style(Style::default().bg(crate::ui::palette::popup_bg()))
         .highlight_style(highlight)
-        .highlight_symbol(if focused { "▌" } else { " " });
+        .highlight_symbol("");
     let mut ls = ListState::default();
     ls.select(Some(state.selected_var));
     frame.render_stateful_widget(list, area, &mut ls);

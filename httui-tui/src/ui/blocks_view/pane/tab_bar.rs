@@ -166,13 +166,8 @@ fn resolve_label(
     let Some(block) = file.blocks.get(sel.block_idx) else {
         return (String::new(), "untitled".to_string());
     };
-    let method = if block.block_type == "http" {
-        // Method isn't carried in BlockMeta — show kind label until the
-        // index grows a method field. Tab bars still serve their main
-        // purpose (alias + active highlight) without it.
-        "HTTP".to_string()
-    } else if block.block_type.starts_with("db") {
-        "SQL".to_string()
+    let method = if block.block_type == "http" || block.block_type.starts_with("db") {
+        crate::ui::tree::kind_label(&block.block_type, block.method.as_deref()).0
     } else {
         String::new()
     };
@@ -201,6 +196,7 @@ mod tests {
                 alias: Some(alias.to_string()),
                 block_type: ty.to_string(),
                 line_start: 0,
+                method: None,
             })
             .collect();
         let file = FileBlocks {
@@ -247,6 +243,8 @@ mod tests {
                 visual_overlay: None,
                 running: None,
                 popup_cursor_cell: &mut cell,
+                layout: Default::default(),
+                run_key: "r".into(),
             };
             render_tab_bar(f, area, pane, true, &ctx);
         })

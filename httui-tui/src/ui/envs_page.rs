@@ -5,7 +5,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Wrap},
+    widgets::{List, ListItem, ListState, Paragraph, Wrap},
     Frame,
 };
 
@@ -16,10 +16,7 @@ const POPUP_HEIGHT: u16 = 30;
 
 pub fn render(frame: &mut Frame, editor_area: Rect, state: &EnvsPageState) -> Option<(u16, u16)> {
     let area = centered(editor_area, POPUP_WIDTH, POPUP_HEIGHT);
-    let bg = Style::default()
-        .bg(crate::ui::palette::popup_bg())
-        .fg(crate::ui::palette::foreground());
-    fill(frame, area, bg);
+    crate::ui::modal_frame::fill_panel(frame, area);
     let title = if state.envs.is_empty() {
         " Variables · no envs ".to_string()
     } else {
@@ -29,16 +26,7 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &EnvsPageState) -> Op
             state.vars.len()
         )
     };
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .border_type(ratatui::widgets::BorderType::Rounded)
-        .title(title)
-        .style(bg)
-        .border_style(
-            Style::default()
-                .fg(crate::ui::palette::border())
-                .bg(crate::ui::palette::popup_bg()),
-        );
+    let outer = crate::ui::modal_frame::modal_block(title);
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
 
@@ -151,17 +139,14 @@ fn render_env_list(frame: &mut Frame, area: Rect, state: &EnvsPageState) {
         })
         .collect();
     let highlight = if focused {
-        Style::default()
-            .bg(crate::ui::palette::selection_bg())
-            .fg(crate::ui::palette::foreground())
-            .add_modifier(Modifier::BOLD)
+        crate::ui::modal_frame::selected_row()
     } else {
-        Style::default()
+        crate::ui::modal_frame::selected_row_unfocused()
     };
     let list = List::new(items)
         .style(Style::default().bg(crate::ui::palette::popup_bg()))
         .highlight_style(highlight)
-        .highlight_symbol(if focused { "▌" } else { " " });
+        .highlight_symbol("");
     let mut ls = ListState::default();
     ls.select(Some(state.selected_env));
     frame.render_stateful_widget(list, area, &mut ls);
@@ -217,35 +202,28 @@ fn render_var_table(frame: &mut Frame, area: Rect, state: &EnvsPageState) {
         })
         .collect();
     let highlight = if focused {
-        Style::default()
-            .bg(crate::ui::palette::selection_bg())
-            .fg(crate::ui::palette::foreground())
-            .add_modifier(Modifier::BOLD)
+        crate::ui::modal_frame::selected_row()
     } else {
-        Style::default()
+        crate::ui::modal_frame::selected_row_unfocused()
     };
     let list = List::new(items)
         .style(Style::default().bg(crate::ui::palette::popup_bg()))
         .highlight_style(highlight)
-        .highlight_symbol(if focused { "▌" } else { " " });
+        .highlight_symbol("");
     let mut ls = ListState::default();
     ls.select(Some(state.selected_var));
     frame.render_stateful_widget(list, area, &mut ls);
 }
 
 fn render_hint(frame: &mut Frame, area: Rect, focus: EnvsPaneFocus) {
-    let body = match focus {
-        EnvsPaneFocus::Envs => " Tab vars · j/k · 1-9 activate · a activate · n new · e edit · c clone · D delete · Esc ",
-        EnvsPaneFocus::Vars => " Tab envs · j/k · n new var · e edit · D delete · Esc ",
+    let hints = match focus {
+        EnvsPaneFocus::Envs => crate::ui::modal_hints::ENVS_PAGE_ENVS,
+        EnvsPaneFocus::Vars => crate::ui::modal_hints::ENVS_PAGE_VARS,
     };
-    let p = Paragraph::new(Span::styled(
-        body,
-        Style::default()
-            .fg(crate::ui::palette::muted())
-            .bg(crate::ui::palette::popup_bg())
-            .add_modifier(Modifier::ITALIC),
-    ));
-    frame.render_widget(p, area);
+    frame.render_widget(
+        Paragraph::new(crate::ui::modal_frame::hint_line(hints)),
+        area,
+    );
 }
 
 pub(super) fn truncate(s: &str, n: usize) -> String {
@@ -253,18 +231,6 @@ pub(super) fn truncate(s: &str, n: usize) -> String {
         s.to_string()
     } else {
         s.chars().take(n.saturating_sub(1)).collect::<String>() + "…"
-    }
-}
-
-pub(super) fn fill(frame: &mut Frame, area: Rect, style: Style) {
-    let buf = frame.buffer_mut();
-    for y in area.y..area.y.saturating_add(area.height) {
-        for x in area.x..area.x.saturating_add(area.width) {
-            if let Some(c) = buf.cell_mut((x, y)) {
-                c.set_symbol(" ");
-                c.set_style(style);
-            }
-        }
     }
 }
 
@@ -303,22 +269,13 @@ pub fn render_env_form(
     let bg = Style::default()
         .bg(crate::ui::palette::popup_bg())
         .fg(crate::ui::palette::foreground());
-    fill(frame, area, bg);
+    crate::ui::modal_frame::fill_panel(frame, area);
     let title = if state.editing.is_some() {
         " Rename env "
     } else {
         " New env "
     };
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .border_type(ratatui::widgets::BorderType::Rounded)
-        .title(title)
-        .style(bg)
-        .border_style(
-            Style::default()
-                .fg(crate::ui::palette::popup_border_accent())
-                .bg(crate::ui::palette::popup_bg()),
-        );
+    let outer = crate::ui::modal_frame::modal_block(title);
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
     let mut lines = vec![
@@ -353,12 +310,9 @@ pub fn render_env_form(
         )));
         lines.push(Line::from(""));
     }
-    lines.push(Line::from(Span::styled(
-        " Enter save · Esc cancel",
-        Style::default()
-            .fg(crate::ui::palette::muted())
-            .add_modifier(Modifier::ITALIC),
-    )));
+    lines.push(crate::ui::modal_frame::hint_line(
+        crate::ui::modal_hints::FORM_FIELD,
+    ));
     let p = Paragraph::new(lines).style(bg);
     let inner_pad = Rect {
         x: inner.x + 1,
@@ -398,22 +352,13 @@ pub fn render_var_form(
     let bg = Style::default()
         .bg(crate::ui::palette::popup_bg())
         .fg(crate::ui::palette::foreground());
-    fill(frame, area, bg);
+    crate::ui::modal_frame::fill_panel(frame, area);
     let title = if state.editing.is_some() {
         format!(" Edit var · {} ", state.env_name)
     } else {
         format!(" New var in {} ", state.env_name)
     };
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .border_type(ratatui::widgets::BorderType::Rounded)
-        .title(title)
-        .style(bg)
-        .border_style(
-            Style::default()
-                .fg(crate::ui::palette::popup_border_accent())
-                .bg(crate::ui::palette::popup_bg()),
-        );
+    let outer = crate::ui::modal_frame::modal_block(title);
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
 
@@ -499,12 +444,9 @@ pub fn render_var_form(
         )));
     }
     lines.push(Line::from(""));
-    lines.push(Line::from(Span::styled(
-        " Tab next · Enter save · Esc cancel",
-        Style::default()
-            .fg(crate::ui::palette::muted())
-            .add_modifier(Modifier::ITALIC),
-    )));
+    lines.push(crate::ui::modal_frame::hint_line(
+        crate::ui::modal_hints::FORM_FIELDS,
+    ));
     // No wrap: each field keeps its row; long values pan inside it.
     let p = Paragraph::new(lines).style(bg);
     let inner_pad = Rect {
@@ -541,17 +483,8 @@ fn confirm_popup(frame: &mut Frame, editor_area: Rect, title: &str, prompt: &str
     let bg = Style::default()
         .bg(crate::ui::palette::popup_bg())
         .fg(crate::ui::palette::foreground());
-    fill(frame, area, bg);
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .border_type(ratatui::widgets::BorderType::Rounded)
-        .title(title.to_string())
-        .style(bg)
-        .border_style(
-            Style::default()
-                .fg(Color::LightRed)
-                .bg(crate::ui::palette::popup_bg()),
-        );
+    crate::ui::modal_frame::fill_panel(frame, area);
+    let outer = crate::ui::modal_frame::modal_block(title.to_string());
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
     let lines = vec![
@@ -612,7 +545,7 @@ mod tests {
         let line: String = (0..80)
             .map(|x| buf.cell((x, 0)).unwrap().symbol().to_string())
             .collect();
-        assert!(line.contains("1-9 activate"), "hint envs sem 1-9: {line:?}");
+        assert!(line.contains("1-9/a activate"), "{line:?}");
     }
 
     #[test]

@@ -9,7 +9,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, List, ListItem, ListState, Paragraph},
+    widgets::{List, ListItem, ListState, Paragraph},
     Frame,
 };
 
@@ -28,30 +28,11 @@ pub fn render(
         .bg(crate::ui::palette::popup_bg())
         .fg(crate::ui::palette::foreground());
 
-    {
-        let buf = frame.buffer_mut();
-        for y in popup.y..popup.y.saturating_add(popup.height) {
-            for x in popup.x..popup.x.saturating_add(popup.width) {
-                if let Some(cell) = buf.cell_mut((x, y)) {
-                    cell.set_symbol(" ");
-                    cell.set_style(bg_style);
-                }
-            }
-        }
-    }
+    crate::ui::modal_frame::fill_panel(frame, popup);
 
     let pending = state.items.iter().filter(|r| !r.saved).count();
     let title = format!(" Pending secrets · {pending}/{} ", state.items.len());
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .border_type(ratatui::widgets::BorderType::Rounded)
-        .title(title)
-        .style(bg_style)
-        .border_style(
-            Style::default()
-                .fg(crate::ui::palette::border())
-                .bg(crate::ui::palette::popup_bg()),
-        );
+    let outer = crate::ui::modal_frame::modal_block(title);
     let inner = outer.inner(popup);
     frame.render_widget(outer, popup);
 
@@ -95,12 +76,9 @@ pub fn render(
             ]))
         })
         .collect();
-    let list = List::new(items).style(bg_style).highlight_style(
-        Style::default()
-            .bg(super::palette::selection_bg())
-            .fg(crate::ui::palette::foreground())
-            .add_modifier(Modifier::BOLD),
-    );
+    let list = List::new(items)
+        .style(bg_style)
+        .highlight_style(crate::ui::modal_frame::selected_row());
     let mut list_state = ListState::default();
     list_state.select(Some(
         state.selected.min(state.items.len().saturating_sub(1)),
@@ -160,29 +138,10 @@ pub fn render(
     };
     frame.render_widget(value_widget, value_input_area);
 
-    let chip_key = Style::default()
-        .bg(Color::LightMagenta)
-        .fg(crate::ui::palette::popup_bg())
-        .add_modifier(Modifier::BOLD);
-    let chip_label = Style::default().fg(Color::Gray);
     let footer = if state.editing {
-        Line::from(vec![
-            Span::styled(" Enter ", chip_key),
-            Span::styled(" save   ", chip_label),
-            Span::styled(" Esc ", chip_key),
-            Span::styled(" cancel ", chip_label),
-        ])
+        crate::ui::modal_frame::hint_line(crate::ui::modal_hints::FORM_FIELD)
     } else {
-        Line::from(vec![
-            Span::styled(" jk ", chip_key),
-            Span::styled(" navigate   ", chip_label),
-            Span::styled(" Enter ", chip_key),
-            Span::styled(" edit   ", chip_label),
-            Span::styled(" s ", chip_key),
-            Span::styled(" skip   ", chip_label),
-            Span::styled(" Esc ", chip_key),
-            Span::styled(" close ", chip_label),
-        ])
+        crate::ui::modal_frame::hint_line(crate::ui::modal_hints::MISSING_SECRETS)
     };
     frame.render_widget(Paragraph::new(footer).style(bg_style), footer_area);
 
@@ -286,7 +245,7 @@ mod tests {
         assert!(painted.contains("Pending secrets"));
         assert!(painted.contains("API_TOKEN"));
         assert!(painted.contains("DB_PWD"));
-        assert!(painted.contains("navigate"));
+        assert!(painted.contains("j/k move"));
     }
 
     #[test]

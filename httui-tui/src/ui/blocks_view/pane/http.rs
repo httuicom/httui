@@ -15,20 +15,32 @@ pub(super) fn render_http_regions(
     block: &BlockMeta,
     ctx: &mut BlocksRenderCtx<'_>,
 ) {
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Min(3), Constraint::Min(3)])
-        .split(area);
+    let body_rows = pane
+        .block_edit
+        .as_ref()
+        .filter(|e| matches!(e.field, EditField::HttpBody))
+        .map(|e| e.current_text().split('\n').count())
+        .unwrap_or_else(|| parsed.body.lines().count());
+    let input_rows = parsed
+        .headers
+        .len()
+        .max(parsed.params.len())
+        .max(body_rows)
+        .max(1) as u16;
+    let (req_area, resp_area) =
+        super::super::layout::split_regions(frame, area, ctx.layout, input_rows);
+    let chunks = [req_area, resp_area];
 
-    // Request region: accent rail + a Headers│Body tab row. The active
-    // tab follows the focused region (1=Headers, 2=Body); when focus is
-    // elsewhere (URL, Response) the card keeps showing the last tab
-    // the user visited instead of snapping back to Headers.
+    // Request region: Params │ Headers │ Body. Headers and Body follow
+    // their regions (1, 2). Params are the URL's query, so focus on the
+    // URL line (0) shows them when there are any; otherwise the card
+    // keeps the last tab the user visited.
     let req_focused = pane_focused && (region == 1 || region == 2);
     let active_cell = match region {
-        1 => 0,
-        2 => 1,
-        _ => pane.block_req_tab.min(1),
+        0 if !parsed.params.is_empty() => 0,
+        1 => 1,
+        2 => 2,
+        _ => 1 + pane.block_req_tab.min(1),
     };
     let inner = region_frame(frame, chunks[0], req_focused);
     if inner.width > 0 && inner.height > 0 {
@@ -40,12 +52,23 @@ pub(super) fn render_http_regions(
             frame,
             parts[0],
             "Request",
-            &["Headers".to_string(), "Body".to_string()],
+            &[
+                TabCell::counted("Params", parsed.params.len()),
+                TabCell::counted("Headers", parsed.headers.len()),
+                TabCell {
+                    label: "Body".into(),
+                    detail: body_hint(parsed),
+                    empty: parsed.body.trim().is_empty(),
+                },
+            ],
             active_cell,
             req_focused,
+            Vec::new(),
         );
         if parts[1].height > 0 {
-            if active_cell == 1 {
+            if active_cell == 0 {
+                render_params_rows(frame, parts[1], &parsed.params);
+            } else if active_cell == 2 {
                 let body_caret = render_multiline_region(
                     frame,
                     parts[1],
@@ -79,6 +102,7 @@ pub(super) fn render_http_regions(
     render_http_response_region(
         frame,
         chunks[1],
+        parsed,
         pane_focused && region == 3,
         file,
         block,
@@ -88,6 +112,110 @@ pub(super) fn render_http_regions(
     );
 }
 
+/// `json` / `xml` / `form` / `text` for a non-empty body: from an
+/// enabled `Content-Type` header, else from the body's first char.
+pub(super) fn body_hint(parsed: &ParsedView) -> Option<String> {
+    let body = parsed.body.trim();
+    if body.is_empty() {
+        return None;
+    }
+    let content_type = parsed
+        .headers
+        .iter()
+        .find(|(k, _, enabled)| *enabled && k.eq_ignore_ascii_case("content-type"))
+        .map(|(_, v, _)| v.to_ascii_lowercase())
+        .unwrap_or_default();
+    let hint = if content_type.contains("json") {
+        "json"
+    } else if content_type.contains("xml") {
+        "xml"
+    } else if content_type.contains("x-www-form-urlencoded") {
+        "form"
+    } else if body.starts_with(['{', '[']) {
+        "json"
+    } else {
+        "text"
+    };
+    Some(hint.to_string())
+}
+
+/// Response sub-tabs. With a result, Headers / Cookies carry their
+/// count and dim when empty; before a run every tab is dimmed.
+pub(super) fn response_tab_cells(
+    variants: &[crate::app::ResultPanelTab],
+    result: Option<&serde_json::Value>,
+) -> Vec<TabCell> {
+    use crate::app::ResultPanelTab;
+    let count = |key: &str| {
+        result.and_then(|r| r.get(key)).map_or(0, |v| match v {
+            serde_json::Value::Array(a) => a.len(),
+            serde_json::Value::Object(o) => o.len(),
+            _ => 0,
+        })
+    };
+    variants
+        .iter()
+        .map(|t| {
+            let label = t.label_for("http");
+            match (t, result) {
+                (_, None) => TabCell::plain(label).dimmed(true),
+                (ResultPanelTab::Messages, Some(_)) => TabCell::counted(label, count("headers")),
+                (ResultPanelTab::Plan, Some(_)) => TabCell::counted(label, count("cookies")),
+                _ => TabCell::plain(label),
+            }
+        })
+        .collect()
+}
+
+/// Query parameters, read-only: `[x] key  value` rows aligned like
+/// Headers. They are edited on the URL (`?k=v`) or in DOC view.
+pub(super) fn render_params_rows(
+    frame: &mut Frame,
+    inner: Rect,
+    params: &[(String, String, bool)],
+) {
+    let muted = Style::default().fg(crate::ui::palette::muted());
+    if params.is_empty() {
+        let line = Line::from(Span::styled("  (no query params)", muted));
+        frame.render_widget(Paragraph::new(line), inner);
+        return;
+    }
+    let key_w = params
+        .iter()
+        .map(|(k, _, _)| k.chars().count())
+        .max()
+        .unwrap_or(0)
+        .max(8);
+    let lines: Vec<Line<'static>> = params
+        .iter()
+        .map(|(k, v, enabled)| {
+            let marker = if *enabled { "[x] " } else { "[ ] " };
+            let mut spans = vec![
+                Span::styled(marker, muted),
+                Span::styled(
+                    format!("{k:<key_w$}"),
+                    if *enabled {
+                        Style::default()
+                    } else {
+                        muted.add_modifier(Modifier::CROSSED_OUT)
+                    },
+                ),
+                Span::raw("  "),
+            ];
+            if *enabled {
+                spans.extend(refs_spans(v, false));
+            } else {
+                spans.push(Span::styled(
+                    v.clone(),
+                    muted.add_modifier(Modifier::CROSSED_OUT),
+                ));
+            }
+            Line::from(spans)
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(lines), inner);
+}
+
 /// `[3] RESPONSE` — tab strip (Body / Headers / Cookies / Timing / Raw)
 /// over the shared `ResultPanelTab`; content is delegated to the DOC
 /// view's `render_http_response_panel` so highlighting is identical.
@@ -95,6 +223,7 @@ pub(super) fn render_http_regions(
 fn render_http_response_region(
     frame: &mut Frame,
     area: Rect,
+    parsed: &ParsedView,
     focused: bool,
     file: &FileBlocks,
     block: &BlockMeta,
@@ -114,17 +243,27 @@ fn render_http_response_region(
         .copied()
         .unwrap_or(crate::app::ResultPanelTab::Result);
     let variants = crate::app::ResultPanelTab::variants_for("http");
-    let labels: Vec<String> = variants
-        .iter()
-        .map(|t| t.label_for("http").to_string())
-        .collect();
+    let labels = response_tab_cells(variants, parsed.cached_json.as_ref());
     let active_cell = variants.iter().position(|t| *t == tab).unwrap_or(0);
 
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(1), Constraint::Min(0)])
         .split(inner);
-    render_region_tabs(frame, chunks[0], "Response", &labels, active_cell, focused);
+    let status = if running.is_some() {
+        Vec::new()
+    } else {
+        run_status::run_status_spans(parsed, true)
+    };
+    render_region_tabs(
+        frame,
+        chunks[0],
+        "Response",
+        &labels,
+        active_cell,
+        focused,
+        status,
+    );
     if chunks[1].height == 0 {
         return;
     }
@@ -142,7 +281,7 @@ fn render_http_response_region(
             );
         }
         _ => {
-            frame.render_widget(Paragraph::new("(no response — press r to run)"), chunks[1]);
+            paint_not_run(frame, chunks[1], "response", &ctx.run_key);
         }
     }
 }

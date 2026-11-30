@@ -14,10 +14,16 @@ pub(super) fn render_db_regions(
     block: &BlockMeta,
     ctx: &mut BlocksRenderCtx<'_>,
 ) {
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Min(3), Constraint::Min(3)])
-        .split(area);
+    let input_rows = pane
+        .block_edit
+        .as_ref()
+        .filter(|e| matches!(e.field, EditField::DbQuery))
+        .map(|e| e.current_text().split('\n').count())
+        .unwrap_or_else(|| parsed.body.lines().count())
+        .max(1) as u16;
+    let (query_area, result_area) =
+        super::super::layout::split_regions(frame, area, ctx.layout, input_rows);
+    let chunks = [query_area, result_area];
 
     // Query region (region 1). Connection (region 0) lives in the header.
     let query_focused = pane_focused && region == 1;
@@ -27,7 +33,7 @@ pub(super) fn render_db_regions(
             .direction(Direction::Vertical)
             .constraints([Constraint::Length(1), Constraint::Min(0)])
             .split(inner);
-        render_region_tabs(frame, parts[0], "Query", &[], 0, query_focused);
+        render_region_tabs(frame, parts[0], "Query", &[], 0, query_focused, Vec::new());
         if parts[1].height > 0 {
             let query_caret = render_multiline_region(
                 frame,
@@ -50,6 +56,7 @@ pub(super) fn render_db_regions(
     render_db_result_region(
         frame,
         chunks[1],
+        parsed,
         block_type,
         pane_focused && region == 2,
         file,
@@ -68,6 +75,7 @@ pub(super) fn render_db_regions(
 fn render_db_result_region(
     frame: &mut Frame,
     area: Rect,
+    parsed: &ParsedView,
     block_type: &str,
     focused: bool,
     file: &FileBlocks,
@@ -80,9 +88,9 @@ fn render_db_result_region(
         return;
     }
     let variants = crate::app::ResultPanelTab::variants_for(block_type);
-    let labels: Vec<String> = variants
+    let labels: Vec<TabCell> = variants
         .iter()
-        .map(|t| t.label_for(block_type).to_string())
+        .map(|t| TabCell::plain(t.label_for(block_type)).dimmed(true))
         .collect();
     // Prefer the pane's loaded document — that's where `cached_result`
     // lives after `run_focused_block`. Falls back to disk for a fresh
@@ -99,9 +107,9 @@ fn render_db_result_region(
                     ratatui::layout::Constraint::Min(0),
                 ])
                 .split(inner);
-            render_region_tabs(frame, parts[0], "Result", &labels, 0, focused);
+            render_region_tabs(frame, parts[0], "Result", &labels, 0, focused, Vec::new());
             if parts[1].height > 0 {
-                frame.render_widget(Paragraph::new("(no result — press r to run)"), parts[1]);
+                paint_not_run(frame, parts[1], "result", &ctx.run_key);
             }
             return;
         }
@@ -118,12 +126,15 @@ fn render_db_result_region(
     // statement when the block ran several (`g)` / `g(` switch).
     let result_count = block_node.result_count();
     let multi = result_count > 1;
-    let labels: Vec<String> = variants
+    let ran = block_node.cached_result.is_some();
+    let labels: Vec<TabCell> = variants
         .iter()
         .zip(labels)
-        .map(|(t, l)| match t {
-            crate::app::ResultPanelTab::Result if multi => format!("Results ({result_count})"),
-            _ => l,
+        .map(|(t, cell)| match t {
+            crate::app::ResultPanelTab::Result if multi => {
+                TabCell::plain(format!("Results ({result_count})"))
+            }
+            _ => cell.dimmed(!ran),
         })
         .collect();
     let chunks = ratatui::layout::Layout::default()
@@ -134,7 +145,15 @@ fn render_db_result_region(
             ratatui::layout::Constraint::Min(0),
         ])
         .split(inner);
-    render_region_tabs(frame, chunks[0], "Result", &labels, active, focused);
+    render_region_tabs(
+        frame,
+        chunks[0],
+        "Result",
+        &labels,
+        active,
+        focused,
+        run_status::run_status_spans(parsed, false),
+    );
     if multi {
         crate::ui::blocks::result_tabs::render_result_subtabs(
             frame,
@@ -177,7 +196,7 @@ fn render_db_result_region(
             {
                 frame.render_widget(Paragraph::new(lines), chunks[1]);
             } else {
-                frame.render_widget(Paragraph::new("(no result — press r to run)"), chunks[1]);
+                paint_not_run(frame, chunks[1], "result", &ctx.run_key);
             }
         }
         ResultPanelTab::Messages => {

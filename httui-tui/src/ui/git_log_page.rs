@@ -4,9 +4,9 @@
 
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
-    style::{Color, Modifier, Style},
+    style::{Color, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Wrap},
+    widgets::{List, ListItem, ListState, Paragraph, Wrap},
     Frame,
 };
 
@@ -17,20 +17,13 @@ pub fn render(frame: &mut Frame, area: Rect, state: &GitLogPageState) {
         .direction(Direction::Horizontal)
         .constraints([Constraint::Length(38), Constraint::Min(20)])
         .split(area);
+    crate::ui::modal_frame::fill_panel(frame, area);
     render_list(frame, split[0], state);
     render_diff(frame, split[1], state);
 }
 
 fn render_list(frame: &mut Frame, area: Rect, state: &GitLogPageState) {
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(crate::ui::palette::popup_border_accent()))
-        .title(Span::styled(
-            format!(" Commits ({}) ", state.commits.len()),
-            Style::default()
-                .fg(crate::ui::palette::popup_border_accent())
-                .add_modifier(Modifier::BOLD),
-        ));
+    let block = crate::ui::modal_frame::modal_block(format!(" Commits ({}) ", state.commits.len()));
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
@@ -47,12 +40,7 @@ fn render_list(frame: &mut Frame, area: Rect, state: &GitLogPageState) {
             ]))
         })
         .collect();
-    let list = List::new(items).highlight_style(
-        Style::default()
-            .bg(Color::Yellow)
-            .fg(crate::ui::palette::popup_bg())
-            .add_modifier(Modifier::BOLD),
-    );
+    let list = List::new(items).highlight_style(crate::ui::modal_frame::selected_row());
     let mut s = ListState::default();
     if !state.commits.is_empty() {
         s.select(Some(state.selected.min(state.commits.len() - 1)));
@@ -66,10 +54,7 @@ fn render_diff(frame: &mut Frame, area: Rect, state: &GitLogPageState) {
         .get(state.selected)
         .map(|c| format!(" {} — {} ", c.short_sha, c.subject))
         .unwrap_or_else(|| " diff ".to_string());
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(crate::ui::palette::muted()))
-        .title(Span::styled(title, Style::default().fg(Color::Gray)));
+    let block = crate::ui::modal_frame::modal_block(title);
     let inner = block.inner(area);
     frame.render_widget(block, area);
 

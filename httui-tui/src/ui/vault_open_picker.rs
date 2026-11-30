@@ -4,9 +4,9 @@
 
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
-    style::{Color, Modifier, Style},
+    style::{Color, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, List, ListItem, ListState, Paragraph},
+    widgets::{List, ListItem, ListState, Paragraph},
     Frame,
 };
 
@@ -31,30 +31,11 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &VaultOpenPickerState
         .bg(crate::ui::palette::popup_bg())
         .fg(crate::ui::palette::foreground());
 
-    {
-        let buf = frame.buffer_mut();
-        for y in popup.y..popup.y.saturating_add(popup.height) {
-            for x in popup.x..popup.x.saturating_add(popup.width) {
-                if let Some(cell) = buf.cell_mut((x, y)) {
-                    cell.set_symbol(" ");
-                    cell.set_style(bg_style);
-                }
-            }
-        }
-    }
+    crate::ui::modal_frame::fill_panel(frame, popup);
 
     let cwd_display = collapse_home(&state.cwd.display().to_string());
     let title = format!(" Open vault · {cwd_display} ");
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .border_type(ratatui::widgets::BorderType::Rounded)
-        .title(title)
-        .style(bg_style)
-        .border_style(
-            Style::default()
-                .fg(crate::ui::palette::border())
-                .bg(crate::ui::palette::popup_bg()),
-        );
+    let outer = crate::ui::modal_frame::modal_block(title);
     let inner = outer.inner(popup);
     frame.render_widget(outer, popup);
 
@@ -109,35 +90,16 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &VaultOpenPickerState
             ]))
         })
         .collect();
-    let list = List::new(items).style(bg_style).highlight_style(
-        Style::default()
-            .bg(super::palette::selection_bg())
-            .fg(crate::ui::palette::foreground())
-            .add_modifier(Modifier::BOLD),
-    );
+    let list = List::new(items)
+        .style(bg_style)
+        .highlight_style(crate::ui::modal_frame::selected_row());
     let mut list_state = ListState::default();
     list_state.select(Some(
         state.selected.min(state.entries.len().saturating_sub(1)),
     ));
     frame.render_stateful_widget(list, body_area, &mut list_state);
 
-    let chip_key = Style::default()
-        .bg(Color::LightMagenta)
-        .fg(crate::ui::palette::popup_bg())
-        .add_modifier(Modifier::BOLD);
-    let chip_label = Style::default().fg(Color::Gray);
-    let footer = Line::from(vec![
-        Span::styled(" jk ", chip_key),
-        Span::styled(" navigate   ", chip_label),
-        Span::styled(" Enter ", chip_key),
-        Span::styled(" descend   ", chip_label),
-        Span::styled(" o ", chip_key),
-        Span::styled(" open as vault   ", chip_label),
-        Span::styled(" Bksp ", chip_key),
-        Span::styled(" up   ", chip_label),
-        Span::styled(" Esc ", chip_key),
-        Span::styled(" close ", chip_label),
-    ]);
+    let footer = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::VAULT_OPEN);
     frame.render_widget(Paragraph::new(footer).style(bg_style), footer_area);
 }
 
@@ -240,7 +202,7 @@ mod tests {
         assert!(painted.contains("docs"));
         assert!(painted.contains("notes-vault"));
         assert!(painted.contains("vault"), "marker suffix present");
-        assert!(painted.contains("navigate"));
+        assert!(painted.contains("j/k move"));
     }
 
     #[test]

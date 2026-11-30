@@ -387,6 +387,8 @@ mod tests {
                         visual_overlay: None,
                         running: None,
                         popup_cursor_cell: &mut popup,
+                        layout: Default::default(),
+                        run_key: "r".into(),
                     },
                 };
                 render_pane_tree(f, area, node, focused, &mut ctx);

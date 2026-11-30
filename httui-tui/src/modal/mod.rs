@@ -10,6 +10,7 @@ use crate::config::EditorMode;
 use crate::vim::state::VimState;
 
 mod clone_form;
+mod close_keys;
 /// Detail-modal handlers (`DbRowDetail`, `HttpResponseDetail`). They
 /// route keys through the vim engine over a read-only sub-`Document`,
 /// so they live apart from the simple per-variant dispatch table.
@@ -91,13 +92,14 @@ pub enum Modal {
     /// DB row-detail modal. `<CR>` on a result row opens it with a
     /// sub-`Document` carrying the row's columns + values; the modal
     /// hosts the full vim motion engine over that doc (read-only).
-    /// `Ctrl-c` closes; `Y` copies row as JSON. Visual mode INSIDE
+    /// `Esc` / `q` / `Ctrl-c` close; `Y` copies row as JSON. Visual mode INSIDE
     /// the modal is allowed — the renderer paints while state is
     /// `Some`, regardless of `vim.mode`.
     DbRowDetail(DbRowDetailState),
     /// HTTP response-detail modal. Mirrors `DbRowDetail`: status +
     /// headers + body in a sub-`Document` driven by the vim motion
-    /// engine (read-only). `Ctrl-c` closes; `Y` copies the raw body.
+    /// engine (read-only). `Esc` / `q` / `Ctrl-c` close; `Y` copies
+    /// the raw body.
     HttpResponseDetail(HttpResponseDetailState),
     /// Single-line text prompt. Variants of [`PromptKind`] discriminate
     /// the open-source (inline fence-edit, ex-command, search) so the
@@ -260,6 +262,7 @@ impl Modal {
         key: KeyEvent,
         ctx: &mut ModalKeyCtx<'_>,
     ) -> ModalOutcome {
+        let key = close_keys::normalize(self, key, ctx);
         match self {
             Modal::DbRowDetail(_) => detail::db_row_handle_key(key, ctx),
             Modal::HttpResponseDetail(_) => detail::http_response_handle_key(key, ctx),

@@ -322,7 +322,8 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
         | Action::SettingsActivateRow
         | Action::SettingsCancelCapture
         | Action::SettingsCommitCapture(_)
-        | Action::SettingsResetBinding => {
+        | Action::SettingsResetBinding
+        | Action::SettingsStepRow(_) => {
             crate::input::apply::settings_page::apply_settings_page(app, action)
         }
         Action::ToggleAppView

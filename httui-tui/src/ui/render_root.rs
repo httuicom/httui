@@ -20,6 +20,7 @@ use super::{
 
 pub fn render(frame: &mut Frame, app: &mut App) {
     let area = frame.area();
+    app.hydrate_blocks_panes();
 
     // Wipe every cell from the previous frame. Without this, ratatui's
     // double-buffering keeps stale glyphs in cells that the new frame's
@@ -171,6 +172,8 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     let active_idx = app.tabs.active;
     let workspace_snap = app.blocks_workspace.clone();
     let running_snap = crate::ui::running_chip_label(app);
+    let region_layout = crate::ui::blocks_view::RegionLayout::from_config(&app.config.blocks);
+    let run_key = crate::ui::blocks_hints::run_key(app);
     let mut popup_cursor_cell: Option<(u16, u16)> = None;
     let result_viewport_top = &mut app.result_viewport_top;
     if let Some(tab) = app.tabs.tabs.get_mut(active_idx) {
@@ -198,6 +201,8 @@ pub fn render(frame: &mut Frame, app: &mut App) {
                     visual_overlay,
                     running: running_snap,
                     popup_cursor_cell: &mut popup_cursor_cell,
+                    layout: region_layout,
+                    run_key,
                 },
             };
             render_pane_tree(
@@ -225,7 +230,12 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             .filter_map(|p| p.block_draft.as_ref())
             .map(|d| d.file_path.to_string_lossy().into_owned())
             .collect();
-        tree::render(frame, sa, &app.tree, tree_focused, &dirty_files);
+        let run_dots = if app.tree.block_index.is_some() {
+            app.run_dots()
+        } else {
+            Default::default()
+        };
+        tree::render(frame, sa, &app.tree, tree_focused, &dirty_files, &run_dots);
     }
     let git_cursor = if let Some(ga) = git_area {
         let focused = app.vim.mode == Mode::Git;

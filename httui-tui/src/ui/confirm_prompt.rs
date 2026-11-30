@@ -4,9 +4,9 @@
 //! provides only the title + body string via [`ConfirmPromptState`].
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
-    style::{Color, Modifier, Style},
+    style::Style,
     text::{Line, Span},
-    widgets::{Block, Borders, Paragraph},
+    widgets::Paragraph,
     Frame,
 };
 
@@ -17,33 +17,10 @@ const POPUP_WIDTH: u16 = 60;
 
 pub fn render(frame: &mut Frame, editor_area: Rect, state: &ConfirmPromptState) {
     let popup = compute_popup_rect(editor_area);
-    let bg_style = Style::default()
-        .bg(crate::ui::palette::popup_bg())
-        .fg(crate::ui::palette::foreground());
 
-    // Hard-fill so editor content doesn't bleed through (same trick as
-    // `db_confirm_run` / `connection_picker`).
-    {
-        let buf = frame.buffer_mut();
-        for y in popup.y..popup.y.saturating_add(popup.height) {
-            for x in popup.x..popup.x.saturating_add(popup.width) {
-                if let Some(cell) = buf.cell_mut((x, y)) {
-                    cell.set_symbol(" ");
-                    cell.set_style(bg_style);
-                }
-            }
-        }
-    }
+    crate::ui::modal_frame::fill_panel(frame, popup);
 
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .title(format!(" {} ", state.title))
-        .style(bg_style)
-        .border_style(
-            Style::default()
-                .fg(Color::LightRed)
-                .bg(crate::ui::palette::popup_bg()),
-        );
+    let outer = crate::ui::modal_frame::modal_block(format!(" {} ", state.title));
     let inner = outer.inner(popup);
     frame.render_widget(outer, popup);
 
@@ -67,21 +44,7 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &ConfirmPromptState) 
         chunks[0],
     );
 
-    let chip_yes = Style::default()
-        .bg(Color::LightRed)
-        .fg(crate::ui::palette::popup_bg())
-        .add_modifier(Modifier::BOLD);
-    let chip_no = Style::default()
-        .bg(crate::ui::palette::muted())
-        .fg(crate::ui::palette::foreground())
-        .add_modifier(Modifier::BOLD);
-    let chip_label = Style::default().fg(Color::Gray);
-    let footer = Line::from(vec![
-        Span::styled(" y ", chip_yes),
-        Span::styled(" confirm   ", chip_label),
-        Span::styled(" n ", chip_no),
-        Span::styled(" cancel ", chip_label),
-    ]);
+    let footer = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::CONFIRM);
     frame.render_widget(Paragraph::new(footer), chunks[2]);
 }
 

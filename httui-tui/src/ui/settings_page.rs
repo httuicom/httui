@@ -27,33 +27,9 @@ pub fn render(
     theme_rows: &[ThemeRowView],
     editor_rows: &[EditorRowView],
 ) {
-    let bg_style = Style::default()
-        .bg(palette::popup_bg())
-        .fg(palette::foreground());
+    crate::ui::modal_frame::fill_panel(frame, area);
 
-    // Hard-fill the panel area so the editor underneath doesn't
-    // bleed through cells the inner widgets don't explicitly write.
-    {
-        let buf = frame.buffer_mut();
-        for y in area.y..area.y.saturating_add(area.height) {
-            for x in area.x..area.x.saturating_add(area.width) {
-                if let Some(cell) = buf.cell_mut((x, y)) {
-                    cell.set_symbol(" ");
-                    cell.set_style(bg_style);
-                }
-            }
-        }
-    }
-
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .title(" Settings · Alt+, ")
-        .style(bg_style)
-        .border_style(
-            Style::default()
-                .fg(palette::border())
-                .bg(palette::popup_bg()),
-        );
+    let outer = crate::ui::modal_frame::modal_block(" Settings · Alt+, ");
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
 
@@ -136,34 +112,18 @@ fn render_editor(frame: &mut Frame, area: Rect, state: &SettingsPageState, rows:
     let mut lines: Vec<Line> = Vec::with_capacity(rows.len() + 2);
     lines.push(Line::from(""));
     for (idx, row) in rows.iter().enumerate() {
-        let is_selected = idx == cursor;
-        let prefix = if is_selected { "▶ " } else { "  " };
         let label_pad = " ".repeat(label_width.saturating_sub(row.label.chars().count()));
         let value_pad = " ".repeat(value_width.saturating_sub(row.value.chars().count()));
-
-        let row_style = if is_selected {
-            Style::default()
-                .bg(palette::selection_bg())
-                .fg(palette::accent())
-        } else {
-            Style::default()
-        };
-        let label_style = if is_selected {
-            row_style.add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(palette::secondary())
-        };
         let value_style = Style::default()
             .fg(palette::amber())
             .add_modifier(Modifier::BOLD);
-
-        let mut spans: Vec<Span> = vec![
-            Span::styled(format!("  {prefix}"), row_style),
-            Span::styled(row.label.clone(), label_style),
-            Span::styled(label_pad, row_style),
+        let mut spans: Vec<Span<'static>> = vec![
+            Span::raw("    "),
+            Span::styled(row.label.clone(), Style::default().fg(palette::secondary())),
+            Span::raw(label_pad),
             Span::raw("  "),
             Span::styled(row.value.clone(), value_style),
-            Span::styled(value_pad, row_style),
+            Span::raw(value_pad),
         ];
         if !row.hint.is_empty() {
             spans.push(Span::raw("  "));
@@ -172,11 +132,11 @@ fn render_editor(frame: &mut Frame, area: Rect, state: &SettingsPageState, rows:
                 Style::default().fg(palette::muted()),
             ));
         }
-        lines.push(Line::from(spans));
+        lines.push(row_line(spans, idx == cursor, area.width));
     }
     lines.push(Line::from(""));
     lines.push(Line::from(Span::styled(
-        "  Press Enter on a row to toggle its value.",
+        "  Enter changes the value of a row; - steps back.",
         Style::default().fg(palette::muted()),
     )));
     frame.render_widget(Paragraph::new(lines), area);
@@ -190,29 +150,18 @@ fn render_theme(frame: &mut Frame, area: Rect, state: &SettingsPageState, rows: 
     let mut lines: Vec<Line> = Vec::with_capacity(rows.len() + 2);
     lines.push(Line::from(""));
     for (idx, row) in rows.iter().enumerate() {
-        let is_selected = idx == cursor;
-        let prefix = if is_selected { "▶ " } else { "  " };
         let suffix = if row.is_active { "  (active)" } else { "" };
-        let row_style = if is_selected {
-            Style::default()
-                .bg(palette::selection_bg())
-                .fg(palette::accent())
-        } else {
-            Style::default()
-        };
-        let label_style = if is_selected {
-            row_style.add_modifier(Modifier::BOLD)
-        } else if row.is_active {
+        let label_style = if row.is_active {
             Style::default().fg(palette::accent())
         } else {
             Style::default().fg(palette::secondary())
         };
-        let active_style = Style::default().fg(palette::amber());
-        lines.push(Line::from(vec![
-            Span::styled(format!("  {prefix}"), row_style),
+        let spans = vec![
+            Span::raw("    "),
             Span::styled(row.name.clone(), label_style),
-            Span::styled(suffix, active_style),
-        ]));
+            Span::styled(suffix, Style::default().fg(palette::amber())),
+        ];
+        lines.push(row_line(spans, idx == cursor, area.width));
     }
     lines.push(Line::from(""));
     lines.push(Line::from(Span::styled(
@@ -252,7 +201,6 @@ fn render_keymaps(
     let mut lines: Vec<Line> = Vec::with_capacity(rows.len() + 2);
     for (idx, row) in rows.iter().enumerate().skip(scroll).take(visible) {
         let is_selected = idx == cursor;
-        let prefix = if is_selected { "▶ " } else { "  " };
         let name_pad = " ".repeat(name_width.saturating_sub(row.display.chars().count()));
         let chord_disp = if Some(row.name.as_str()) == capture_target {
             "press the new chord (Esc to cancel)".to_string()
@@ -263,35 +211,23 @@ fn render_keymaps(
         };
         let chord_pad = " ".repeat(chord_width.saturating_sub(chord_disp.chars().count()));
 
-        let row_style = if is_selected {
-            Style::default()
-                .bg(palette::selection_bg())
-                .fg(palette::accent())
-        } else {
-            Style::default()
-        };
-        let label_style = if is_selected {
-            row_style.add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(palette::secondary())
-        };
         let chord_style = if Some(row.name.as_str()) == capture_target {
             Style::default()
                 .fg(palette::amber())
                 .add_modifier(Modifier::BOLD)
-        } else if is_selected {
-            row_style
         } else {
             Style::default()
         };
-
-        let mut spans: Vec<Span> = vec![
-            Span::styled(prefix.to_string(), row_style),
-            Span::styled(row.display.clone(), label_style),
-            Span::styled(name_pad, row_style),
+        let mut spans: Vec<Span<'static>> = vec![
+            Span::raw("  "),
+            Span::styled(
+                row.display.clone(),
+                Style::default().fg(palette::secondary()),
+            ),
+            Span::raw(name_pad),
             Span::raw("  "),
             Span::styled(chord_disp, chord_style),
-            Span::styled(chord_pad, row_style),
+            Span::raw(chord_pad),
         ];
         if let Some(other) = row.conflict_with.as_deref() {
             spans.push(Span::raw("  "));
@@ -300,7 +236,7 @@ fn render_keymaps(
                 Style::default().fg(palette::amber()),
             ));
         }
-        lines.push(Line::from(spans));
+        lines.push(row_line(spans, is_selected, area.width));
 
         if is_selected {
             if let Some(cap) = state.capture.as_ref() {
@@ -309,7 +245,7 @@ fn render_keymaps(
                         Span::raw("    "),
                         Span::styled(
                             format!("✗ `{bad}` cannot be a binding"),
-                            Style::default().fg(ratatui::style::Color::Red),
+                            Style::default().fg(palette::error()),
                         ),
                     ]));
                 }
@@ -317,6 +253,21 @@ fn render_keymaps(
         }
     }
     frame.render_widget(Paragraph::new(lines), area);
+}
+
+/// A settings row; the selected one takes the shared selected-row
+/// highlight across the whole row, its text in the highlight's colors.
+fn row_line(spans: Vec<Span<'static>>, selected: bool, width: u16) -> Line<'static> {
+    if !selected {
+        return Line::from(spans);
+    }
+    let mut spans: Vec<Span<'static>> = spans.into_iter().map(|s| Span::raw(s.content)).collect();
+    // Pad to the row's width so the highlight spans it like a list's.
+    let used: usize = spans.iter().map(|s| s.content.chars().count()).sum();
+    spans.push(Span::raw(
+        " ".repeat(usize::from(width).saturating_sub(used)),
+    ));
+    Line::from(spans).style(crate::ui::modal_frame::selected_row())
 }
 
 fn scroll_offset(cursor: usize, visible: usize, total: usize) -> usize {
@@ -335,35 +286,15 @@ fn scroll_offset(cursor: usize, visible: usize, total: usize) -> usize {
 }
 
 fn render_footer(frame: &mut Frame, area: Rect, state: &SettingsPageState) {
-    let mut spans: Vec<Span> = vec![
-        chip(" Tab "),
-        Span::styled(" section  ", Style::default().fg(palette::muted())),
-        chip(" j/k "),
-        Span::styled(" move  ", Style::default().fg(palette::muted())),
-        chip(" Enter "),
-        Span::styled(" rebind  ", Style::default().fg(palette::muted())),
-        chip(" r "),
-        Span::styled(" reset  ", Style::default().fg(palette::muted())),
-        chip(" Esc "),
-        Span::styled(" close", Style::default().fg(palette::muted())),
-    ];
+    let mut line = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::SETTINGS);
     if let Some(err) = state.last_error.as_deref() {
-        spans.push(Span::raw("   "));
-        spans.push(Span::styled(
+        line.spans.push(Span::raw("   "));
+        line.spans.push(Span::styled(
             format!("⚠ {err}"),
-            Style::default().fg(ratatui::style::Color::Red),
+            Style::default().fg(palette::error()),
         ));
     }
-    frame.render_widget(Paragraph::new(Line::from(spans)), area);
-}
-
-fn chip(label: &'static str) -> Span<'static> {
-    Span::styled(
-        label,
-        Style::default()
-            .fg(palette::accent())
-            .add_modifier(Modifier::BOLD),
-    )
+    frame.render_widget(Paragraph::new(line), area);
 }
 
 #[cfg(test)]
@@ -581,7 +512,7 @@ mod tests {
         })
         .unwrap();
         let text = buffer_text(&t);
-        assert!(text.contains("rebind"));
+        assert!(text.contains("Enter change"));
         assert!(text.contains("reset"));
         assert!(text.contains("close"));
         assert!(text.contains("disk full"), "missing error: {text}");
@@ -629,17 +560,34 @@ mod tests {
         })
         .unwrap();
         let buf = t.backend().buffer().clone();
-        let mut found = false;
-        for y in 0..buf.area.height {
-            for x in 0..buf.area.width {
-                let cell = buf.cell((x, y)).unwrap();
-                if cell.symbol() == "▶" {
-                    found = true;
-                    break;
-                }
-            }
-        }
-        assert!(found, "cursor caret missing from theme list");
+        let row = (0..buf.area.height)
+            .find(|&y| {
+                (0..buf.area.width)
+                    .map(|x| buf[(x, y)].symbol().to_string())
+                    .collect::<String>()
+                    .contains("default-light")
+            })
+            .expect("theme row");
+        let selected = crate::ui::modal_frame::selected_row();
+        let cell = &buf[(2, row)];
+        assert_eq!(cell.bg, selected.bg.unwrap(), "shared highlight on the row");
+        let far = &buf[(buf.area.width - 3, row)];
+        assert_eq!(far.bg, selected.bg.unwrap(), "highlight spans the row");
+        assert_eq!(cell.fg, selected.fg.unwrap());
+        let other = (0..buf.area.height)
+            .find(|&y| {
+                (0..buf.area.width)
+                    .map(|x| buf[(x, y)].symbol().to_string())
+                    .collect::<String>()
+                    .contains("default-dark")
+            })
+            .expect("other theme row");
+        assert_ne!(
+            buf[(2, other)].bg,
+            selected.bg.unwrap(),
+            "only the cursor row"
+        );
+        assert!((0..buf.area.width).all(|x| buf[(x, row)].symbol() != "▶"));
     }
 
     #[test]
@@ -663,7 +611,7 @@ mod tests {
         assert!(text.contains("Mouse enabled"));
         assert!(text.contains("Standard"));
         assert!(text.contains("OFF"));
-        assert!(text.contains("toggle"));
+        assert!(text.contains("steps back"));
     }
 
     #[test]

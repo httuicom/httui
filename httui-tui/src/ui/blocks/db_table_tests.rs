@@ -406,3 +406,30 @@ fn render_db_inner_zero_area_is_a_noop() {
         })
         .unwrap();
 }
+
+#[test]
+fn the_header_lists_column_names_without_types() {
+    use ratatui::{backend::TestBackend, Terminal};
+    let b = db_block(Some(json!({
+        "stats": {"elapsed_ms": 1},
+        "results": [{
+            "kind": "select",
+            "columns": [
+                {"name": "name", "type": "TEXT"},
+                {"name": "n", "type": ""}
+            ],
+            "rows": [{"name": "a long enough value", "n": 1}],
+            "has_more": false,
+        }],
+    })));
+    let (table, _) = build_result_table(&b, None, None, MAX_VISIBLE_ROWS).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(60, 3)).unwrap();
+    terminal
+        .draw(|f| f.render_widget(table, ratatui::layout::Rect::new(0, 0, 60, 3)))
+        .unwrap();
+    let buf = terminal.backend().buffer().clone();
+    let header: String = (0..60).map(|x| buf[(x, 0)].symbol().to_string()).collect();
+    assert!(header.contains("name"), "{header}");
+    assert!(!header.contains("TEXT"), "no type labels: {header}");
+    assert_eq!(buf[(0, 0)].fg, crate::ui::palette::foreground());
+}

@@ -6,7 +6,7 @@ use ratatui::{
     layout::Rect,
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph},
+    widgets::{List, ListItem, ListState, Paragraph},
     Frame,
 };
 
@@ -20,16 +20,8 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &GitBranchPickerState
     let y = editor_area.y + (editor_area.height.saturating_sub(height)) / 2;
     let area = Rect::new(x, y, width, height);
 
-    frame.render_widget(Clear, area);
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(crate::ui::palette::popup_border_accent()))
-        .title(Span::styled(
-            " branches ",
-            Style::default()
-                .fg(crate::ui::palette::popup_border_accent())
-                .add_modifier(Modifier::BOLD),
-        ));
+    crate::ui::modal_frame::fill_panel(frame, area);
+    let block = crate::ui::modal_frame::modal_block(" branches ");
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
@@ -58,12 +50,7 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &GitBranchPickerState
             ]))
         })
         .collect();
-    let list = List::new(items).highlight_style(
-        Style::default()
-            .bg(Color::Yellow)
-            .fg(crate::ui::palette::popup_bg())
-            .add_modifier(Modifier::BOLD),
-    );
+    let list = List::new(items).highlight_style(crate::ui::modal_frame::selected_row());
     let mut list_state = ListState::default();
     if !state.branches.is_empty() {
         list_state.select(Some(state.selected.min(state.branches.len() - 1)));

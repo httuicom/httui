@@ -109,6 +109,8 @@ pub struct TreeBlockMeta {
     pub block_idx: usize,
     pub block_type: String,
     pub label: String,
+    /// HTTP method; `None` for other block types.
+    pub method: Option<String>,
 }
 
 impl FileTree {
@@ -291,6 +293,7 @@ fn flatten_blocks(index: &BlockIndex, expanded: &HashSet<String>, out: &mut Vec<
                     block_idx,
                     block_type: block.block_type.clone(),
                     label: block.label(),
+                    method: block.method.clone(),
                 }),
             });
         }

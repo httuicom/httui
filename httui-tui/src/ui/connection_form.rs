@@ -12,7 +12,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Paragraph, Wrap},
+    widgets::{Paragraph, Wrap},
     Frame,
 };
 
@@ -37,18 +37,7 @@ pub fn render(
         .bg(crate::ui::palette::popup_bg())
         .fg(crate::ui::palette::foreground());
 
-    // Hard-fill so editor / Connections page underneath don't bleed.
-    {
-        let buf = frame.buffer_mut();
-        for y in popup.y..popup.y.saturating_add(popup.height) {
-            for x in popup.x..popup.x.saturating_add(popup.width) {
-                if let Some(cell) = buf.cell_mut((x, y)) {
-                    cell.set_symbol(" ");
-                    cell.set_style(bg_style);
-                }
-            }
-        }
-    }
+    crate::ui::modal_frame::fill_panel(frame, popup);
 
     let title = match (state.is_session_override, state.editing.as_deref()) {
         (true, Some(name)) => format!(" Session override (TEMP) · {name} "),
@@ -56,15 +45,7 @@ pub fn render(
         (false, Some(name)) => format!(" Edit connection · {name} "),
         (false, None) => " New connection ".to_string(),
     };
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .title(title)
-        .style(bg_style)
-        .border_style(
-            Style::default()
-                .fg(crate::ui::palette::popup_border_accent())
-                .bg(crate::ui::palette::popup_bg()),
-        );
+    let outer = crate::ui::modal_frame::modal_block(title);
     let inner = outer.inner(popup);
     frame.render_widget(outer, popup);
 
@@ -166,37 +147,9 @@ pub fn render(
         )));
     }
     lines.push(Line::from(""));
-    lines.push(Line::from(vec![
-        Span::raw("  "),
-        Span::styled(
-            " Esc ",
-            Style::default()
-                .fg(crate::ui::palette::foreground())
-                .bg(crate::ui::palette::muted())
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            " cancel    ",
-            Style::default().fg(crate::ui::palette::muted()),
-        ),
-        Span::styled(
-            " Enter ",
-            Style::default()
-                .fg(crate::ui::palette::popup_bg())
-                .bg(crate::ui::palette::success())
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            " create",
-            Style::default().fg(crate::ui::palette::foreground()),
-        ),
-        Span::styled(
-            "      Tab/Shift-Tab next/prev",
-            Style::default()
-                .fg(crate::ui::palette::muted())
-                .add_modifier(Modifier::ITALIC),
-        ),
-    ]));
+    lines.push(crate::ui::modal_frame::hint_line(
+        crate::ui::modal_hints::CONNECTION_FORM,
+    ));
     let para = Paragraph::new(lines)
         .style(bg_style)
         .wrap(Wrap { trim: false });

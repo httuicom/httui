@@ -63,7 +63,7 @@ impl App {
     }
 }
 
-fn for_each_leaf(node: &mut PaneNode, f: &mut impl FnMut(&mut Pane)) {
+pub(super) fn for_each_leaf(node: &mut PaneNode, f: &mut impl FnMut(&mut Pane)) {
     match node {
         PaneNode::Leaf(pane) => f(pane),
         PaneNode::Split { first, second, .. } => {

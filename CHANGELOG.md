@@ -7,13 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- **TUI / Desktop**: on macOS a new release asks for the keychain password once instead of once per secret or connection: all secrets now live in one keychain item ([httui-core v0.1.1](https://github.com/httuicom/httui-core/releases/tag/v0.1.1)). The first launch after the update still asks once per secret, one last time, while each one is copied over. Choose "Always Allow".
-
 ### Changed
 
+- **TUI**: modal footers list their keys like the BLOCKS status bar (key, then a muted label), from one table of modal keys, instead of bright colored chips; lists and pages show `Esc/q close`.
+- **TUI**: one highlight marks the active item wherever focus is: the selected row of the sidebar and of every list in a modal (pickers, Settings, the variables and connections pages, git pages, completion), a block's active sub-tab in BLOCKS view and the active result tab in DOC view all use the lifted background with accent bold text, instead of a different color or a `▶` / `▸` marker per surface. A list without focus keeps its selected row in bold text with no fill. With the terminal-native theme the highlight uses the terminal's reverse video.
+- **TUI**: every modal and popup uses one panel look: the lifted background of the focused BLOCKS region (the new default of the `popup_bg` palette slot in all four themes), a rounded border in the border color and an accent title, instead of pure black panels with a different bright border per modal.
+- **TUI**: in BLOCKS view the last run's summary (`● 201 Created · 318ms · 2.1kb`, `● 3 rows · 12ms`) sits at the right end of the response / result tab row, next to the result, colored by outcome (5xx and errors in red). The block header keeps the alias, method, URL and `▶ Run`.
+- **TUI**: BLOCKS view sub-tabs say what they hold: `Params 1  Headers 2  Body json` on the request, `Headers 4  Cookies 1` on the response; empty tabs are dimmed.
+- **TUI**: the focused region in BLOCKS view is lifted on its own panel background in every theme (new `region_focus_bg` palette slot), and only its active sub-tab is highlighted; the other regions' active tab is underlined.
+- **TUI**: the BLOCKS view status bar hints the keys for the current state (`Tab region  Enter edit  r run  gt result tab  go doc  g? help` while navigating; `i insert  Esc done  Ctrl-S save` while editing), following vim / standard mode and any keymap remap.
+- **TUI**: BLOCKS sidebar rows show the block's HTTP method in its color (`POST login`) or `SQL`, with a dot for the last run (green 2xx, amber 3xx/4xx, red 5xx or error) from the run history and the open panes; the tab bar names blocks the same way.
+- **TUI**: DB result tables list column names only: type labels showed on some columns and not others, depending on width and driver. Empty BLOCKS panes and not-yet-run results show a centered hint with the run key (`press r to run`, or your remap).
+- **TUI**: in BLOCKS view a wide pane shows the request (or query) and its response side by side; a narrower pane stacks them, with the body / query editor starting at 5 lines and growing as you type, up to half the pane, instead of a fixed half-and-half split. Settings → Editor sets the width where panes switch to side by side (or turns it off), the editor's starting height and its maximum height (`Enter` steps forward, `-` steps back).
 - The TUI, the desktop app and the MCP server share one `httui-core` version, pinned by release tag, so they can no longer drift apart.
+
+### Fixed
+
+- **TUI**: every modal closes with `Esc`, `Ctrl-C` or `q`. `q` is still typed into a query or prompt line, a form field being edited and a key rebind; in vim the DB row and HTTP response detail views close on `Esc` / `q` once no command is pending (standard mode keeps `Ctrl-C` there for copy).
+- **TUI**: BLOCKS view shows a request's query parameters: with the URL line focused, the request card opens a `Params` tab (read-only; edit them on the URL or in DOC view).
+- **TUI**: a block opened from the sidebar in a new BLOCKS tab shows its last result instead of "no response" until it runs again.
+- **TUI**: `Enter` on a sidebar block that is already open in another BLOCKS tab of the pane switches to that tab instead of opening a duplicate.
+- **TUI**: the Settings page saves to the config file the TUI was started with (`--config`) instead of always writing the default `~/.config/httui/config.toml`.
+- **TUI / Desktop**: on macOS a new release asks for the keychain password once instead of once per secret or connection: all secrets now live in one keychain item ([httui-core v0.1.1](https://github.com/httuicom/httui-core/releases/tag/v0.1.1)). The first launch after the update still asks once per secret, one last time, while each one is copied over. Choose "Always Allow".
 
 ## [0.4.8] - 2026-11-29
 

@@ -15,7 +15,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Paragraph},
+    widgets::Paragraph,
     Frame,
 };
 
@@ -37,33 +37,9 @@ pub fn render(
         .bg(crate::ui::palette::popup_bg())
         .fg(crate::ui::palette::foreground());
 
-    {
-        let buf = frame.buffer_mut();
-        for y in modal.y..modal.y.saturating_add(modal.height) {
-            for x in modal.x..modal.x.saturating_add(modal.width) {
-                if let Some(cell) = buf.cell_mut((x, y)) {
-                    cell.set_symbol(" ");
-                    // Reset before styling: `set_style` PATCHES, so a
-                    // leftover modifier from the pane underneath (an
-                    // UNDERLINED active result-tab cell) would survive
-                    // on the blank cell and render as a ghost line.
-                    cell.set_style(Style::reset());
-                    cell.set_style(bg_style);
-                }
-            }
-        }
-    }
+    crate::ui::modal_frame::fill_panel(frame, modal);
 
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .title(state.title.clone())
-        .style(bg_style)
-        .border_style(
-            Style::default()
-                .fg(Color::LightBlue)
-                .bg(crate::ui::palette::popup_bg()),
-        );
+    let outer = crate::ui::modal_frame::modal_block(state.title.clone());
     let inner = outer.inner(modal);
     frame.render_widget(outer, modal);
 
@@ -334,23 +310,7 @@ fn style_status_line(text: &str, bg: Style) -> Line<'static> {
 }
 
 fn paint_footer(frame: &mut Frame, footer_area: Rect, bg: Style) {
-    let chip_key = Style::default()
-        .bg(Color::LightBlue)
-        .fg(crate::ui::palette::popup_bg())
-        .add_modifier(Modifier::BOLD);
-    let chip_label = Style::default().fg(Color::Gray);
-    let footer = Line::from(vec![
-        Span::styled(" Ctrl-C ", chip_key),
-        Span::styled(" close   ", chip_label),
-        Span::styled(" hjkl ", chip_key),
-        Span::styled(" navigate   ", chip_label),
-        Span::styled(" gg G ", chip_key),
-        Span::styled(" top/bottom   ", chip_label),
-        Span::styled(" y{m} ", chip_key),
-        Span::styled(" yank → clipboard   ", chip_label),
-        Span::styled(" Y ", chip_key),
-        Span::styled(" copy body ", chip_label),
-    ]);
+    let footer = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::HTTP_RESPONSE_DETAIL);
     frame.render_widget(Paragraph::new(footer).style(bg), footer_area);
 }
 

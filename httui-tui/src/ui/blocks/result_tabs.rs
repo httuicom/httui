@@ -31,10 +31,7 @@ pub(crate) fn render_result_subtabs(frame: &mut Frame, area: Rect, b: &BlockNode
     else {
         return;
     };
-    let active = Style::default()
-        .bg(crate::ui::palette::block_active_bg())
-        .fg(crate::ui::palette::accent())
-        .add_modifier(Modifier::BOLD);
+    let active = crate::ui::modal_frame::selected_row();
     let inactive = Style::default().fg(Color::DarkGray);
     let mut spans: Vec<Span<'static>> = Vec::with_capacity(results.len() * 3 + 1);
     spans.push(Span::raw(" "));

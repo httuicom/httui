@@ -31,7 +31,7 @@ pub(crate) struct FormActions {
     pub prev: Option<Action>,
 }
 
-fn engine_busy(vim: &VimState) -> bool {
+pub(super) fn engine_busy(vim: &VimState) -> bool {
     matches!(vim.mode, Mode::Insert | Mode::Visual | Mode::VisualLine)
         || vim.pending_count.is_some()
         || vim.pending_g

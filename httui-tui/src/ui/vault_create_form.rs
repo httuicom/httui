@@ -9,7 +9,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Paragraph},
+    widgets::Paragraph,
     Frame,
 };
 
@@ -29,28 +29,9 @@ pub fn render(
         .bg(crate::ui::palette::popup_bg())
         .fg(crate::ui::palette::foreground());
 
-    {
-        let buf = frame.buffer_mut();
-        for y in popup.y..popup.y.saturating_add(popup.height) {
-            for x in popup.x..popup.x.saturating_add(popup.width) {
-                if let Some(cell) = buf.cell_mut((x, y)) {
-                    cell.set_symbol(" ");
-                    cell.set_style(bg_style);
-                }
-            }
-        }
-    }
+    crate::ui::modal_frame::fill_panel(frame, popup);
 
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .border_type(ratatui::widgets::BorderType::Rounded)
-        .title(" Create vault ")
-        .style(bg_style)
-        .border_style(
-            Style::default()
-                .fg(crate::ui::palette::border())
-                .bg(crate::ui::palette::popup_bg()),
-        );
+    let outer = crate::ui::modal_frame::modal_block(" Create vault ");
     let inner = outer.inner(popup);
     frame.render_widget(outer, popup);
 
@@ -122,19 +103,7 @@ pub fn render(
         );
     }
 
-    let chip_key = Style::default()
-        .bg(Color::LightMagenta)
-        .fg(crate::ui::palette::popup_bg())
-        .add_modifier(Modifier::BOLD);
-    let chip_label = Style::default().fg(Color::Gray);
-    let footer = Line::from(vec![
-        Span::styled(" Tab ", chip_key),
-        Span::styled(" cycle field   ", chip_label),
-        Span::styled(" Enter ", chip_key),
-        Span::styled(" create   ", chip_label),
-        Span::styled(" Esc ", chip_key),
-        Span::styled(" cancel ", chip_label),
-    ]);
+    let footer = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::VAULT_CREATE);
     frame.render_widget(Paragraph::new(footer).style(bg_style), rows[8]);
 
     // Cursor position for the focused field — drop the renderer in
@@ -217,7 +186,7 @@ mod tests {
         assert!(painted.contains("Create vault"), "title present");
         assert!(painted.contains("Parent dir"), "parent label present");
         assert!(painted.contains("Name"), "name label present");
-        assert!(painted.contains("cycle field"), "footer hint present");
+        assert!(painted.contains("Tab next"), "footer hint present");
     }
 
     #[test]

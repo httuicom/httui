@@ -43,13 +43,14 @@ pub struct Theme {
     pub block_body_bg: Color,
     /// Highlight bg of the active result sub-tab.
     pub block_active_bg: Color,
+    /// Lifted panel bg of the focused BLOCKS view region. Must differ
+    /// from [`Self::background`] so focus reads at a glance.
+    pub region_focus_bg: Color,
     /// Alternating row bg in result tables.
     pub table_zebra_bg: Color,
-    /// Bg of every popup/modal panel. Deliberately distinct from
-    /// [`Self::background`] so popups "lift" off the canvas — in dark
-    /// presets popup is pure black against the terminal-native canvas;
-    /// in light presets popup is near-white against the off-white
-    /// canvas.
+    /// Bg of every popup/modal panel: the same lifted surface as
+    /// [`Self::region_focus_bg`], so a modal reads as one more panel
+    /// of the BLOCKS look, distinct from [`Self::background`].
     pub popup_bg: Color,
     /// Border + section-title accent inside popups. Brighter than
     /// [`Self::accent`] because popups absorb attention and the
@@ -85,8 +86,9 @@ impl Theme {
         block_chrome_bg: Color::Reset,
         block_body_bg: Color::Reset,
         block_active_bg: Color::Rgb(50, 60, 90),
+        region_focus_bg: Color::Rgb(34, 38, 52),
         table_zebra_bg: Color::Rgb(18, 20, 26),
-        popup_bg: Color::Black,
+        popup_bg: Color::Rgb(34, 38, 52),
         popup_border_accent: Color::LightYellow,
         popup_key_label: Color::Cyan,
         success: Color::LightGreen,
@@ -109,8 +111,9 @@ impl Theme {
         block_chrome_bg: Color::Rgb(248, 248, 245),
         block_body_bg: Color::Rgb(248, 248, 245),
         block_active_bg: Color::Rgb(200, 215, 240),
+        region_focus_bg: Color::Rgb(236, 239, 246),
         table_zebra_bg: Color::Rgb(238, 240, 245),
-        popup_bg: Color::Rgb(252, 252, 250),
+        popup_bg: Color::Rgb(236, 239, 246),
         popup_border_accent: Color::Rgb(170, 110, 0),
         popup_key_label: Color::Rgb(40, 90, 170),
         success: Color::Rgb(0, 130, 60),
@@ -132,8 +135,11 @@ impl Theme {
         block_chrome_bg: Color::Reset,
         block_body_bg: Color::Reset,
         block_active_bg: Color::Reset,
+        // ANSI black: the darkest named color, distinct from the default
+        // background in most terminal themes while keeping text legible.
+        region_focus_bg: Color::Black,
         table_zebra_bg: Color::Reset,
-        popup_bg: Color::Reset,
+        popup_bg: Color::Black,
         popup_border_accent: Color::Yellow,
         popup_key_label: Color::Cyan,
         success: Color::Green,
@@ -156,8 +162,9 @@ impl Theme {
         block_chrome_bg: Color::Rgb(0x24, 0x28, 0x3b),
         block_body_bg: Color::Rgb(0x24, 0x28, 0x3b),
         block_active_bg: Color::Rgb(0x2f, 0x33, 0x4d),
+        region_focus_bg: Color::Rgb(0x24, 0x28, 0x3b),
         table_zebra_bg: Color::Rgb(0x1e, 0x20, 0x30),
-        popup_bg: Color::Rgb(0x1f, 0x23, 0x35),
+        popup_bg: Color::Rgb(0x24, 0x28, 0x3b),
         popup_border_accent: Color::Rgb(0x7d, 0xcf, 0xff),
         popup_key_label: Color::Rgb(0x7d, 0xcf, 0xff),
         success: Color::Rgb(0x9e, 0xce, 0x6a),
@@ -199,6 +206,7 @@ impl Theme {
                 "block_chrome_bg" => self.block_chrome_bg = color,
                 "block_body_bg" => self.block_body_bg = color,
                 "block_active_bg" => self.block_active_bg = color,
+                "region_focus_bg" => self.region_focus_bg = color,
                 "table_zebra_bg" => self.table_zebra_bg = color,
                 "popup_bg" => self.popup_bg = color,
                 "popup_border_accent" => self.popup_border_accent = color,
@@ -316,6 +324,27 @@ mod tests {
         assert_ne!(t.block_body_bg, t.background);
         assert_eq!(t.error, Color::Rgb(0xf7, 0x76, 0x8e));
         assert_eq!(t.accent, Color::Rgb(0x7a, 0xa2, 0xf7));
+    }
+
+    #[test]
+    fn every_preset_lifts_the_focused_region_off_the_canvas() {
+        for t in [
+            Theme::DEFAULT_DARK,
+            Theme::DEFAULT_LIGHT,
+            Theme::TERMINAL_NATIVE,
+            Theme::TOKYO_NIGHT,
+        ] {
+            assert_ne!(t.region_focus_bg, t.background, "{t:?}");
+            assert_ne!(t.region_focus_bg, Color::Reset, "{t:?}");
+            assert_eq!(
+                t.popup_bg, t.region_focus_bg,
+                "modals share the panel: {t:?}"
+            );
+        }
+        let mut over = BTreeMap::new();
+        over.insert("region_focus_bg".into(), "#102030".into());
+        let t = Theme::DEFAULT_DARK.apply_overrides(&over);
+        assert_eq!(t.region_focus_bg, Color::Rgb(0x10, 0x20, 0x30));
     }
 
     #[test]

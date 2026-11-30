@@ -119,6 +119,18 @@ impl Pane {
         true
     }
 
+    /// Index of the tab showing `target`: the active tab first, then
+    /// the inactive ones in strip order.
+    pub fn tab_showing(&self, target: BlockRef) -> Option<usize> {
+        if self.block_selected == Some(target) {
+            return Some(self.block_tab_active);
+        }
+        (0..self.block_tabs.len()).find(|&i| {
+            self.inactive_tab(i)
+                .is_some_and(|t| t.block_selected == Some(target))
+        })
+    }
+
     /// Push an empty tab to the end of the strip and activate it.
     /// Used by `Ctrl+T` — the greeter populates the new tab afterwards.
     pub fn push_blank_tab(&mut self) -> usize {
@@ -195,6 +207,24 @@ mod tests {
         p.block_row = 3;
         p.block_col = 1;
         p
+    }
+
+    #[test]
+    fn tab_showing_finds_the_active_or_an_inactive_tab() {
+        let mut p = pane_with_block("a.md", "a");
+        let a = p.block_selected.unwrap();
+        let b = BlockRef {
+            file_idx: 0,
+            block_idx: 99,
+        };
+        assert_eq!(p.tab_showing(a), Some(0));
+        assert_eq!(p.tab_showing(b), None);
+        p.push_block_tab(BlockTab {
+            block_selected: Some(b),
+            ..BlockTab::empty()
+        });
+        assert_eq!(p.tab_showing(b), Some(1), "active");
+        assert_eq!(p.tab_showing(a), Some(0), "inactive");
     }
 
     #[test]

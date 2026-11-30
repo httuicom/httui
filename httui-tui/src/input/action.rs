@@ -330,6 +330,9 @@ pub enum Action {
     SettingsCommitCapture(crossterm::event::KeyEvent),
     /// Restore the row under the cursor to its built-in default.
     SettingsResetBinding,
+    /// Step the value of the Editor row under the cursor forward (`1`)
+    /// or back (`-1`) through its choices.
+    SettingsStepRow(i32),
     ToggleAppView,
     /// Show the block under focus in the other view (DOC ↔ BLOCKS) in
     /// the focused pane.

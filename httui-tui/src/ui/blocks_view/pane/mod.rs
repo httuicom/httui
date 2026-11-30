@@ -21,6 +21,9 @@ mod db;
 mod footer;
 mod header;
 mod http;
+mod region_tabs;
+mod run_status;
+use region_tabs::{render_region_tabs, TabCell};
 mod tab_bar;
 
 pub(super) fn render_leaf(
@@ -70,34 +73,52 @@ pub(super) fn render_leaf(
 }
 
 fn paint_empty_state(frame: &mut Frame, area: Rect) {
-    if area.height < 2 {
-        return;
-    }
+    paint_centered(
+        frame,
+        area,
+        &[
+            "Select a block from the sidebar".into(),
+            "Enter on a block opens it here · Tab cycles regions".into(),
+        ],
+    );
+}
+
+/// `lines` centered in `area`, the first one bold, all muted. Empty
+/// states of a pane or a region use it.
+fn paint_centered(frame: &mut Frame, area: Rect, lines: &[String]) {
     let muted = Style::default().fg(crate::ui::palette::muted());
-    let mid = area.y + area.height / 2;
-    let lines = [
-        ("Select a block from the sidebar", true),
-        ("Enter on a block opens it here · Tab cycles regions", false),
-    ];
-    for (offset, (text, bold)) in lines.iter().enumerate() {
-        let y = mid.saturating_add(offset as u16);
+    let top = area.y + area.height.saturating_sub(lines.len() as u16) / 2;
+    for (i, text) in lines.iter().enumerate() {
+        let y = top + i as u16;
         if y >= area.y + area.height {
             break;
         }
-        let style = if *bold {
+        let style = if i == 0 {
             muted.add_modifier(Modifier::BOLD)
         } else {
             muted
         };
-        let line = Line::from(Span::styled(text.to_string(), style));
         let row = Rect {
             x: area.x,
             y,
             width: area.width,
             height: 1,
         };
-        frame.render_widget(Paragraph::new(line), row);
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(text.clone(), style)))
+                .alignment(ratatui::layout::Alignment::Center),
+            row,
+        );
     }
+}
+
+/// "No result yet / press r to run", with the configured run key.
+fn paint_not_run(frame: &mut Frame, area: Rect, what: &str, run_key: &str) {
+    paint_centered(
+        frame,
+        area,
+        &[format!("No {what} yet"), format!("press {run_key} to run")],
+    );
 }
 
 fn paint_missing(frame: &mut Frame, area: Rect) {
@@ -205,7 +226,7 @@ fn region_frame(frame: &mut Frame, area: Rect, focused: bool) -> Rect {
         return area;
     }
     if focused {
-        let bg = crate::ui::palette::block_body_bg();
+        let bg = crate::ui::palette::region_focus_bg();
         frame.render_widget(Block::default().style(Style::default().bg(bg)), area);
         let bar_style = Style::default().fg(crate::ui::palette::accent()).bg(bg);
         let buf = frame.buffer_mut();
@@ -222,56 +243,6 @@ fn region_frame(frame: &mut Frame, area: Rect, focused: bool) -> Rect {
         width: area.width.saturating_sub(2),
         height: area.height,
     }
-}
-
-/// One header row for a region: the title, then its sub-tab cells. The
-/// active cell gets a subtle lifted bg (T4); inactive cells are muted
-/// text — no bright fill. The title is accent-bold when the region is
-/// focused, muted otherwise. Pass an empty `labels` for regions with no
-/// sub-tabs (just the title shows).
-fn render_region_tabs(
-    frame: &mut Frame,
-    area: Rect,
-    title: &str,
-    labels: &[String],
-    active: usize,
-    focused: bool,
-) {
-    if area.width == 0 || area.height == 0 {
-        return;
-    }
-    let title_style = if focused {
-        Style::default()
-            .fg(crate::ui::palette::accent())
-            .add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().fg(crate::ui::palette::muted())
-    };
-    let active_style = Style::default()
-        .bg(crate::ui::palette::block_active_bg())
-        .fg(crate::ui::palette::foreground());
-    let idle_style = Style::default().fg(crate::ui::palette::muted());
-    // Drop the title when the first tab already carries the same word
-    // (e.g. the DB "Result" region whose first tab is also "Result") —
-    // the tab leads instead of repeating it.
-    let skip_title = labels
-        .first()
-        .is_some_and(|l| l.eq_ignore_ascii_case(title));
-    let mut spans: Vec<Span<'static>> = if skip_title {
-        Vec::new()
-    } else {
-        vec![Span::styled(format!("{title}  "), title_style)]
-    };
-    for (i, label) in labels.iter().enumerate() {
-        let style = if i == active {
-            active_style
-        } else {
-            idle_style
-        };
-        spans.push(Span::styled(format!(" {label} "), style));
-        spans.push(Span::raw(" "));
-    }
-    frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
 fn field_style(focused: bool) -> Style {

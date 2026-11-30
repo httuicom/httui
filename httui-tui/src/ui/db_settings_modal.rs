@@ -14,7 +14,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Paragraph},
+    widgets::Paragraph,
     Frame,
 };
 
@@ -40,28 +40,9 @@ pub fn render(
         .bg(crate::ui::palette::popup_bg())
         .fg(crate::ui::palette::foreground());
 
-    // Hard-fill so editor content underneath doesn't bleed through.
-    {
-        let buf = frame.buffer_mut();
-        for y in popup.y..popup.y.saturating_add(popup.height) {
-            for x in popup.x..popup.x.saturating_add(popup.width) {
-                if let Some(cell) = buf.cell_mut((x, y)) {
-                    cell.set_symbol(" ");
-                    cell.set_style(bg_style);
-                }
-            }
-        }
-    }
+    crate::ui::modal_frame::fill_panel(frame, popup);
 
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .title(" Block settings ")
-        .style(bg_style)
-        .border_style(
-            Style::default()
-                .fg(crate::ui::palette::popup_border_accent())
-                .bg(crate::ui::palette::popup_bg()),
-        );
+    let outer = crate::ui::modal_frame::modal_block(" Block settings ");
     let inner = outer.inner(popup);
     frame.render_widget(outer, popup);
 
@@ -105,29 +86,12 @@ pub fn render(
     });
 
     let footer_idx = state.fields.len() * 2;
-    let chip_key = Style::default()
-        .bg(crate::ui::palette::popup_border_accent())
-        .fg(crate::ui::palette::popup_bg())
-        .add_modifier(Modifier::BOLD);
-    let chip_label = Style::default().fg(Color::Gray);
     // Tab chip only makes sense on multi-field modals; for the
     // single-field variant we drop it.
     let footer = if state.fields.len() > 1 {
-        Line::from(vec![
-            Span::styled(" Tab ", chip_key),
-            Span::styled(" next   ", chip_label),
-            Span::styled(" Enter ", chip_key),
-            Span::styled(" save   ", chip_label),
-            Span::styled(" Esc ", chip_key),
-            Span::styled(" cancel ", chip_label),
-        ])
+        crate::ui::modal_frame::hint_line(crate::ui::modal_hints::FORM_FIELDS)
     } else {
-        Line::from(vec![
-            Span::styled(" Enter ", chip_key),
-            Span::styled(" save   ", chip_label),
-            Span::styled(" Esc ", chip_key),
-            Span::styled(" cancel ", chip_label),
-        ])
+        crate::ui::modal_frame::hint_line(crate::ui::modal_hints::FORM_FIELD)
     };
     frame.render_widget(Paragraph::new(footer).style(bg_style), chunks[footer_idx]);
     caret

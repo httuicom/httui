@@ -12,9 +12,9 @@
 
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, List, ListItem, ListState, Paragraph},
+    widgets::{List, ListItem, ListState, Paragraph},
     Frame,
 };
 
@@ -31,18 +31,7 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &ContentSearchState) 
         .bg(crate::ui::palette::popup_bg())
         .fg(crate::ui::palette::foreground());
 
-    // Hard-fill so editor content underneath doesn't bleed.
-    {
-        let buf = frame.buffer_mut();
-        for y in modal.y..modal.y.saturating_add(modal.height) {
-            for x in modal.x..modal.x.saturating_add(modal.width) {
-                if let Some(cell) = buf.cell_mut((x, y)) {
-                    cell.set_symbol(" ");
-                    cell.set_style(bg_style);
-                }
-            }
-        }
-    }
+    crate::ui::modal_frame::fill_panel(frame, modal);
 
     let title = format!(
         " Find content · {} {} ",
@@ -53,15 +42,7 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &ContentSearchState) 
             "matches"
         }
     );
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .title(title)
-        .style(bg_style)
-        .border_style(
-            Style::default()
-                .bg(crate::ui::palette::popup_bg())
-                .fg(crate::ui::palette::success()),
-        );
+    let outer = crate::ui::modal_frame::modal_block(title);
     let inner = outer.inner(modal);
     frame.render_widget(outer, modal);
 
@@ -128,7 +109,7 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &ContentSearchState) 
             .map(|r| {
                 let path_line = Line::from(Span::styled(
                     r.file_path.clone(),
-                    bg_style.fg(Color::LightCyan),
+                    bg_style.fg(crate::ui::palette::accent()),
                 ));
                 let snippet_line = Line::from(highlight_snippet(&r.snippet, bg_style));
                 ListItem::new(vec![path_line, snippet_line])
@@ -137,32 +118,15 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &ContentSearchState) 
     };
     let list = List::new(items)
         .style(bg_style)
-        .highlight_style(
-            Style::default()
-                .bg(Color::Rgb(40, 60, 40))
-                .fg(crate::ui::palette::foreground())
-                .add_modifier(Modifier::BOLD),
-        )
-        .highlight_symbol("▸ ");
+        .highlight_style(crate::ui::modal_frame::selected_row())
+        .highlight_symbol("");
     let mut list_state = ListState::default();
     if !state.results.is_empty() {
         list_state.select(Some(state.selected.min(state.results.len() - 1)));
     }
     frame.render_stateful_widget(list, list_area, &mut list_state);
 
-    let chip_key = Style::default()
-        .bg(crate::ui::palette::success())
-        .fg(crate::ui::palette::popup_bg())
-        .add_modifier(Modifier::BOLD);
-    let chip_label = Style::default().fg(Color::Gray);
-    let footer = Line::from(vec![
-        Span::styled(" ↑↓ ", chip_key),
-        Span::styled(" navigate   ", chip_label),
-        Span::styled(" Enter ", chip_key),
-        Span::styled(" open   ", chip_label),
-        Span::styled(" Esc ", chip_key),
-        Span::styled(" close ", chip_label),
-    ]);
+    let footer = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::CONTENT_SEARCH);
     frame.render_widget(Paragraph::new(footer).style(bg_style), footer_area);
 
     // Cursor: 2 chars of `? ` prefix + chars-before-cursor.
@@ -247,6 +211,61 @@ fn centered_rect(area: Rect, percent_x: u16, percent_y: u16) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn screen(state: &ContentSearchState) -> (String, ratatui::buffer::Buffer) {
+        let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+        t.draw(|f| {
+            render(f, f.area(), state);
+        })
+        .unwrap();
+        let buf = t.backend().buffer().clone();
+        let text = (0..30)
+            .flat_map(|y| (0..100).map(move |x| (x, y)))
+            .map(|(x, y)| buf[(x, y)].symbol().to_string())
+            .collect();
+        (text, buf)
+    }
+
+    #[test]
+    fn render_shows_each_list_state_and_the_footer() {
+        let mut state = ContentSearchState::new();
+        state.building = true;
+        assert!(screen(&state).0.contains("indexing vault"));
+        state.building = false;
+        assert!(screen(&state).0.contains("type to search"));
+        for c in "tok".chars() {
+            state.query.insert_char(c);
+        }
+        assert!(screen(&state).0.contains("no matches"));
+        state.results = vec![
+            httui_core::search::ContentSearchResult {
+                file_path: "api/users.md".into(),
+                snippet: "the <mark>tok</mark>en".into(),
+            },
+            httui_core::search::ContentSearchResult {
+                file_path: "ops/run.md".into(),
+                snippet: "plain".into(),
+            },
+        ];
+        state.selected = 1;
+        let (text, buf) = screen(&state);
+        assert!(text.contains("api/users.md") && text.contains("ops/run.md"));
+        assert!(text.contains("Enter open"), "footer hints");
+        let row = (0..30)
+            .find(|&y| {
+                (0..100)
+                    .map(|x| buf[(x, y)].symbol().to_string())
+                    .collect::<String>()
+                    .contains("ops/run.md")
+            })
+            .unwrap();
+        let x = (0..100).find(|&x| buf[(x, row)].symbol() == "o").unwrap();
+        assert_eq!(
+            buf[(x, row)].bg,
+            crate::ui::modal_frame::selected_row().bg.unwrap(),
+            "selected result"
+        );
+    }
 
     #[test]
     fn highlight_snippet_marks_strip_html_and_styles() {

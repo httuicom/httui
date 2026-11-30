@@ -6,7 +6,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, List, ListItem, ListState, Paragraph},
+    widgets::{List, ListItem, ListState, Paragraph},
     Frame,
 };
 
@@ -33,26 +33,10 @@ pub fn render(frame: &mut Frame, editor_area: Rect, qo: &QuickOpen) -> (u16, u16
         .bg(crate::ui::palette::popup_bg())
         .fg(crate::ui::palette::foreground());
 
-    // Hard fill: write a styled space into every cell of the modal
-    // area, bypassing widget-level abstractions that only `set_style`
-    // (preserving stale chars from the editor underneath).
-    {
-        let buf = frame.buffer_mut();
-        for y in modal.y..modal.y.saturating_add(modal.height) {
-            for x in modal.x..modal.x.saturating_add(modal.width) {
-                if let Some(cell) = buf.cell_mut((x, y)) {
-                    cell.set_symbol(" ");
-                    cell.set_style(bg_style);
-                }
-            }
-        }
-    }
+    crate::ui::modal_frame::fill_panel(frame, modal);
 
     // Bordered frame with title.
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .title(" Open file ")
-        .style(bg_style);
+    let outer = crate::ui::modal_frame::modal_block(" Open file ");
     let inner = outer.inner(modal);
     frame.render_widget(outer, modal);
 
@@ -96,13 +80,8 @@ pub fn render(frame: &mut Frame, editor_area: Rect, qo: &QuickOpen) -> (u16, u16
     };
     let list = List::new(items)
         .style(bg_style)
-        .highlight_style(
-            Style::default()
-                .bg(super::palette::selection_bg())
-                .fg(crate::ui::palette::foreground())
-                .add_modifier(Modifier::BOLD),
-        )
-        .highlight_symbol("▸ ");
+        .highlight_style(crate::ui::modal_frame::selected_row())
+        .highlight_symbol("");
     let mut state = ListState::default();
     if !qo.filtered.is_empty() {
         state.select(Some(qo.selected.min(qo.filtered.len() - 1)));

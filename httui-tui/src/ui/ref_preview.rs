@@ -5,9 +5,9 @@
 
 use ratatui::{
     layout::Rect,
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Paragraph, Wrap},
+    widgets::{Paragraph, Wrap},
     Frame,
 };
 
@@ -47,30 +47,10 @@ pub(super) fn render(
         .bg(crate::ui::palette::popup_bg())
         .fg(crate::ui::palette::foreground());
 
-    // Hard-fill so editor content doesn't bleed through — same trick
-    // `completion_popup::render` uses.
-    {
-        let buf = frame.buffer_mut();
-        for y in popup_area.y..popup_area.y.saturating_add(popup_area.height) {
-            for x in popup_area.x..popup_area.x.saturating_add(popup_area.width) {
-                if let Some(cell) = buf.cell_mut((x, y)) {
-                    cell.set_symbol(" ");
-                    cell.set_style(bg_style);
-                }
-            }
-        }
-    }
+    crate::ui::modal_frame::fill_panel(frame, popup_area);
 
     let title = build_title(state);
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .title(title)
-        .style(bg_style)
-        .border_style(
-            Style::default()
-                .fg(Color::LightCyan)
-                .bg(crate::ui::palette::popup_bg()),
-        );
+    let outer = crate::ui::modal_frame::modal_block(title);
     let inner = outer.inner(popup_area);
     frame.render_widget(outer, popup_area);
 

@@ -3,9 +3,9 @@
 
 use ratatui::{
     layout::Rect,
-    style::{Color, Modifier, Style},
+    style::Style,
     text::{Line, Span},
-    widgets::{Block, Borders, Clear, Paragraph, Wrap},
+    widgets::{Paragraph, Wrap},
     Frame,
 };
 
@@ -18,17 +18,9 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &GitSetUpstreamConfir
     let y = editor_area.y + (editor_area.height.saturating_sub(height)) / 2;
     let area = Rect::new(x, y, width, height);
 
-    frame.render_widget(Clear, area);
+    crate::ui::modal_frame::fill_panel(frame, area);
 
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(crate::ui::palette::popup_border_accent()))
-        .title(Span::styled(
-            " Set upstream? ",
-            Style::default()
-                .fg(crate::ui::palette::popup_border_accent())
-                .add_modifier(Modifier::BOLD),
-        ));
+    let block = crate::ui::modal_frame::modal_block(" Set upstream? ");
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
@@ -52,12 +44,7 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &GitSetUpstreamConfir
             ),
         ]),
         Line::from(Span::raw("")),
-        Line::from(vec![
-            Span::styled("[y/Enter] ", Style::default().fg(Color::Green)),
-            Span::styled("confirm   ", Style::default().fg(Color::Gray)),
-            Span::styled("[n/Esc] ", Style::default().fg(Color::Red)),
-            Span::styled("cancel", Style::default().fg(Color::Gray)),
-        ]),
+        crate::ui::modal_frame::hint_line(crate::ui::modal_hints::SET_UPSTREAM),
     ];
     let paragraph = Paragraph::new(lines).wrap(Wrap { trim: false });
     frame.render_widget(paragraph, inner);
@@ -93,7 +80,7 @@ mod tests {
         assert!(text.contains("origin"));
         assert!(text.contains("feature/x"));
         assert!(text.contains("git push -u"));
-        assert!(text.contains("[y/Enter]"));
-        assert!(text.contains("[n/Esc]"));
+        assert!(text.contains("y/Enter push -u"));
+        assert!(text.contains("n/Esc/q cancel"));
     }
 }
