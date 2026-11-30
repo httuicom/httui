@@ -3,8 +3,10 @@
 //! variables), spawn through `httui_core::executor::shell` and fold the
 //! streamed output back into the block.
 
+mod persist;
 mod result;
 
+pub(crate) use persist::shell_cache_hash;
 pub(crate) use result::summary;
 pub use result::{handle_shell_block_chunk, handle_shell_block_result};
 
@@ -87,6 +89,7 @@ pub fn apply_run_shell_block(app: &mut App, segment_idx: usize) {
             return;
         }
     };
+    let cache_key = persist::cache_key(app, &block, &env_vars);
     let params = ShellParams {
         script: prepared.script,
         cwd: resolve_cwd(&cwd_text, &app.vault_path),
@@ -101,7 +104,7 @@ pub fn apply_run_shell_block(app: &mut App, segment_idx: usize) {
             .and_then(|v| v.as_str())
             .map(str::to_string),
     };
-    spawn(app, segment_idx, params);
+    spawn(app, segment_idx, params, cache_key);
 }
 
 /// `y` on the prompt: remember the command and run it.
@@ -162,7 +165,14 @@ fn ask_to_run(app: &mut App, segment_idx: usize, cwd: &str, command: &str) {
     app.vim.mode = crate::vim::mode::Mode::Modal;
 }
 
-fn spawn(app: &mut App, segment_idx: usize, params: ShellParams) {
+/// `cache_key` is where the finished result is stored for the next
+/// reopen (see `persist`).
+fn spawn(
+    app: &mut App,
+    segment_idx: usize,
+    params: ShellParams,
+    cache_key: Option<(String, String)>,
+) {
     let Some(sender) = app.event_sender.clone() else {
         app.set_status(
             StatusKind::Error,
@@ -198,7 +208,7 @@ fn spawn(app: &mut App, segment_idx: usize, params: ShellParams) {
         cancel: token,
         started_at: Instant::now(),
         kind: RunningKind::Run,
-        cache_key: None,
+        cache_key,
         doc_key: app.active_doc_key(),
         bytes_received: 0,
         http_cache_meta: None,

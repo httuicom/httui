@@ -34,11 +34,23 @@ impl RunDot {
         }
     }
 
-    /// A block's in-memory `cached_result`: an HTTP status, or DB
-    /// statements where any error fails the run.
+    /// A block's in-memory `cached_result`: an HTTP status, a shell exit
+    /// (none while running or after a cancel), or DB statements where
+    /// any error fails the run.
     pub fn from_result(result: &serde_json::Value) -> Option<Self> {
         if let Some(status) = result.get("status").and_then(|s| s.as_i64()) {
             return Some(Self::from_http_status(status));
+        }
+        if result.get("stdout").is_some() {
+            let view = crate::buffer::shell_result::ShellView::of(result);
+            if view.running || view.cancelled {
+                return None;
+            }
+            return Some(if view.succeeded() {
+                Self::Ok
+            } else {
+                Self::Fail
+            });
         }
         let results = crate::buffer::db_result::results_of(result);
         if results.is_empty() {
@@ -178,5 +190,36 @@ mod tests {
         let bad = serde_json::json!({"results": [{"kind": "select", "rows": []}, {"kind": "error", "message": "x"}]});
         assert_eq!(RunDot::from_result(&bad), Some(RunDot::Fail));
         assert_eq!(RunDot::from_result(&serde_json::json!({})), None);
+    }
+
+    #[test]
+    fn shell_results_map_to_dots() {
+        let dot = |v: serde_json::Value| RunDot::from_result(&v);
+        assert_eq!(
+            dot(serde_json::json!({"exit_code": 0, "stdout": "x"})),
+            Some(RunDot::Ok)
+        );
+        assert_eq!(
+            dot(serde_json::json!({"exit_code": 3, "stdout": ""})),
+            Some(RunDot::Fail)
+        );
+        assert_eq!(
+            dot(serde_json::json!({"timed_out": true, "stdout": ""})),
+            Some(RunDot::Fail)
+        );
+        assert_eq!(
+            dot(crate::buffer::shell_result::partial()),
+            None,
+            "still running"
+        );
+        assert_eq!(
+            dot(serde_json::json!({"cancelled": true, "stdout": "half"})),
+            None
+        );
+        assert_eq!(
+            RunDot::from_history(false, Some(3), "error"),
+            Some(RunDot::Fail),
+            "a failed shell exit in the history"
+        );
     }
 }

@@ -87,10 +87,12 @@ async fn lookup_all(
     let mut out = Vec::new();
     for (idx, seg) in segments.iter().enumerate() {
         let Segment::Block(b) = seg else { continue };
+        // A shell result belongs to the exact command, cwd and env it ran
+        // with; an edited command shows nothing rather than stale output.
         let unique_alias = b
             .alias
             .as_deref()
-            .filter(|a| alias_count.get(a).copied() == Some(1));
+            .filter(|a| alias_count.get(a).copied() == Some(1) && !b.is_shell());
         if let Some(value) = lookup(pool, &keys, b, env_vars, unique_alias).await {
             out.push((idx, value));
         }
@@ -133,7 +135,8 @@ fn parse(response: &str) -> Option<serde_json::Value> {
 
 /// The hash the runners store a block's result under — HTTP via
 /// `commands::http` cache inputs, DB via `compute_db_cache_hash` over
-/// the trimmed query and the block's connection id.
+/// the trimmed query and the block's connection id, shell via
+/// `commands::shell::shell_cache_hash`.
 fn compute_hash_for(block: &BlockNode, env_vars: &HashMap<String, String>) -> Option<String> {
     if block.is_http() {
         let (method, url, params, headers, body) =
@@ -154,6 +157,9 @@ fn compute_hash_for(block: &BlockNode, env_vars: &HashMap<String, String>) -> Op
             Some(conn_id),
             env_vars,
         ));
+    }
+    if block.is_shell() {
+        return crate::commands::shell::shell_cache_hash(block, env_vars);
     }
     None
 }
@@ -406,6 +412,36 @@ mod tests {
         let mut doc = Document::from_markdown(md).unwrap();
         hydrate_document(&pool, &mut doc, &envs, Path::new("/v"), Path::new("api.md")).await;
         assert_eq!(cached_by_segment(&doc)[0].as_ref().unwrap()["status"], 204);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_shell_block_hydrates_only_by_its_exact_hash() {
+        let (pool, _tmp) = pool().await;
+        let envs: HashMap<String, String> = HashMap::new();
+        let hash = httui_core::block_results::compute_shell_cache_hash("echo hi", ".", &envs);
+        save(
+            &pool,
+            "ops.md",
+            &hash,
+            "hi",
+            r#"{"exit_code":0,"stdout":"hi\n"}"#,
+        )
+        .await;
+        let md = "```shell alias=hi cwd=.\necho hi\n```\n";
+        let mut doc = Document::from_markdown(md).unwrap();
+        hydrate_document(&pool, &mut doc, &envs, Path::new("/v"), Path::new("ops.md")).await;
+        assert_eq!(
+            cached_by_segment(&doc)[0].as_ref().unwrap()["stdout"],
+            "hi\n"
+        );
+
+        let edited = "```shell alias=hi cwd=.\necho bye\n```\n";
+        let mut doc = Document::from_markdown(edited).unwrap();
+        hydrate_document(&pool, &mut doc, &envs, Path::new("/v"), Path::new("ops.md")).await;
+        assert!(
+            cached_by_segment(&doc)[0].is_none(),
+            "a unique alias is no fallback for a shell block"
+        );
     }
 
     #[test]
