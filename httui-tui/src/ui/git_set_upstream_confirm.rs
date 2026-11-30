@@ -44,7 +44,7 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &GitSetUpstreamConfir
             ),
         ]),
         Line::from(Span::raw("")),
-        crate::ui::modal_frame::hint_line(crate::ui::modal_hints::SET_UPSTREAM),
+        crate::ui::modal_frame::hint_line_fit(crate::ui::modal_hints::SET_UPSTREAM, inner.width),
     ];
     let paragraph = Paragraph::new(lines).wrap(Wrap { trim: false });
     frame.render_widget(paragraph, inner);

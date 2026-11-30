@@ -131,13 +131,14 @@ pub fn editor_view(app: &App) -> Vec<EditorRowView> {
         .iter()
         .map(|row| {
             let (value, hint): (String, &str) = match row.kind {
-                EditorRowKind::Mode => (
-                    match app.config.editor.mode {
-                        crate::config::EditorMode::Standard => "Standard".into(),
-                        crate::config::EditorMode::Vim => "Vim".into(),
-                    },
-                    "Standard: arrows + Ctrl-Z/Y/C/V/S. Vim: full modal engine.",
-                ),
+                EditorRowKind::Mode => match app.config.editor.mode {
+                    crate::config::EditorMode::Standard => {
+                        ("Standard".into(), "Arrows + Ctrl-Z/Y/C/V/S, no modes.")
+                    }
+                    crate::config::EditorMode::Vim => {
+                        ("Vim".into(), "Full modal engine: Normal, Insert, Visual.")
+                    }
+                },
                 EditorRowKind::Mouse => (
                     bool_label(app.config.mouse_enabled),
                     "Takes effect on next launch.",

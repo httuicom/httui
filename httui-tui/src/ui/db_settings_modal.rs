@@ -93,11 +93,12 @@ pub fn render(
     } else {
         crate::ui::modal_hints::FORM_FIELD
     };
-    let footer = crate::ui::modal_frame::hint_line_owned(
+    let footer = crate::ui::modal_frame::hint_line_owned_fit(
         hints
             .iter()
             .map(|(k, l)| (k.to_string(), *l))
             .chain([(settings_key.to_string(), "httui settings")]),
+        chunks[footer_idx].width,
     );
     frame.render_widget(Paragraph::new(footer).style(bg_style), chunks[footer_idx]);
     caret

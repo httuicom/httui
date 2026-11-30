@@ -40,6 +40,8 @@ mod form_flow_tests;
 #[cfg(test)]
 mod modal_style_flow_tests;
 #[cfg(test)]
+mod popups_flow_tests;
+#[cfg(test)]
 mod shell_block_flow_tests;
 #[cfg(test)]
 mod undo_flow_tests;

@@ -341,7 +341,8 @@ pub fn render(frame: &mut Frame, editor_area: Rect, mode: EditorMode) {
     }
     frame.render_widget(Paragraph::new(lines).style(bg_style), body_area);
 
-    let footer = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::HELP);
+    let footer =
+        crate::ui::modal_frame::hint_line_fit(crate::ui::modal_hints::HELP, footer_area.width);
     frame.render_widget(Paragraph::new(footer).style(bg_style), footer_area);
 }
 

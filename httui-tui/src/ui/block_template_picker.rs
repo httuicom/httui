@@ -32,11 +32,11 @@ pub fn render(
         }
         None => format!(" New block · {}/{} ", state.selected + 1, templates.len()),
     };
-    let footer = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::BLOCK_TEMPLATES);
+    let footer_w = crate::ui::modal_frame::hints_width(crate::ui::modal_hints::BLOCK_TEMPLATES);
     let content_w = templates
         .iter()
         .map(|t| t.label.chars().count())
-        .chain([title.chars().count() + 2, footer.width()])
+        .chain([title.chars().count() + 2, usize::from(footer_w)])
         .max()
         .unwrap_or(20) as u16;
     let popup = popup_rect(frame.area(), editor_area, content_w + 2, beside);
@@ -70,6 +70,10 @@ pub fn render(
     list_state.select(Some(state.selected.min(templates.len().saturating_sub(1))));
     frame.render_stateful_widget(list, body_area, &mut list_state);
 
+    let footer = crate::ui::modal_frame::hint_line_fit(
+        crate::ui::modal_hints::BLOCK_TEMPLATES,
+        footer_area.width,
+    );
     frame.render_widget(Paragraph::new(footer).style(bg_style), footer_area);
 }
 
@@ -128,6 +132,20 @@ mod tests {
         assert!(rows[6].contains("HTTP"), "first entry on the cursor row");
         let footer = rows.iter().find(|r| r.contains("j/k move")).unwrap();
         assert!(footer.contains("Esc/q close"), "footer fits: {footer}");
+    }
+
+    #[test]
+    fn a_narrow_screen_drops_trailing_hints_whole() {
+        let mut t = Terminal::new(TestBackend::new(30, 12)).unwrap();
+        let state = BlockTemplatePickerState::new();
+        t.draw(|f| render(f, f.area(), &state, None)).unwrap();
+        let buf = t.backend().buffer().clone();
+        let footer: String = (0..12)
+            .map(|y| (0..30).map(|x| buf[(x, y)].symbol()).collect::<String>())
+            .find(|r| r.contains("j/k move"))
+            .unwrap();
+        assert!(footer.contains("Enter insert"), "{footer}");
+        assert!(!footer.contains("Esc"), "partial hint dropped: {footer}");
     }
 
     #[test]

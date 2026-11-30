@@ -77,7 +77,10 @@ fn render_versions(frame: &mut Frame, area: Rect, state: &GitConflictResolverSta
     render_column(frame, cols[1], "2 — ours", &ours_body, Color::Yellow);
     render_column(frame, cols[2], "3 — theirs", &theirs_body, Color::Green);
 
-    let hint = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::CONFLICT_RESOLVER);
+    let hint = crate::ui::modal_frame::hint_line_fit(
+        crate::ui::modal_hints::CONFLICT_RESOLVER,
+        hints_area.width,
+    );
     frame.render_widget(Paragraph::new(hint), hints_area);
 }
 

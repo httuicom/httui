@@ -25,8 +25,32 @@ fn collapse_home(path: &str) -> String {
     path.to_string()
 }
 
+/// `path` cut to its last `max` columns, the dropped head marked `…`:
+/// the deepest directories are the ones that tell where the user is.
+fn path_tail(path: &str, max: usize) -> String {
+    let count = path.chars().count();
+    if count <= max {
+        return path.to_string();
+    }
+    if max == 0 {
+        return String::new();
+    }
+    let keep = max - 1;
+    let tail: String = path.chars().skip(count - keep).collect();
+    format!("…{tail}")
+}
+
+/// The title naming the directory being listed, eliding the path's
+/// head so it fits a popup `width` columns wide.
+fn title_for(cwd: &str, width: u16) -> String {
+    const PREFIX: &str = " Open vault · ";
+    // Borders on both sides, the prefix, and the trailing space.
+    let room = usize::from(width.saturating_sub(2)).saturating_sub(PREFIX.chars().count() + 1);
+    format!("{PREFIX}{} ", path_tail(cwd, room))
+}
+
 pub fn render(frame: &mut Frame, editor_area: Rect, state: &VaultOpenPickerState) {
-    let popup = compute_popup_rect(editor_area, state);
+    let popup = compute_popup_rect(frame.area(), editor_area, state);
     let bg_style = Style::default()
         .bg(crate::ui::palette::popup_bg())
         .fg(crate::ui::palette::foreground());
@@ -34,7 +58,7 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &VaultOpenPickerState
     crate::ui::modal_frame::fill_panel(frame, popup);
 
     let cwd_display = collapse_home(&state.cwd.display().to_string());
-    let title = format!(" Open vault · {cwd_display} ");
+    let title = title_for(&cwd_display, popup.width);
     let outer = crate::ui::modal_frame::modal_block(title);
     let inner = outer.inner(popup);
     frame.render_widget(outer, popup);
@@ -99,11 +123,16 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &VaultOpenPickerState
     ));
     frame.render_stateful_widget(list, body_area, &mut list_state);
 
-    let footer = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::VAULT_OPEN);
+    let footer = crate::ui::modal_frame::hint_line_fit(
+        crate::ui::modal_hints::VAULT_OPEN,
+        footer_area.width,
+    );
     frame.render_widget(Paragraph::new(footer).style(bg_style), footer_area);
 }
 
-fn compute_popup_rect(area: Rect, state: &VaultOpenPickerState) -> Rect {
+/// Wide enough for the longest entry and the footer (at least 50, at
+/// most the screen), centered over `area`.
+fn compute_popup_rect(screen: Rect, area: Rect, state: &VaultOpenPickerState) -> Rect {
     const PADDING: u16 = 10;
     let longest = state
         .entries
@@ -111,11 +140,15 @@ fn compute_popup_rect(area: Rect, state: &VaultOpenPickerState) -> Rect {
         .map(|e| e.name.chars().count())
         .max()
         .unwrap_or(30) as u16;
-    let width = (longest + PADDING).clamp(50, area.width.saturating_sub(2));
+    let width = crate::ui::modal_frame::popup_width(
+        longest.saturating_add(PADDING).max(50),
+        crate::ui::modal_hints::VAULT_OPEN,
+        screen,
+    );
     let visible = state.entries.len().min(MAX_VISIBLE_ROWS) as u16;
     let height = visible.max(1) + 3;
 
-    let x = area.x + (area.width.saturating_sub(width)) / 2;
+    let x = crate::ui::modal_frame::centered_x(area, screen, width);
     let y = area.y + 3u16.min(area.height.saturating_sub(height));
     Rect {
         x,
@@ -178,9 +211,70 @@ mod tests {
             width: 100,
             height: 30,
         };
-        let popup = compute_popup_rect(area, &s);
+        let popup = compute_popup_rect(area, area, &s);
         assert!(popup.width <= area.width.saturating_sub(2));
         assert!(popup.width >= 50, "minimum clamp must hold");
+    }
+
+    fn rows(terminal: &Terminal<TestBackend>) -> Vec<String> {
+        dump(terminal).lines().map(str::to_string).collect()
+    }
+
+    #[test]
+    fn beside_the_sidebar_at_80_cols_the_whole_footer_shows_on_screen() {
+        let mut terminal = Terminal::new(TestBackend::new(80, 25)).unwrap();
+        let s = state(&[("..", VaultOpenEntryKind::Parent)]);
+        terminal
+            .draw(|f| render(f, Rect::new(30, 1, 50, 22), &s))
+            .unwrap();
+        let rows = rows(&terminal);
+        let footer = rows.iter().find(|r| r.contains("j/k move")).unwrap();
+        assert!(footer.contains("Bksp up  Esc/q close"), "{footer}");
+        let top = rows.iter().find(|r| r.contains('╭')).unwrap();
+        assert_eq!(top.find('╭'), Some(15), "spills over the sidebar: {top}");
+        assert!(top.ends_with('╮'), "inside the screen: {top}");
+    }
+
+    #[test]
+    fn a_narrow_screen_drops_trailing_hints_whole() {
+        let mut terminal = Terminal::new(TestBackend::new(40, 20)).unwrap();
+        let s = state(&[("..", VaultOpenEntryKind::Parent)]);
+        terminal.draw(|f| render(f, f.area(), &s)).unwrap();
+        let rows = rows(&terminal);
+        let footer = rows.iter().find(|r| r.contains("j/k move")).unwrap();
+        assert!(footer.contains("Enter descend"), "{footer}");
+        assert!(
+            !footer.contains("open as"),
+            "partial hint dropped: {footer}"
+        );
+    }
+
+    #[test]
+    fn a_long_path_title_keeps_its_tail() {
+        let mut terminal = Terminal::new(TestBackend::new(80, 25)).unwrap();
+        let mut s = state(&[("..", VaultOpenEntryKind::Parent)]);
+        s.cwd = std::path::PathBuf::from(
+            "/private/tmp/agent-runs/a-rather-long-session-directory-name/scratch/smoke-vault",
+        );
+        terminal
+            .draw(|f| render(f, Rect::new(30, 1, 50, 22), &s))
+            .unwrap();
+        let top = rows(&terminal)
+            .into_iter()
+            .find(|r| r.contains("Open vault"))
+            .unwrap();
+        assert!(top.contains("· …"), "head elided: {top}");
+        assert!(top.contains("scratch/smoke-vault ╮"), "tail kept: {top}");
+        assert!(!top.contains("/private"), "{top}");
+    }
+
+    #[test]
+    fn path_tail_elides_only_what_does_not_fit() {
+        assert_eq!(path_tail("~/notes", 20), "~/notes");
+        assert_eq!(path_tail("/a/b/c/d", 5), "…/c/d");
+        assert_eq!(path_tail("/a/b", 1), "…");
+        assert_eq!(path_tail("/a/b", 0), "");
+        assert_eq!(title_for("~/notes", 60), " Open vault · ~/notes ");
     }
 
     #[test]

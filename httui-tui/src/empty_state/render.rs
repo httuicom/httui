@@ -98,17 +98,21 @@ fn render_cards(frame: &mut Frame, area: Rect, selected: CardChoice) {
     );
 }
 
+/// Three equal cards, centered. A row too narrow for full-size cards
+/// shrinks all three alike rather than clipping the last one.
 fn split_cards(row: Rect) -> [Rect; 3] {
     let n_cards = CardChoice::ALL.len() as u16;
-    let total_w = CARD_WIDTH * n_cards + CARD_GAP * (n_cards - 1);
+    let gaps = CARD_GAP * (n_cards - 1);
+    let card_w = CARD_WIDTH.min(row.width.saturating_sub(gaps) / n_cards);
+    let total_w = card_w * n_cards + gaps;
     let start_x = row.x + row.width.saturating_sub(total_w) / 2;
     let mut out = [Rect::default(); 3];
     for (i, slot) in out.iter_mut().enumerate() {
-        let x = start_x + (CARD_WIDTH + CARD_GAP) * (i as u16);
+        let x = start_x + (card_w + CARD_GAP) * (i as u16);
         *slot = Rect {
             x,
             y: row.y,
-            width: CARD_WIDTH.min(row.width.saturating_sub(x - row.x)),
+            width: card_w.min(row.right().saturating_sub(x)),
             height: CARD_HEIGHT.min(row.height),
         };
     }
@@ -235,6 +239,40 @@ mod tests {
         assert!(painted.contains("Clone"), "Clone card present");
         assert!(painted.contains("Create"), "Create card present");
         assert!(painted.contains("Welcome"), "welcome title present");
+    }
+
+    #[test]
+    fn at_80_cols_the_three_cards_are_equal_width() {
+        let mut terminal = Terminal::new(TestBackend::new(80, 25)).unwrap();
+        let state = BootstrapState::new();
+        terminal
+            .draw(|f| {
+                render(f, &state);
+            })
+            .unwrap();
+        let painted = dump_backend(&terminal);
+        let top = painted
+            .lines()
+            .find(|l| l.contains("Create"))
+            .expect("card top row");
+        let cols: Vec<char> = top.chars().collect();
+        let starts: Vec<usize> = (0..cols.len()).filter(|&i| cols[i] == '╭').collect();
+        let ends: Vec<usize> = (0..cols.len()).filter(|&i| cols[i] == '╮').collect();
+        assert_eq!(starts.len(), 3, "{top}");
+        let widths: Vec<usize> = starts.iter().zip(&ends).map(|(s, e)| e - s + 1).collect();
+        assert!(
+            widths.iter().all(|w| *w == widths[0]),
+            "{widths:?} in {top}"
+        );
+        assert!(painted.contains("Scaffold a new"), "{painted}");
+    }
+
+    #[test]
+    fn wide_rows_keep_full_size_cards_centered() {
+        let cards = split_cards(Rect::new(0, 0, 120, 9));
+        assert!(cards.iter().all(|c| c.width == CARD_WIDTH));
+        assert_eq!(cards[0].x, (120 - (CARD_WIDTH * 3 + CARD_GAP * 2)) / 2);
+        assert_eq!(cards[1].x - cards[0].right(), CARD_GAP);
     }
 
     #[test]

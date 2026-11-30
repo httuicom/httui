@@ -126,7 +126,10 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &ContentSearchState) 
     }
     frame.render_stateful_widget(list, list_area, &mut list_state);
 
-    let footer = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::CONTENT_SEARCH);
+    let footer = crate::ui::modal_frame::hint_line_fit(
+        crate::ui::modal_hints::CONTENT_SEARCH,
+        footer_area.width,
+    );
     frame.render_widget(Paragraph::new(footer).style(bg_style), footer_area);
 
     // Cursor: 2 chars of `? ` prefix + chars-before-cursor.

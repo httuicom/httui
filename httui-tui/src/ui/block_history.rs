@@ -68,7 +68,10 @@ pub fn render(
     ));
     frame.render_stateful_widget(list, body_area, &mut list_state);
 
-    let footer = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::BLOCK_HISTORY);
+    let footer = crate::ui::modal_frame::hint_line_fit(
+        crate::ui::modal_hints::BLOCK_HISTORY,
+        footer_area.width,
+    );
     frame.render_widget(Paragraph::new(footer).style(bg_style), footer_area);
 }
 

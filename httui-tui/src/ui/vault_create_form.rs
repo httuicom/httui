@@ -103,7 +103,8 @@ pub fn render(
         );
     }
 
-    let footer = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::VAULT_CREATE);
+    let footer =
+        crate::ui::modal_frame::hint_line_fit(crate::ui::modal_hints::VAULT_CREATE, rows[8].width);
     frame.render_widget(Paragraph::new(footer).style(bg_style), rows[8]);
 
     // Cursor position for the focused field — drop the renderer in

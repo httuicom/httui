@@ -54,6 +54,7 @@ pub fn render(
         chunks[0],
     );
 
-    let footer = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::CONFIRM);
+    let footer =
+        crate::ui::modal_frame::hint_line_fit(crate::ui::modal_hints::CONFIRM, chunks[2].width);
     frame.render_widget(Paragraph::new(footer), chunks[2]);
 }
