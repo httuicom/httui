@@ -26,6 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **TUI**: confirming a run asked from inside a BLOCKS field being edited (`r` in vim NORMAL, `Alt-R`) now runs it — `y` / Enter used to close the prompt and do nothing. Covers the shell run prompt and the DB unscoped UPDATE/DELETE prompt.
 
+## [0.4.13] - 2026-11-30
+
+### Added
+
+- **TUI**: the terminal window title reads `httui` while it runs, so the terminal tab says which app is open. Quitting gives the title back: terminals with a title stack (xterm, Ghostty, kitty, iTerm2, WezTerm) get the previous title again, and the others clear it so the tab falls back to its default name.
+
 ## [0.4.12] - 2026-11-30
 
 ### Fixed
