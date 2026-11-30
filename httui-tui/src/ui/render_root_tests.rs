@@ -468,6 +468,7 @@ async fn db_settings_modal_paints() {
         text.contains("Limit") || text.contains("100"),
         "got: {text:?}"
     );
+    assert!(text.contains("Alt-, httui settings"), "got: {text:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

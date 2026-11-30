@@ -16,7 +16,7 @@ use tempfile::TempDir;
 
 use super::settings_page::{apply_settings_page, keymap_row_count};
 
-async fn app_fixture(body: &str) -> (App, TempDir, TempDir) {
+pub(super) async fn app_fixture(body: &str) -> (App, TempDir, TempDir) {
     let data = TempDir::new().unwrap();
     let vault = TempDir::new().unwrap();
     std::fs::write(vault.path().join("note.md"), body).unwrap();
@@ -29,7 +29,7 @@ async fn app_fixture(body: &str) -> (App, TempDir, TempDir) {
     (app, data, vault)
 }
 
-fn page(app: &App) -> Option<&SettingsPageState> {
+pub(super) fn page(app: &App) -> Option<&SettingsPageState> {
     if let Some(Modal::Settings(s)) = app.modal.as_ref() {
         Some(s)
     } else {
@@ -190,7 +190,7 @@ async fn cursor_actions_noop_when_settings_modal_not_open() {
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-fn key(code: KeyCode, mods: KeyModifiers) -> KeyEvent {
+pub(super) fn key(code: KeyCode, mods: KeyModifiers) -> KeyEvent {
     KeyEvent::new(code, mods)
 }
 

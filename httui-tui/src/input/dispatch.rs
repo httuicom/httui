@@ -315,6 +315,7 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
         | Action::EnvCloneFormToggleAll
         | Action::EnvCloneFormSubmit => crate::input::apply::envs_page::apply_envs(app, action),
         Action::OpenSettings
+        | Action::OpenAppSettings
         | Action::CloseSettingsPage
         | Action::SettingsNextSection
         | Action::SettingsPrevSection

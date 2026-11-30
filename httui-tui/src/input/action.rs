@@ -315,6 +315,10 @@ pub enum Action {
     /// Same chord, two surfaces — mirrors `Tab`'s context-sensitive
     /// behaviour.
     OpenSettings,
+    /// The app-wide Settings page whatever the cursor is on: the
+    /// settings chord pressed again inside the block settings modal,
+    /// the only way there from BLOCKS view.
+    OpenAppSettings,
     CloseSettingsPage,
     SettingsNextSection,
     SettingsPrevSection,

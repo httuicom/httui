@@ -26,7 +26,7 @@ use crate::ui::BlockAnchor;
 const ROWS_PER_FIELD: u16 = 2;
 /// Chrome rows: top border + footer + bottom border.
 const CHROME_ROWS: u16 = 3;
-const POPUP_MIN_WIDTH: u16 = 44;
+const POPUP_MIN_WIDTH: u16 = 58;
 
 pub fn render(
     frame: &mut Frame,
@@ -34,6 +34,7 @@ pub fn render(
     state: &DbSettingsState,
     anchor: Option<BlockAnchor>,
     overlay: Option<crate::ui::VisualOverlay>,
+    settings_key: &str,
 ) -> Option<(u16, u16)> {
     let popup = compute_popup_rect(editor_area, state, anchor);
     let bg_style = Style::default()
@@ -88,11 +89,17 @@ pub fn render(
     let footer_idx = state.fields.len() * 2;
     // Tab chip only makes sense on multi-field modals; for the
     // single-field variant we drop it.
-    let footer = if state.fields.len() > 1 {
-        crate::ui::modal_frame::hint_line(crate::ui::modal_hints::FORM_FIELDS)
+    let hints = if state.fields.len() > 1 {
+        crate::ui::modal_hints::FORM_FIELDS
     } else {
-        crate::ui::modal_frame::hint_line(crate::ui::modal_hints::FORM_FIELD)
+        crate::ui::modal_hints::FORM_FIELD
     };
+    let footer = crate::ui::modal_frame::hint_line_owned(
+        hints
+            .iter()
+            .map(|(k, l)| (k.to_string(), *l))
+            .chain([(settings_key.to_string(), "httui settings")]),
+    );
     frame.render_widget(Paragraph::new(footer).style(bg_style), chunks[footer_idx]);
     caret
 }
