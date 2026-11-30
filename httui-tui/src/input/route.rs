@@ -89,19 +89,20 @@ pub(crate) fn route_standard(app: &mut App, key: KeyEvent) {
     // Settings → Keymaps without shadowing standard typing in DOC.
     // Outside BLOCKS view we drop them here so the keystroke falls
     // back to the printable-char fallback (`r` types `r`, `.` types `.`).
-    if matches!(action, Action::BlocksRunFocused | Action::BlocksCancelRun)
+    // The rewritten keystroke takes the regular path below so it joins
+    // the undo group and refreshes completion like any typed char.
+    let action = if matches!(action, Action::BlocksRunFocused | Action::BlocksCancelRun)
         && (in_form || !matches!(app.view(), crate::app::AppView::Blocks))
     {
-        if let crossterm::event::KeyCode::Char(c) = key.code {
-            if !key
-                .modifiers
-                .contains(crossterm::event::KeyModifiers::CONTROL)
-            {
-                crate::input::dispatch::apply_action(app, Action::InsertChar(c), true);
+        match key.code {
+            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                Action::InsertChar(c)
             }
+            _ => return,
         }
-        return;
-    }
+    } else {
+        action
+    };
 
     // Ctrl+C is contextual in Standard mode: with an active selection
     // it copies; with no selection it quits the TUI (Windows-Terminal

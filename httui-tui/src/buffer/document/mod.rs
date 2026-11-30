@@ -380,22 +380,6 @@ impl Document {
         self.cursor = c;
     }
 
-    pub fn is_dirty(&self) -> bool {
-        self.dirty
-    }
-
-    pub fn mark_clean(&mut self) {
-        self.dirty = false;
-    }
-
-    /// Force the dirty flag to `true`. Used by edits that swap the
-    /// document wholesale (e.g. `:%s/foo/bar/g` re-parses the
-    /// markdown and replaces the doc) — those don't go through the
-    /// per-keystroke `insert_*` paths that normally set the flag.
-    pub fn mark_dirty(&mut self) {
-        self.dirty = true;
-    }
-
     /// Translate a `(segment_idx, offset)` pair to a flat char offset
     /// inside `to_markdown()`. Inverse of segment-by-segment
     /// reconstruction — used by cross-segment operators that need to

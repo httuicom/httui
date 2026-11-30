@@ -17,9 +17,13 @@ use crate::input::action::Action;
 use crate::input::types::Motion;
 
 /// Decide whether an action should run with the block-as-prose swap
-/// active. Buffer-touching actions (motions, operators, edits, paste,
-/// undo) need the swap so they see the SQL as a normal rope; mode
-/// transitions and tab/window plumbing don't care.
+/// active. Buffer-touching actions (motions, operators, edits) need
+/// the swap so they see the SQL as a normal rope; mode transitions and
+/// tab/window plumbing don't care.
+///
+/// Undo / redo run unswapped: history only ever holds the block form
+/// (`exit` reblocks snapshots taken mid-swap), and restoring it under
+/// a swap would push the swapped prose onto the redo stack.
 ///
 /// Vertical motions (`j`/`k`) are deliberately excluded: they need to
 /// see `Cursor::InBlock` so they can hop into the result table at the
@@ -45,8 +49,6 @@ pub(crate) fn action_needs_block_swap(action: &Action) -> bool {
             | Action::OperatorTextObject(..)
             | Action::VisualOperator(_)
             | Action::VisualSwap
-            | Action::Undo
-            | Action::Redo
             | Action::RepeatChange(_)
             | Action::InsertChar(_)
             | Action::InsertNewline
@@ -73,6 +75,7 @@ pub(crate) struct InBlockSwap {
     pub(crate) segment_idx: usize,
     original_block: BlockNode,
     original_query: String,
+    history_mark: u64,
 }
 
 impl InBlockSwap {
@@ -107,6 +110,7 @@ impl InBlockSwap {
             segment_idx,
             original_block: block,
             original_query: raw_text,
+            history_mark: doc.history_mark(),
         })
     }
 
@@ -119,6 +123,7 @@ impl InBlockSwap {
             _ => self.original_query.clone(),
         };
         let cursor_after = doc.cursor();
+        doc.reblock_snapshots_since(self.history_mark, self.segment_idx, &self.original_block);
         // Rebuild the block from the mutated raw rope. We try to
         // reparse — clean parses update derived fields; broken
         // parses keep last-good fields so the user can keep editing.
