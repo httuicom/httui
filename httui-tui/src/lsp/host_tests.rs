@@ -418,7 +418,16 @@ async fn server_requests_are_answered() {
 #[tokio::test(flavor = "multi_thread")]
 async fn persisted_results_send_httui_refresh() {
     let h = Harness::ready(&[("note.md", "abc\n")]).await;
-    refresh_after(tokio::spawn(async { true }), h.app.lsp.refresh_handle());
+    let saved = crate::commands::db::save_db_cache_async(
+        h.app.pool_manager.app_pool().clone(),
+        "note.md".into(),
+        "hash".into(),
+        Some("q".into()),
+        json!({"results": []}),
+        1,
+        &[],
+    );
+    refresh_after(saved, h.app.lsp.refresh_handle());
     let got = h
         .server
         .wait_for(|m| m.iter().any(|m| m["method"] == "httui/refresh"))

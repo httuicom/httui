@@ -162,7 +162,8 @@ pub fn compute_db_cache_hash(
 /// Fire-and-forget save to the on-disk cache. Failure is logged but
 /// never surfaces — cache writes are best-effort. `alias` is optional
 /// — anonymous blocks still get a hash-keyed row but won't be findable
-/// by `get_latest_block_result_by_alias`.
+/// by `get_latest_block_result_by_alias`. The task resolves to whether
+/// the row landed, for callers that react to the save.
 #[allow(clippy::too_many_arguments)]
 pub fn save_db_cache_async(
     pool: sqlx::SqlitePool,
@@ -172,18 +173,15 @@ pub fn save_db_cache_async(
     value: serde_json::Value,
     elapsed_ms: u64,
     results: &[httui_core::executor::db::types::DbResult],
-) {
+) -> tokio::task::JoinHandle<bool> {
     use httui_core::executor::db::types::DbResult;
     let total_rows: Option<i64> = results.first().and_then(|r| match r {
         DbResult::Select { rows, .. } => Some(rows.len() as i64),
         _ => None,
     });
-    let response_str = match serde_json::to_string(&value) {
-        Ok(s) => s,
-        Err(_) => return,
-    };
+    let response_str = value.to_string();
     tokio::spawn(async move {
-        let _ = httui_core::block_results::save_block_result_with_alias(
+        httui_core::block_results::save_block_result_with_alias(
             &pool,
             &file_path,
             &hash,
@@ -193,6 +191,7 @@ pub fn save_db_cache_async(
             elapsed_ms as i64,
             total_rows,
         )
-        .await;
-    });
+        .await
+        .is_ok()
+    })
 }

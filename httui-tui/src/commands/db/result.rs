@@ -72,7 +72,7 @@ pub fn handle_db_block_result(
                 if !first_was_error {
                     if let (Some((file_path, hash)), Some(value)) = (cache_key, value) {
                         let alias = history_meta.as_ref().map(|m| m.block_alias.clone());
-                        save_db_cache_async(
+                        let saved = save_db_cache_async(
                             app.pool_manager.app_pool().clone(),
                             file_path,
                             hash,
@@ -81,6 +81,7 @@ pub fn handle_db_block_result(
                             response.stats.elapsed_ms,
                             &response.results,
                         );
+                        crate::lsp::refresh_after(saved, app.lsp.refresh_handle());
                     }
                 }
                 // Record run history (metadata only — never the
