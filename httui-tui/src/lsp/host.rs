@@ -129,7 +129,7 @@ pub struct LspHost {
     /// Per BLOCKS document, the char offset of its block's alias in the
     /// synced text, and the version references were last asked for.
     pub(super) reference_anchors: HashMap<String, usize>,
-    pub(super) references_asked: HashMap<String, i32>,
+    pub(super) references_asked: HashMap<String, super::requests::ReferencesAsked>,
     /// Bumped by every `httui/refresh` sent; `refreshes_seen` is the
     /// count the token requests last caught up with.
     pub(super) refreshes: Arc<AtomicU64>,

@@ -250,7 +250,7 @@ async fn the_footer_lists_where_the_alias_is_referenced() {
     let request = last_with(&log, "textDocument/references");
     assert_eq!(request["params"]["context"]["includeDeclaration"], false);
     let (line, start, end) = REFERENCE_RANGE;
-    let stored = &h.app.lsp.results().references[&uri].value;
+    let stored = &h.app.lsp.results().references[&uri].1.value;
     assert_eq!(
         (stored[0].start, stored[0].end),
         (Position::new(line, start), Position::new(line, end))
@@ -273,6 +273,23 @@ async fn the_footer_lists_where_the_alias_is_referenced() {
         asked_once, again,
         "an unchanged document is not asked again"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn moving_to_another_block_of_the_note_asks_about_its_alias() {
+    let mut h = ready_on(FOOTER_NOTE, "login", 0).await;
+    let uri = blocks_uri(&h.uri("note.md"));
+    h.pump_until(|app| app.lsp.references_for(&uri).is_some())
+        .await;
+    open_blocks(&mut h.app, "me", 0);
+    sync_documents(&mut h.app);
+    assert!(
+        h.app.lsp.references_for(&uri).is_none(),
+        "login's references never show under me"
+    );
+    h.pump_until(|app| app.lsp.references_for(&uri).is_some())
+        .await;
+    asked(&h, "textDocument/references", &uri, 7, 14).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

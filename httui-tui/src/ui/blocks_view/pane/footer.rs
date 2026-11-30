@@ -50,7 +50,7 @@ pub(super) fn compute_footer_lines(
     let Some((uri, doc)) = source else {
         return Vec::new();
     };
-    let Some(stamped) = lsp.results().references.get(uri) else {
+    let Some(stamped) = lsp.references_for(uri) else {
         return Vec::new();
     };
     let Some(old) = lsp.text_at(uri, stamped.version) else {

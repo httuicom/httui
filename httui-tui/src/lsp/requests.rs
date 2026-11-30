@@ -27,6 +27,15 @@ pub struct Stamped<T> {
     pub value: T,
 }
 
+/// The references request last sent for a BLOCKS document: its version,
+/// the alias offset it asked about and its ticket.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ReferencesAsked {
+    pub version: i32,
+    pub anchor: usize,
+    pub ticket: Ticket,
+}
+
 /// The latest reply of each kind that still matched its document.
 #[derive(Debug, Default)]
 pub struct LspResults {
@@ -35,8 +44,9 @@ pub struct LspResults {
     /// Keyed by URI.
     pub semantic_tokens: HashMap<String, Stamped<Vec<SemanticToken>>>,
     /// Ranges of the references to a BLOCKS block's alias in its own
-    /// document, keyed by that document's URI.
-    pub references: HashMap<String, Stamped<Vec<super::Range>>>,
+    /// document, keyed by that document's URI, with the char offset of
+    /// the alias they answer (see [`LspHost::references_for`]).
+    pub references: HashMap<String, (usize, Stamped<Vec<super::Range>>)>,
 }
 
 impl LspResults {
@@ -113,6 +123,14 @@ impl LspHost {
         self.request(RequestKind::References, uri, params)
     }
 
+    /// The references last sent for the BLOCKS document `uri`, when they
+    /// answer the alias it shows now. Two blocks of one note can sync the
+    /// same text, so the version alone doesn't tell their replies apart.
+    pub fn references_for(&self, uri: &str) -> Option<&Stamped<Vec<super::Range>>> {
+        let (anchor, stamped) = self.results.references.get(uri)?;
+        (self.reference_anchors.get(uri) == Some(anchor)).then_some(stamped)
+    }
+
     pub fn refresh_handle(&self) -> RefreshHandle {
         RefreshHandle {
             client: self.ready_client().cloned(),
@@ -147,24 +165,32 @@ impl LspHost {
     }
 
     /// Ask for the references to the alias of every BLOCKS document
-    /// whose current version has not been asked about yet. Once per
-    /// tick, like tokens.
+    /// whose current version or alias has not been asked about yet. Once
+    /// per tick, like tokens.
     pub(crate) fn request_stale_references(&mut self) {
         if !self.is_ready() {
             return;
         }
-        let stale: Vec<(String, i32, Position)> = self
+        let stale: Vec<(String, i32, usize, Position)> = self
             .reference_anchors
             .iter()
-            .filter_map(|(uri, at)| {
+            .filter_map(|(uri, &at)| {
                 let doc = self.docs.get(uri)?;
-                let fresh = self.references_asked.get(uri) == Some(&doc.version);
-                (!fresh).then(|| (uri.clone(), doc.version, doc.index.position_of(*at)))
+                let fresh = self
+                    .references_asked
+                    .get(uri)
+                    .is_some_and(|asked| asked.version == doc.version && asked.anchor == at);
+                (!fresh).then(|| (uri.clone(), doc.version, at, doc.index.position_of(at)))
             })
             .collect();
-        for (uri, version, pos) in stale {
-            if self.references(&uri, pos).is_some() {
-                self.references_asked.insert(uri, version);
+        for (uri, version, anchor, pos) in stale {
+            if let Some(ticket) = self.references(&uri, pos) {
+                let asked = ReferencesAsked {
+                    version,
+                    anchor,
+                    ticket,
+                };
+                self.references_asked.insert(uri, asked);
             }
         }
     }
@@ -257,6 +283,14 @@ impl LspHost {
                     .insert(uri.clone(), stamp.wrap(tokens));
             }
             RequestKind::References => {
+                // Only the latest request per document counts: an older
+                // one may have asked about the block shown before.
+                let Some(asked) = self.references_asked.get(&uri).copied() else {
+                    return;
+                };
+                if asked.ticket != ticket {
+                    return;
+                }
                 let ranges = protocol::parse_locations(value)
                     .into_iter()
                     .filter(|l: &Location| l.uri == uri)
@@ -264,7 +298,7 @@ impl LspHost {
                     .collect();
                 self.results
                     .references
-                    .insert(uri.clone(), stamp.wrap(ranges));
+                    .insert(uri.clone(), (asked.anchor, stamp.wrap(ranges)));
             }
         }
     }
@@ -332,7 +366,7 @@ mod tests {
                 ("a".to_string(), stamped("a", Vec::new())),
                 ("b".to_string(), stamped("b", Vec::new())),
             ]),
-            references: HashMap::from([("a".to_string(), stamped("a", Vec::new()))]),
+            references: HashMap::from([("a".to_string(), (0, stamped("a", Vec::new())))]),
         };
         r.forget("a");
         assert!(r.completion.is_none());

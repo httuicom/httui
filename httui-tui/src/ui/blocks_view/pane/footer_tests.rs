@@ -91,6 +91,17 @@ fn stale_or_missing_replies_show_nothing() {
 }
 
 #[test]
+fn references_about_another_alias_show_nothing() {
+    let source = doc();
+    let mut lsp = host(NOTE, vec![alias_range(NOTE, 0)]);
+    let empty = ParsedView::empty();
+    assert!(!compute_footer_lines(Some(&source), &lsp, &empty).is_empty());
+    // The pane moved to a block whose document text is the same.
+    lsp.seed_reference_anchor(URI, NOTE.find("alias=me").unwrap() + 6);
+    assert!(compute_footer_lines(Some(&source), &lsp, &empty).is_empty());
+}
+
+#[test]
 fn references_after_an_edit_shift_with_their_text() {
     let old = NOTE.replace("{{login.body.id}}\nX", "{{login.body.id}}\n\nX");
     let lsp = host(&old, vec![alias_range(&old, 0), alias_range(&old, 1)]);
