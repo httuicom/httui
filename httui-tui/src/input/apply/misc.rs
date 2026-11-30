@@ -42,8 +42,13 @@ pub(crate) fn apply_misc(app: &mut App, action: Action, recording: bool) {
                 maybe_prefetch_db_more_rows(app);
             }
             let viewport = app.viewport_height();
+            let caret_between = app.config.editor.mode == crate::config::EditorMode::Standard
+                || app.vim.mode == Mode::Insert;
             if let Some(doc) = app.document_mut() {
                 motions::apply(m, doc, count, viewport);
+                if caret_between && matches!(m, Motion::LineEnd) {
+                    motions::caret_line_end(doc);
+                }
             }
             if m.is_find() {
                 app.vim.last_find = Some(m);
