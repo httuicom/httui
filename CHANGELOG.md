@@ -11,8 +11,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **TUI**: shell block results are saved like HTTP and DB ones — after reopening, the block shows its last output and `{{alias.stdout}}` resolves without running it again (only while the command, cwd and the env values it references are unchanged). Shell runs show up in the block's run history (`gh` / `Alt-H`) and get the sidebar status dot.
 
+### Changed
+
+- **TUI**: the editor's language features now come from httui-lsp, the language server the desktop already uses, in DOC and BLOCKS view: `{{ref}}` and SQL completion (with the same ranking and typo tolerance), hover on a ref (`K` / `Alt-K`), syntax colors, and error underlines (an unknown alias, a field missing from the last response). The TUI's own copies of that logic are gone, so both apps show the same answers. Release bundles ship the server; a dev build finds it through `HTTUI_LSP_BIN` or `PATH`. Without it, blocks show plain text and completion stays quiet (a manual trigger says the server isn't ready).
+- **TUI**: block cards in DOC show the block's text as written, colored by the server, whether or not the cursor is on them; the formatted HTTP view is gone. JSON request bodies and `#` lines in shell commands are plain until the server colors them.
+- **TUI**: the BLOCKS "used by" footer lists the lines of the same note that reference the block. It used to search other notes, whose refs can never reach it (a ref only sees blocks above it in its own note).
+- **TUI**: themes gain syntax colors (`syntax_keyword`, `syntax_string`, `syntax_number`, `syntax_function`, `syntax_variable`, `syntax_property`, `syntax_type`) and `error_line_bg`, all overridable in `[palette]`.
+- The `httui-core` pin moves to a revision with the shared language-server client, which the desktop's bridge now uses too.
+
 ### Fixed
 
+- **TUI**: End inside a block puts the caret after the last character in standard mode and vim INSERT; typing after End used to land before it.
+- **TUI**: an unsaved edit in BLOCKS stays with its block. Moving to another block and editing there now asks to save the first one (Ctrl-S) — it used to show the first block's values in the other block's fields and save them into the wrong block.
+- **TUI**: in standard mode, `r` and `.` typed into an open BLOCKS field are typed, not taken as run / cancel, so `{{alias.` can be written there.
+- **TUI**: non-ASCII text (`ñ`, emoji) in a focused block no longer renders garbled.
+- **TUI**: a block card's run hint shows the key for your profile and remaps (`Alt-R`, `r`, …); its footer fits an 80-column terminal by shortening hints and long paths; opening a confirm no longer leaves blank rows in the card.
 - **TUI**: a cancelled shell run no longer shows or keeps a secret value that arrived split across two output chunks — partial output is masked again before it is displayed or saved.
 
 - **TUI**: saving a note no longer rewrites it — an unedited note is written back byte for byte, keeping the blank lines around blocks and the final newline (they were dropped on every `:w`, Ctrl-S and exit). Opening a note with an unclosed block fence no longer crashes.
