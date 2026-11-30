@@ -72,7 +72,7 @@ impl<'a> SidebarPanel<'a> {
             lines.push(placeholder("no connections"));
         }
         for c in conns.iter().take(MAX_ROWS) {
-            lines.push(item(&c.name, &c.driver, width));
+            lines.push(connection_row(&c.name, &c.driver, width));
         }
 
         let vars = &self.summary.vars;
@@ -92,7 +92,7 @@ impl<'a> SidebarPanel<'a> {
         }
         for v in vars.iter().take(MAX_ROWS) {
             let value = if v.secret { SECRET_MASK } else { &v.value };
-            lines.push(item(&v.key, value, width));
+            lines.push(var_row(&v.key, value, width));
         }
 
         frame.render_widget(Paragraph::new(lines), area);
@@ -112,7 +112,7 @@ fn push_header(lines: &mut Vec<Line<'static>>, width: usize, title: &str, n: usi
     let mut spans = vec![Span::styled(
         format!(" {title}"),
         Style::default()
-            .fg(palette::muted())
+            .fg(palette::secondary())
             .add_modifier(Modifier::BOLD),
     )];
     if n > 0 {
@@ -127,7 +127,7 @@ fn push_header(lines: &mut Vec<Line<'static>>, width: usize, title: &str, n: usi
         spans.push(Span::raw(" ".repeat(width - used - key_w - 1)));
         spans.push(Span::styled(
             key.to_string(),
-            Style::default().fg(palette::secondary()),
+            Style::default().fg(palette::accent()),
         ));
     }
     lines.push(Line::from(spans));
@@ -140,31 +140,82 @@ fn placeholder(text: &str) -> Line<'static> {
     ))
 }
 
-/// ` name      detail ` — the detail (driver, value) right-aligned and
-/// muted. A long detail gives way to the name, down to half the row.
-fn item(name: &str, detail: &str, width: usize) -> Line<'static> {
+/// ` name      PROD PG ` — the driver as a colored code like the
+/// desktop badge, after a red `PROD` when the name says so.
+fn connection_row(name: &str, driver: &str, width: usize) -> Line<'static> {
+    let (code, color) = driver_code(driver);
+    let mut right = Vec::with_capacity(2);
+    if name.to_ascii_lowercase().contains("prod") {
+        right.push(Span::styled(
+            "PROD ",
+            Style::default()
+                .fg(palette::error())
+                .add_modifier(Modifier::BOLD),
+        ));
+    }
+    right.push(Span::styled(
+        code,
+        Style::default().fg(color).add_modifier(Modifier::BOLD),
+    ));
     let avail = width.saturating_sub(2);
-    let detail_w = detail.chars().count();
-    let name_cap = if detail_w == 0 {
+    let right_w: usize = right.iter().map(|s| s.content.chars().count()).sum();
+    let name = truncate(name, avail.saturating_sub(right_w + 1));
+    row(
+        name,
+        Style::default().fg(palette::foreground()),
+        right,
+        width,
+    )
+}
+
+fn driver_code(driver: &str) -> (String, ratatui::style::Color) {
+    match driver {
+        "postgres" => ("PG".into(), palette::accent()),
+        "mysql" => ("MY".into(), palette::amber()),
+        "sqlite" => ("SL".into(), palette::success()),
+        other => (
+            other.chars().take(2).collect::<String>().to_uppercase(),
+            palette::secondary(),
+        ),
+    }
+}
+
+/// ` KEY      value ` — the key styled like a `{{ref}}` in a block, the
+/// value muted. A long value gives way to the key, down to half the row.
+fn var_row(key: &str, value: &str, width: usize) -> Line<'static> {
+    let avail = width.saturating_sub(2);
+    let value_w = value.chars().count();
+    let key_cap = if value_w == 0 {
         avail
     } else {
-        avail.saturating_sub(detail_w.min(avail / 2) + 1)
+        avail.saturating_sub(value_w.min(avail / 2) + 1)
     };
-    let name = truncate(name, name_cap);
-    let name_w = name.chars().count();
-    let room = avail.saturating_sub(name_w + 1);
-    let detail = if room == 0 {
-        String::new()
-    } else {
-        truncate(detail, room)
-    };
-    let pad = avail.saturating_sub(name_w + detail.chars().count());
-    Line::from(vec![
+    let key = truncate(key, key_cap);
+    let room = avail.saturating_sub(key.chars().count() + 1);
+    let value = truncate(value, room);
+    row(
+        key,
+        crate::ui::blocks::ref_highlight::normal_style(),
+        vec![Span::styled(value, Style::default().fg(palette::muted()))],
+        width,
+    )
+}
+
+/// ` name` then `right` flush with the row's last-but-one column.
+fn row(name: String, name_style: Style, right: Vec<Span<'static>>, width: usize) -> Line<'static> {
+    let used = name.chars().count()
+        + right
+            .iter()
+            .map(|s| s.content.chars().count())
+            .sum::<usize>();
+    let pad = width.saturating_sub(2).saturating_sub(used);
+    let mut spans = vec![
         Span::raw(" "),
-        Span::styled(name, Style::default().fg(palette::foreground())),
+        Span::styled(name, name_style),
         Span::raw(" ".repeat(pad)),
-        Span::styled(detail, Style::default().fg(palette::muted())),
-    ])
+    ];
+    spans.extend(right);
+    Line::from(spans)
 }
 
 fn truncate(s: &str, max: usize) -> String {
@@ -209,7 +260,7 @@ mod tests {
         t.backend().buffer().clone()
     }
 
-    fn row(buf: &Buffer, y: u16) -> String {
+    fn text_at(buf: &Buffer, y: u16) -> String {
         (0..buf.area.width)
             .map(|x| buf[(x, y)].symbol().to_string())
             .collect()
@@ -235,24 +286,35 @@ mod tests {
         let p = panel(&summary, true);
         assert_eq!(p.height(), 10);
         let buf = draw(&p, 29);
-        assert!(row(&buf, 0).starts_with("───"));
+        assert!(text_at(&buf, 0).starts_with("───"));
         assert_eq!(
-            row(&buf, 1),
+            text_at(&buf, 1),
             format!(" CONNECTIONS 4{}Alt-P ", " ".repeat(9))
         );
-        assert_eq!(row(&buf, 2), format!(" prod{}postgres ", " ".repeat(15)));
-        assert_eq!(row(&buf, 4), format!(" cache{}mysql ", " ".repeat(17)));
+        assert_eq!(text_at(&buf, 2), format!(" prod{}PROD PG ", " ".repeat(16)));
+        assert_eq!(text_at(&buf, 3), format!(" local{}SL ", " ".repeat(20)));
+        assert_eq!(text_at(&buf, 4), format!(" cache{}MY ", " ".repeat(20)));
         assert_eq!(
-            row(&buf, 6),
+            text_at(&buf, 6),
             format!(" VARIABLES 5{}Alt-I ", " ".repeat(11))
         );
-        assert_eq!(row(&buf, 7), format!(" BASE{}http://x ", " ".repeat(15)));
-        assert_eq!(row(&buf, 8), format!(" TOKEN{}•••••• ", " ".repeat(16)));
-        assert_eq!(row(&buf, 9), format!(" A{}1 ", " ".repeat(25)));
-        assert_eq!(buf[(1, 1)].fg, palette::muted());
-        assert_eq!(buf[(23, 1)].fg, palette::secondary());
-        assert_eq!(buf[(1, 2)].fg, palette::foreground());
-        assert_eq!(buf[(20, 2)].fg, palette::muted());
+        assert_eq!(
+            text_at(&buf, 7),
+            format!(" BASE{}http://x ", " ".repeat(15))
+        );
+        assert_eq!(text_at(&buf, 8), format!(" TOKEN{}•••••• ", " ".repeat(16)));
+        assert_eq!(text_at(&buf, 9), format!(" A{}1 ", " ".repeat(25)));
+        assert_eq!(buf[(1, 1)].fg, palette::secondary(), "title");
+        assert_eq!(buf[(23, 1)].fg, palette::accent(), "page key");
+        assert_eq!(buf[(1, 2)].fg, palette::foreground(), "connection name");
+        assert_eq!(buf[(21, 2)].fg, palette::error(), "PROD");
+        assert_eq!(buf[(26, 2)].fg, palette::accent(), "postgres");
+        assert_eq!(buf[(26, 3)].fg, palette::success(), "sqlite");
+        assert_eq!(buf[(26, 4)].fg, palette::amber(), "mysql");
+        let key = crate::ui::blocks::ref_highlight::normal_style();
+        assert_eq!(Some(buf[(1, 7)].fg), key.fg, "var key like a ref");
+        assert!(buf[(1, 7)].modifier.contains(Modifier::BOLD));
+        assert_eq!(buf[(20, 7)].fg, palette::muted(), "value");
     }
 
     #[test]
@@ -262,13 +324,13 @@ mod tests {
         assert_eq!(p.height(), 6);
         let buf = draw(&p, 29);
         assert_eq!(
-            row(&buf, 1),
+            text_at(&buf, 1),
             format!(" CONNECTIONS{}Alt-P ", " ".repeat(11))
         );
-        assert_eq!(row(&buf, 2).trim_end(), " no connections");
-        assert_eq!(row(&buf, 5).trim_end(), " no active environment");
+        assert_eq!(text_at(&buf, 2).trim_end(), " no connections");
+        assert_eq!(text_at(&buf, 5).trim_end(), " no active environment");
         let p = panel(&summary, true);
-        assert_eq!(row(&draw(&p, 29), 5).trim_end(), " no variables");
+        assert_eq!(text_at(&draw(&p, 29), 5).trim_end(), " no variables");
     }
 
     #[test]
@@ -278,7 +340,7 @@ mod tests {
             vars: vec![var("BASE_URL", "http://localhost:8080/api/v1", false)],
         };
         let buf = draw(&panel(&summary, true), 29);
-        assert_eq!(row(&buf, 5), " BASE_URL http://localhost:… ");
+        assert_eq!(text_at(&buf, 5), " BASE_URL http://localhost:… ");
     }
 
     #[test]
@@ -288,8 +350,14 @@ mod tests {
             vars: Vec::new(),
         };
         let buf = draw(&panel(&summary, true), 12);
-        assert_eq!(row(&buf, 1), " CONNECTIONS");
-        assert_eq!(row(&buf, 2), " a-v… post… ");
+        assert_eq!(text_at(&buf, 1), " CONNECTIONS");
+        assert_eq!(text_at(&buf, 2), " a-very… PG ");
+    }
+
+    #[test]
+    fn unknown_drivers_show_their_first_letters() {
+        assert_eq!(driver_code("mongo"), ("MO".into(), palette::secondary()));
+        assert_eq!(driver_code("sqlite").0, "SL");
     }
 
     #[test]
