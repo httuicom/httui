@@ -301,8 +301,8 @@ pub struct BlockHistoryState {
 /// vec, parses each `input` per `kind`, and writes the result back
 /// into `block.params[key]` (or removes the key when blank).
 ///
-/// A field is a positive integer unless it has `choices`: then it is a
-/// selector stepped with ←/→ / Space, its value one of the choices.
+/// A field with `choices` is a selector stepped with ←/→ / Space, its
+/// value one of the choices; otherwise it is typed text.
 #[derive(Debug)]
 pub struct SettingsField {
     pub label: &'static str,
@@ -310,7 +310,7 @@ pub struct SettingsField {
     /// (or removes when the input is empty after trimming).
     pub key: &'static str,
     pub input: crate::vim::lineedit::LineEdit,
-    pub choices: &'static [&'static str],
+    pub choices: Vec<String>,
 }
 
 /// Multi-input settings modal state. Generic across block types —
@@ -551,7 +551,7 @@ mod tests {
             label,
             key,
             input: LineEdit::from_str(val),
-            choices: &[],
+            choices: Vec::new(),
         }
     }
 

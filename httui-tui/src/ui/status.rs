@@ -455,9 +455,7 @@ fn focused_block_conn_name(app: &App) -> Option<String> {
     if !block.is_db() {
         return None;
     }
-    // Match the lookup priority used by the dispatcher when picking
-    // a connection (see `apply_confirm_connection_picker`): newer
-    // blocks store `connection`; pre-redesign ones used
+    // Newer blocks store `connection`; pre-redesign ones used
     // `connection_id`. Either resolves through the same name map.
     let id = block
         .params

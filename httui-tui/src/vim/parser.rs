@@ -546,19 +546,6 @@ mod tests {
     }
 
     #[test]
-    fn gd_cycles_focused_block_display_mode() {
-        // `gd` chord — first `g` arms the prefix and is a no-op,
-        // second `d` resolves to the display-mode cycle action. Uses
-        // the same `pending_g` plumbing as `gg`/`gt`/`gT`.
-        let mut s = VimState::new();
-        assert_eq!(parse_normal(&mut s, key(KeyCode::Char('g'))), Action::Noop);
-        assert_eq!(
-            parse_normal(&mut s, key(KeyCode::Char('d'))),
-            Action::CycleDisplayMode
-        );
-    }
-
-    #[test]
     fn ctrl_f_opens_content_search() {
         // <C-f> — global Find content. Bound on the normal-mode
         // shortcut layer (not via g-prefix) because it competes
@@ -694,26 +681,6 @@ mod tests {
         assert_eq!(
             parse_normal(&mut s, key(KeyCode::Char('s'))),
             Action::OpenDbSettingsModal
-        );
-    }
-
-    #[test]
-    fn gd_drops_stale_count_prefix() {
-        // `5gd` shouldn't cycle five times — the count is meaningful
-        // for `5gg` (goto line 5) but not for the per-press mode
-        // cycle. We drain it instead of leaking it into the next
-        // keystroke.
-        let mut s = VimState::new();
-        parse_normal(&mut s, key(KeyCode::Char('5')));
-        parse_normal(&mut s, key(KeyCode::Char('g')));
-        assert_eq!(
-            parse_normal(&mut s, key(KeyCode::Char('d'))),
-            Action::CycleDisplayMode
-        );
-        // Count drained — next plain `j` is a 1-step Down, not 5.
-        assert_eq!(
-            parse_normal(&mut s, key(KeyCode::Char('j'))),
-            Action::Motion(Motion::Down, 1)
         );
     }
 

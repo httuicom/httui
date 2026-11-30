@@ -13,7 +13,6 @@ mod clip;
 mod completion_popup;
 mod confirm_prompt;
 mod connection_form;
-mod connection_picker;
 mod connections_page;
 mod content_search;
 mod cursor;

@@ -11,14 +11,57 @@ use crate::buffer::Cursor;
 const HTTP_METHODS: &[&str] = &["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
 /// Shell `output=`: `auto` writes no token, so the format is detected.
 const SHELL_OUTPUTS: &[&str] = &["auto", "json", "text"];
+/// `display=`: `auto` writes no token (input until a run, then split).
+const DISPLAY_MODES: &[&str] = &["auto", "input", "split", "output"];
 
 fn text_field(label: &'static str, key: &'static str, value: String) -> SettingsField {
     SettingsField {
         label,
         key,
         input: crate::vim::lineedit::LineEdit::from_str(value),
-        choices: &[],
+        choices: Vec::new(),
     }
+}
+
+/// A selector over `choices`, on `value` — or on the first choice when
+/// `value` is blank.
+fn choice_field(
+    label: &'static str,
+    key: &'static str,
+    value: String,
+    choices: Vec<String>,
+) -> SettingsField {
+    let value = if value.is_empty() {
+        choices.first().cloned().unwrap_or_default()
+    } else {
+        value
+    };
+    SettingsField {
+        label,
+        key,
+        input: crate::vim::lineedit::LineEdit::from_str(value),
+        choices,
+    }
+}
+
+fn owned(choices: &[&str]) -> Vec<String> {
+    choices.iter().map(|c| c.to_string()).collect()
+}
+
+/// The vault's connection names, with the block's current one first
+/// when it is no longer among them, so saving keeps it.
+fn connection_choices(app: &App, current: &str) -> Vec<String> {
+    let store = app.connections_store.clone();
+    let listed = tokio::task::block_in_place(|| {
+        tokio::runtime::Handle::current().block_on(store.list_public())
+    });
+    let mut names: Vec<String> = listed
+        .map(|list| list.into_iter().map(|c| c.name).collect())
+        .unwrap_or_default();
+    if !current.is_empty() && !names.iter().any(|n| n == current) {
+        names.insert(0, current.to_string());
+    }
+    names
 }
 
 /// `gs` / `Alt+,` on a block — open the settings modal prefilled with
@@ -61,18 +104,24 @@ pub fn open_db_settings_modal(app: &mut App) -> Result<(), String> {
         "alias",
         block.alias.clone().unwrap_or_default(),
     )];
+    if block.is_db() {
+        let current = if str_param("connection").is_empty() {
+            str_param("connection_id")
+        } else {
+            str_param("connection")
+        };
+        let choices = connection_choices(app, &current);
+        if !choices.is_empty() {
+            fields.push(choice_field("Connection", "connection", current, choices));
+        }
+    }
     if block.is_http() {
-        let method = str_param("method").to_ascii_uppercase();
-        fields.push(SettingsField {
-            label: "Method",
-            key: "method",
-            input: crate::vim::lineedit::LineEdit::from_str(if method.is_empty() {
-                "GET".to_string()
-            } else {
-                method
-            }),
-            choices: HTTP_METHODS,
-        });
+        fields.push(choice_field(
+            "Method",
+            "method",
+            str_param("method").to_ascii_uppercase(),
+            owned(HTTP_METHODS),
+        ));
     }
     if block.is_db() {
         fields.push(text_field(
@@ -94,18 +143,19 @@ pub fn open_db_settings_modal(app: &mut App) -> Result<(), String> {
         u64_param("timeout_ms"),
     ));
     if block.is_shell() {
-        let output = str_param("output");
-        fields.push(SettingsField {
-            label: "Output",
-            key: "output",
-            input: crate::vim::lineedit::LineEdit::from_str(if output.is_empty() {
-                "auto".to_string()
-            } else {
-                output
-            }),
-            choices: SHELL_OUTPUTS,
-        });
+        fields.push(choice_field(
+            "Output",
+            "output",
+            str_param("output"),
+            owned(SHELL_OUTPUTS),
+        ));
     }
+    fields.push(choice_field(
+        "Display",
+        "display",
+        block.display_mode.clone().unwrap_or_default(),
+        owned(DISPLAY_MODES),
+    ));
 
     let mut state = crate::app::DbSettingsState {
         segment_idx,
@@ -155,9 +205,9 @@ pub fn db_settings_cycle_choice(app: &mut App, delta: i32) {
     let at = field
         .choices
         .iter()
-        .position(|c| *c == field.input.as_str())
+        .position(|c| c == field.input.as_str())
         .map_or(0, |i| (i as i32 + delta).rem_euclid(n));
-    field.input = crate::vim::lineedit::LineEdit::from_str(field.choices[at as usize]);
+    field.input = crate::vim::lineedit::LineEdit::from_str(field.choices[at as usize].clone());
 }
 
 pub fn db_settings_focus_step(app: &mut App, delta: i32) {
@@ -229,6 +279,11 @@ pub fn confirm_db_settings_modal(app: &mut App) {
         save_to_draft(app, &writes);
     } else {
         save_to_note(app, segment_idx, &writes);
+    }
+    if let Some((_, Some(serde_json::Value::String(conn)))) =
+        writes.iter().find(|(k, _)| *k == "connection")
+    {
+        app.ensure_schema_loaded(conn);
     }
 
     // Status summary — one chunk per field, comma-joined.
@@ -312,16 +367,28 @@ fn validate_alias(app: &App, segment_idx: usize, alias: &str) -> Result<(), Stri
 /// in params, which other code reads), the rest into params.
 fn apply_writes(
     alias: &mut Option<String>,
+    display_mode: &mut Option<String>,
     params: &mut serde_json::Value,
     writes: &[(&'static str, Option<serde_json::Value>)],
 ) {
-    if let Some((_, value)) = writes.iter().find(|(k, _)| *k == "alias") {
-        *alias = value.as_ref().and_then(|v| v.as_str()).map(str::to_string);
-    }
+    let text =
+        |v: &Option<serde_json::Value>| v.as_ref().and_then(|v| v.as_str()).map(str::to_string);
     let Some(obj) = params.as_object_mut() else {
         return;
     };
     for (key, value) in writes {
+        match *key {
+            "alias" => *alias = text(value),
+            // Lives beside params, not in them.
+            "display" => {
+                *display_mode = text(value);
+                continue;
+            }
+            "connection" => {
+                obj.remove("connection_id");
+            }
+            _ => {}
+        }
         match value {
             Some(v) => {
                 obj.insert((*key).to_string(), v.clone());
@@ -341,7 +408,8 @@ fn save_to_draft(app: &mut App, writes: &[(&'static str, Option<serde_json::Valu
         return;
     }
     if let Some(draft) = app.active_pane_mut().and_then(|p| p.block_draft.as_mut()) {
-        apply_writes(&mut draft.block.alias, &mut draft.block.params, writes);
+        let b = &mut draft.block;
+        apply_writes(&mut b.alias, &mut b.display_mode, &mut b.params, writes);
     }
     sync_draft_to_doc_in_memory(app);
 }
@@ -360,7 +428,12 @@ fn save_to_note(
     let Some(block) = doc.block_at_mut(segment_idx) else {
         return;
     };
-    apply_writes(&mut block.alias, &mut block.params, writes);
+    apply_writes(
+        &mut block.alias,
+        &mut block.display_mode,
+        &mut block.params,
+        writes,
+    );
     block.raw = ropey::Rope::from_str(&block.to_fence_markdown());
     let raw_len = block.raw.len_chars();
     if let Cursor::InBlock {
@@ -487,7 +560,7 @@ mod tests {
             panic!("expected DbSettings modal");
         };
         let keys: Vec<_> = state.fields.iter().map(|f| f.key).collect();
-        assert_eq!(keys, vec!["alias", "limit", "timeout_ms"]);
+        assert_eq!(keys, vec!["alias", "limit", "timeout_ms", "display"]);
         assert_eq!(state.fields[0].input.as_str(), "q");
         assert_eq!(state.fields[1].input.as_str(), "50");
         assert_eq!(state.fields[2].input.as_str(), "5000");
@@ -504,7 +577,7 @@ mod tests {
             panic!()
         };
         let keys: Vec<_> = state.fields.iter().map(|f| f.key).collect();
-        assert_eq!(keys, vec!["alias", "method", "timeout_ms"]);
+        assert_eq!(keys, vec!["alias", "method", "timeout_ms", "display"]);
         assert_eq!(state.fields[1].input.as_str(), "GET");
         assert!(state.focused_is_choice());
         assert!(state.input.is_none(), "no text editor on a selector");
@@ -595,13 +668,13 @@ mod tests {
                     label: "Limit",
                     key: "limit",
                     input: crate::vim::lineedit::LineEdit::new(),
-                    choices: &[],
+                    choices: Vec::new(),
                 },
                 SettingsField {
                     label: "Timeout",
                     key: "timeout_ms",
                     input: crate::vim::lineedit::LineEdit::new(),
-                    choices: &[],
+                    choices: Vec::new(),
                 },
             ],
             focus: 0,
@@ -768,7 +841,10 @@ mod tests {
             panic!()
         };
         let keys: Vec<_> = state.fields.iter().map(|f| f.key).collect();
-        assert_eq!(keys, vec!["alias", "cwd", "timeout_ms", "output"]);
+        assert_eq!(
+            keys,
+            vec!["alias", "cwd", "timeout_ms", "output", "display"]
+        );
         assert_eq!(state.fields[1].input.as_str(), "~/infra");
         assert_eq!(state.fields[3].input.as_str(), "json");
         // A blank cwd is refused.
@@ -802,5 +878,84 @@ mod tests {
             "{}",
             b.raw
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_connection_is_picked_from_the_vault_list() {
+        let md = "```db-sqlite alias=q connection=gone\nSELECT 1;\n```\n";
+        let (mut app, _d, v) = app_with_doc(md).await;
+        for name in ["local", "prod"] {
+            app.connections_store
+                .create(httui_core::vault_config::CreateConnectionInput {
+                    name: name.into(),
+                    driver: "sqlite".into(),
+                    host: None,
+                    port: None,
+                    database_name: Some(v.path().join(format!("{name}.db")).display().to_string()),
+                    username: None,
+                    password: None,
+                    ssl_mode: None,
+                    is_readonly: None,
+                    description: None,
+                })
+                .await
+                .unwrap();
+        }
+        place_cursor_in_first_block(&mut app);
+        open_db_settings_modal(&mut app).unwrap();
+        db_settings_focus_step(&mut app, 1);
+        let Some(Modal::DbSettings(state)) = app.modal.as_ref() else {
+            panic!()
+        };
+        let conn = &state.fields[1];
+        assert_eq!(conn.key, "connection");
+        assert_eq!(conn.input.as_str(), "gone", "a missing connection is kept");
+        assert_eq!(conn.choices.len(), 3);
+        assert!(conn.choices.iter().any(|c| c == "local"));
+        db_settings_cycle_choice(&mut app, 1);
+        let picked = match app.modal.as_ref() {
+            Some(Modal::DbSettings(s)) => s.fields[1].input.as_str().to_string(),
+            _ => panic!(),
+        };
+        assert_ne!(picked, "gone");
+        confirm_db_settings_modal(&mut app);
+        let b = first_block(&app);
+        assert_eq!(b.params["connection"], picked.as_str());
+        assert!(b.params.get("connection_id").is_none());
+        assert!(
+            b.raw.to_string().contains(&format!("connection={picked}")),
+            "{}",
+            b.raw
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_display_mode_is_set_and_reset_to_auto() {
+        let md = "```db-sqlite alias=q\nSELECT 1;\n```\n";
+        let (mut app, _d, _v) = app_with_doc(md).await;
+        place_cursor_in_first_block(&mut app);
+        let to_display = |app: &mut App| {
+            open_db_settings_modal(app).unwrap();
+            for _ in 0..3 {
+                db_settings_focus_step(app, 1);
+            }
+        };
+        to_display(&mut app);
+        let Some(Modal::DbSettings(state)) = app.modal.as_ref() else {
+            panic!()
+        };
+        assert_eq!(state.fields[3].input.as_str(), "auto");
+        db_settings_cycle_choice(&mut app, 2);
+        confirm_db_settings_modal(&mut app);
+        let b = first_block(&app);
+        assert_eq!(b.display_mode.as_deref(), Some("split"));
+        assert!(b.params.get("display").is_none(), "not a param");
+        assert!(b.raw.to_string().contains("display=split"), "{}", b.raw);
+        to_display(&mut app);
+        db_settings_cycle_choice(&mut app, -2);
+        confirm_db_settings_modal(&mut app);
+        let b = first_block(&app);
+        assert_eq!(b.display_mode, None);
+        assert!(!b.raw.to_string().contains("display="), "{}", b.raw);
     }
 }

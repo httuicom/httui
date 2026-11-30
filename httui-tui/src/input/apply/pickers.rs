@@ -409,28 +409,16 @@ pub(crate) fn apply_confirm_block_template_picker(app: &mut App) {
 // `super::env_picker` (tui-V10) to keep this file under the 600-line
 // size gate.
 
-/// `apply_action` sub-match for the picker-popup domain: connection
-/// (`gc`), environment (`gE`), tab (`gb`), block-template (`gN`).
+/// `apply_action` sub-match for the picker-popup domain: environment
+/// (`gE`), tab (`gb`), block-template (`gN`).
 /// Mechanically split out of the `apply_action` router in
 /// `vim/dispatch.rs` (tui-v2 vertical 1, fase 1 p6e) — arm bodies
 /// copied verbatim. The outer router routes only this group's variants
 /// here, so the `unreachable!` is a compile-time-backed invariant.
 pub(crate) fn apply_pickers(app: &mut App, action: Action, _recording: bool) {
-    use super::connection_picker as cp;
     use super::env_picker as ep;
     use super::vault_modals as vm;
     match action {
-        Action::OpenConnectionPicker => {
-            if let Err(msg) = cp::open_connection_picker(app) {
-                app.set_status(StatusKind::Error, msg);
-            }
-        }
-        Action::CloseConnectionPicker => cp::apply_close_connection_picker(app),
-        Action::MoveConnectionPickerCursor(delta) => {
-            cp::apply_move_connection_picker_cursor(app, delta)
-        }
-        Action::ConfirmConnectionPicker => cp::apply_confirm_connection_picker(app),
-        Action::DeleteConnectionInPicker => cp::apply_delete_connection_in_picker(app),
         Action::OpenEnvironmentPicker => {
             if let Err(msg) = ep::open_environment_picker(app) {
                 app.set_status(StatusKind::Error, msg);

@@ -45,8 +45,8 @@ pub(crate) fn compute_block_anchor(
     })
 }
 
-/// Screen-coordinate rect of a focused block — used by the
-/// connection picker popup to anchor itself.
+/// Screen-coordinate rect of a focused block — where block popups
+/// anchor.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct BlockAnchor {
     pub screen_top: u16,

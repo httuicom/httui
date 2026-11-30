@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **TUI**: the Params tab of an HTTP block's Request card in BLOCKS view is reachable and editable: Tab / Shift-Tab step Params → Headers → Body, and its rows work like Headers — Enter / `i` edits a key or value, `o` adds a row, `d` deletes (after asking), Space turns one off. The saved fence writes them as the URL's query.
 - **TUI**: block settings also hold the block's `Alias` (first field, every block type; letters, digits, `_`, `-`, unique in the note, blank removes it), and open on shell blocks with `Cwd`, `Timeout` and `Output` (auto / json / text). `ga` and its alias prompt are gone — rename a block from `gs` / `Alt-,`.
 - **TUI**: in BLOCKS view, popups about a block — settings, run history, export and connection pickers — open right under the focused pane's block header instead of at the top of the editor, and `Alt-,` targets the selected block even when the pane was just split.
+- **TUI**: block settings also choose a DB block's `Connection` (from the vault's connections) and every block's `Display` (auto / input / split / output). `gd` and the `Ctrl-L` connection picker are gone; connections are still deleted from the connections page (`gC` / `Alt-P`).
 - The `httui-core` pin moves to the commit that adds the shell fence and executor (to be released as v0.1.2).
 
 ## [0.4.12] - 2026-11-30

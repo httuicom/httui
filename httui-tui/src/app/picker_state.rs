@@ -8,19 +8,6 @@
 
 use std::path::PathBuf;
 
-/// Open instance of the connection picker popup. Anchored to the
-/// DB block at `segment_idx` (the cursor was on it when the picker
-/// opened); `connections` is the list pulled from `httui-core`'s
-/// connection registry; `selected` indexes into it. The renderer
-/// paints the popup just below the block (or above when there's no
-/// room) — see `ui::connection_picker`.
-#[derive(Debug)]
-pub struct ConnectionPickerState {
-    pub segment_idx: usize,
-    pub connections: Vec<ConnectionEntry>,
-    pub selected: usize,
-}
-
 /// V3 P3 (2026-05-23): inline create form. Opened by `n` inside
 /// the Connections page (`Modal::Connections`). Submits to
 /// `ConnectionsStore::create`; success closes the form and reloads
@@ -157,7 +144,7 @@ pub use httui_core::connection_uses::ConnectionUse;
 
 /// Open instance of the **Connections page** — the dedicated
 /// master-detail screen opened by `gC` / `Alt+P` (V3, 2026-05-23).
-/// Unlike `ConnectionPickerState` (anchored popup for swapping a
+/// Unlike a per-block picker (anchored popup for swapping a
 /// block's connection), this is a fullscreen modal listing every
 /// connection in `<vault>/connections.toml` with a detail panel for
 /// the highlighted row. `connections` is a snapshot at open-time;
@@ -303,18 +290,6 @@ pub struct ConnectionDetail {
     pub ssl_mode: Option<String>,
     pub is_readonly: bool,
     pub description: Option<String>,
-}
-
-/// Lightweight snapshot of one connection — the picker only needs
-/// the id (to write back to the fence) and the human label (to
-/// show in the list). Cloned out of `httui-core`'s registry at
-/// open-time so the picker doesn't hold a borrow on the pool
-/// manager while it's up.
-#[derive(Debug, Clone)]
-pub struct ConnectionEntry {
-    pub id: String,
-    pub name: String,
-    pub kind: String,
 }
 
 /// Open instance of the tab picker (`gb`). Lists every tab in the
@@ -650,36 +625,6 @@ mod tests {
     fn block_template_picker_state_default_matches_new() {
         let d = BlockTemplatePickerState::default();
         assert_eq!(d.selected, BlockTemplatePickerState::new().selected);
-    }
-
-    #[test]
-    fn connection_picker_state_holds_anchor_and_entries() {
-        let state = ConnectionPickerState {
-            segment_idx: 4,
-            connections: vec![
-                ConnectionEntry {
-                    id: "c1".into(),
-                    name: "Local PG".into(),
-                    kind: "postgres".into(),
-                },
-                ConnectionEntry {
-                    id: "c2".into(),
-                    name: "SQLite".into(),
-                    kind: "sqlite".into(),
-                },
-            ],
-            selected: 1,
-        };
-        assert_eq!(state.segment_idx, 4);
-        assert_eq!(state.connections.len(), 2);
-        let chosen = &state.connections[state.selected];
-        assert_eq!(chosen.id, "c2");
-        assert_eq!(chosen.name, "SQLite");
-        assert_eq!(chosen.kind, "sqlite");
-        // Debug + Clone are derived — exercise them so the derives
-        // stay covered.
-        let cloned = chosen.clone();
-        assert!(format!("{cloned:?}").contains("SQLite"));
     }
 
     #[test]

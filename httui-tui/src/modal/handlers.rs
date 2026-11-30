@@ -258,24 +258,6 @@ pub(super) fn connections_page_handle_key(key: KeyEvent) -> ModalOutcome {
     }
 }
 
-/// ConnectionPicker reusa o vocab `list_picker_key`, mas adiciona
-/// `Shift+D` para deletar a conexão highlighted (mantém o picker
-/// aberto com a lista recarregada).
-pub(super) fn connection_picker_handle_key(key: KeyEvent) -> ModalOutcome {
-    if let (mods, KeyCode::Char('D')) = (key.modifiers, key.code) {
-        if !mods.contains(KeyModifiers::CONTROL) {
-            return ModalOutcome::Emit(Action::DeleteConnectionInPicker);
-        }
-    }
-    match list_picker_key(key) {
-        ListPickerKey::Up => ModalOutcome::Emit(Action::MoveConnectionPickerCursor(-1)),
-        ListPickerKey::Down => ModalOutcome::Emit(Action::MoveConnectionPickerCursor(1)),
-        ListPickerKey::Cancel => ModalOutcome::Emit(Action::CloseConnectionPicker),
-        ListPickerKey::Confirm => ModalOutcome::Emit(Action::ConfirmConnectionPicker),
-        ListPickerKey::Other => ModalOutcome::Continue,
-    }
-}
-
 pub(super) fn environment_picker_handle_key(key: KeyEvent) -> ModalOutcome {
     // V4 P6: numeric shortcuts 1-9 ativam env diretamente (modal —
     // sem conflito com vim count-prefix).

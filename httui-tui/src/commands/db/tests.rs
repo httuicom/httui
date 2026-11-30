@@ -715,13 +715,13 @@ fn db_settings_focus_cycle_db() {
                 label: "Limit",
                 key: "limit",
                 input: LineEdit::new(),
-                choices: &[],
+                choices: Vec::new(),
             },
             SettingsField {
                 label: "Timeout",
                 key: "timeout_ms",
                 input: LineEdit::new(),
-                choices: &[],
+                choices: Vec::new(),
             },
         ],
         focus: 0,
@@ -772,7 +772,7 @@ fn db_settings_focus_cycle_http_is_noop() {
             label: "Timeout",
             key: "timeout_ms",
             input: LineEdit::new(),
-            choices: &[],
+            choices: Vec::new(),
         }],
         focus: 0,
         input: None,
@@ -783,8 +783,7 @@ fn db_settings_focus_cycle_http_is_noop() {
     assert_eq!(s.focus, 0);
 }
 
-// ───────────── App-mutating cmds (cycle_display_mode / alias /
-// run_explain / resolve_connection_id / load_active_env_vars) ─────────────
+// ───── App-mutating cmds (run_explain / resolve_connection_id / load_active_env_vars) ─────
 
 use crate::app::App;
 use crate::buffer::Cursor;
@@ -839,35 +838,6 @@ fn resolve_connection_id_sync_matches_by_id_then_by_name() {
     assert_eq!(resolve_connection_id_sync("PROD-DB", &names), "uuid-1");
     // raw is unknown — pass through verbatim
     assert_eq!(resolve_connection_id_sync("ghost", &names), "ghost");
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn cycle_display_mode_with_no_block_at_cursor_emits_status() {
-    let (mut app, _d, _v) = app_with_doc("prose\n").await;
-    cycle_display_mode(&mut app);
-    assert!(app.status_message.is_some());
-    let s = app.status_message.unwrap();
-    assert!(s.text.contains("cursor"), "got {:?}", s.text);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn cycle_display_mode_updates_block_display_and_status() {
-    let md = "```db-sqlite alias=q\nSELECT 1;\n```\n";
-    let (mut app, _d, _v) = app_with_doc(md).await;
-    let idx = place_cursor_in_first_block(&mut app);
-    cycle_display_mode(&mut app);
-    let block = app
-        .document()
-        .unwrap()
-        .segments()
-        .get(idx)
-        .and_then(|s| match s {
-            Segment::Block(b) => Some(b.clone()),
-            _ => None,
-        })
-        .unwrap();
-    assert!(block.display_mode.is_some(), "display_mode set");
-    assert!(app.status_message.is_some());
 }
 
 #[tokio::test(flavor = "multi_thread")]

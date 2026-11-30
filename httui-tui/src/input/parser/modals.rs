@@ -117,7 +117,6 @@ pub(crate) fn is_blocked_in_modal(action: &Action) -> bool {
             | Action::RunBlock
             | Action::OpenDbRowDetail
             | Action::ExplainBlock
-            | Action::OpenConnectionPicker
             | Action::OpenEnvironmentPicker
             | Action::OpenHelp
             | Action::OpenBlockTemplatePicker

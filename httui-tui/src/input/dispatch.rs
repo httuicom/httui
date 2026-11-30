@@ -220,12 +220,7 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
         | Action::CopyHttpResponseBody => {
             crate::input::apply::modal_detail::apply_modal_detail(app, action, recording)
         }
-        Action::OpenConnectionPicker
-        | Action::CloseConnectionPicker
-        | Action::MoveConnectionPickerCursor(_)
-        | Action::ConfirmConnectionPicker
-        | Action::DeleteConnectionInPicker
-        | Action::OpenEnvironmentPicker
+        Action::OpenEnvironmentPicker
         | Action::CloseEnvironmentPicker
         | Action::MoveEnvironmentPickerCursor(_)
         | Action::ConfirmEnvironmentPicker
@@ -481,7 +476,6 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
         | Action::ContentSearchCursorRight
         | Action::ContentSearchDelete
         | Action::CopyAsCurl
-        | Action::CycleDisplayMode
         | Action::DbSettingsFocusNext
         | Action::DbSettingsFocusPrev
         | Action::DbSettingsCycleChoice(_)

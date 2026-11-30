@@ -8,12 +8,6 @@ pub type Hints = &'static [(&'static str, &'static str)];
 
 pub const BLOCK_HISTORY: Hints = &[("j/k", "move"), ("Esc/q", "close")];
 pub const BLOCK_TEMPLATES: Hints = &[("j/k", "move"), ("Enter", "insert"), ("Esc/q", "close")];
-pub const CONNECTION_PICKER: Hints = &[
-    ("j/k", "move"),
-    ("Enter", "pick"),
-    ("D", "delete"),
-    ("Esc/q", "close"),
-];
 pub const CONTENT_SEARCH: Hints = &[("↑↓", "move"), ("Enter", "open"), ("Esc", "close")];
 pub const DB_EXPORT: Hints = &[("j/k", "move"), ("Enter", "copy"), ("Esc/q", "close")];
 pub const DB_ROW_DETAIL: Hints = &[

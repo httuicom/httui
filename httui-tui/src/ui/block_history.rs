@@ -5,8 +5,7 @@
 //! is view-only.
 //!
 //! Visual: anchored above the block (or below when there's no
-//! headroom), wider than connection_picker so the timestamp column
-//! has breathing room. Title carries `<METHOD> <alias>` so a row of
+//! headroom), wide enough for the timestamp column. Title carries `<METHOD> <alias>` so a row of
 //! identical statuses still tells the user which block they're on.
 
 use chrono::{DateTime, Utc};

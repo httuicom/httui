@@ -144,16 +144,8 @@ const SECTIONS: &[Section] = &[
                 label: "jump to next / previous block",
             },
             Entry {
-                chord: "gd",
-                label: "cycle display mode (input / split / output)",
-            },
-            Entry {
-                chord: "gc",
-                label: "open connection picker (DB blocks)",
-            },
-            Entry {
                 chord: "gs",
-                label: "block settings (alias, method, limit, cwd, timeout…)",
+                label: "block settings (alias, connection, method, display…)",
             },
             Entry {
                 chord: "gx",
@@ -187,14 +179,6 @@ const SECTIONS: &[Section] = &[
             Entry {
                 chord: "gE  (Alt-E)",
                 label: "switch active environment",
-            },
-            Entry {
-                chord: "gc",
-                label: "open connection picker (in DB block)",
-            },
-            Entry {
-                chord: "D (in conn picker)",
-                label: "delete highlighted connection",
             },
         ],
     },

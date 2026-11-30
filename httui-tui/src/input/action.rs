@@ -127,18 +127,8 @@ pub enum Action {
     CopyDbRowDetailJson,
     CloseHttpResponseDetail,
     CopyHttpResponseBody,
-    OpenConnectionPicker,
     ExplainBlock,
     CopyAsCurl,
-    /// Persists via `display=` in the fence on the next save.
-    CycleDisplayMode,
-    CloseConnectionPicker,
-    MoveConnectionPickerCursor(i32),
-    ConfirmConnectionPicker,
-    /// If the deleted connection was the block's current `connection=`,
-    /// the block keeps its stale id (re-runs surface the missing-connection
-    /// error). No confirm step — connection rows are configuration, not data.
-    DeleteConnectionInPicker,
     CompletionNext,
     CompletionPrev,
     CompletionAccept,
@@ -162,7 +152,7 @@ pub enum Action {
     DbSettingsCycleChoice(i32),
     OpenBlockHistory,
     CloseBlockHistory,
-    /// Clamps at the ends (no wrap — matches the connection picker's feel).
+    /// Clamps at the ends (no wrap).
     MoveBlockHistoryCursor(i32),
     /// Lazy-rebuilds the FTS5 index on first open this session.
     OpenContentSearch,

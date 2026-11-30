@@ -2,9 +2,9 @@
 use super::*;
 use crate::app::{App, BlockExportFormat, CompletionPopupState};
 use crate::app::{
-    BlockHistoryState, BlockTemplatePickerState, ConfirmPromptState, ConnectionPickerState,
-    ContentSearchState, DbExportPickerState, DbRowDetailState, DbSettingsState,
-    EnvironmentPickerState, HttpResponseDetailState, SettingsField, TabPickerState,
+    BlockHistoryState, BlockTemplatePickerState, ConfirmPromptState, ContentSearchState,
+    DbExportPickerState, DbRowDetailState, DbSettingsState, EnvironmentPickerState,
+    HttpResponseDetailState, SettingsField, TabPickerState,
 };
 use crate::buffer::{Cursor, Document};
 use crate::config::{Config, EditorMode};
@@ -348,34 +348,6 @@ async fn http_response_detail_modal_paints_with_visual() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn connection_picker_popup_paints_anchored() {
-    let src = "```db-postgres alias=q connection=c\nSELECT 1\n```\n";
-    let (mut app, _d, _v) = app_with_files(&[("a.md", src)]).await;
-    open_doc(&mut app, src);
-    let seg = app
-        .tabs
-        .active_document_mut()
-        .unwrap()
-        .segments()
-        .iter()
-        .position(|s| matches!(s, crate::buffer::Segment::Block(_)))
-        .unwrap();
-    app.modal = Some(crate::modal::Modal::ConnectionPicker(
-        ConnectionPickerState {
-            segment_idx: seg,
-            connections: vec![crate::app::ConnectionEntry {
-                id: "c1".into(),
-                name: "Local PG".into(),
-                kind: "postgres".into(),
-            }],
-            selected: 0,
-        },
-    ));
-    let (text, _c) = render(&mut app, 70, 16);
-    assert!(text.contains("Local PG"), "got: {text:?}");
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn completion_popup_paints() {
     let src = "```db-postgres alias=q connection=c\nSELECT 1\n```\n";
     let (mut app, _d, _v) = app_with_files(&[("a.md", src)]).await;
@@ -440,7 +412,7 @@ async fn db_settings_modal_paints() {
             label: "Limit",
             key: "limit",
             input: crate::vim::lineedit::LineEdit::from_str("100"),
-            choices: &[],
+            choices: Vec::new(),
         }],
         focus: 0,
         input: Some(crate::app::TextInput::new(

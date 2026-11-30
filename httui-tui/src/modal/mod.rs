@@ -1,9 +1,9 @@
 use crate::app::{
     BlockHistoryState, BlockTemplatePickerState, BlocksUnsavedPromptState, CompletionPopupState,
-    ConfirmPromptState, ConnectionFormState, ConnectionPickerState, ConnectionsPageState,
-    ContentSearchState, DbExportPickerState, DbRowDetailState, DbSettingsState, EnvCloneFormState,
-    EnvFormState, EnvironmentPickerState, EnvsPageState, HttpResponseDetailState,
-    SettingsPageState, TabPickerState, VarFormState, VaultCloneFormState, VaultCreateFormState,
+    ConfirmPromptState, ConnectionFormState, ConnectionsPageState, ContentSearchState,
+    DbExportPickerState, DbRowDetailState, DbSettingsState, EnvCloneFormState, EnvFormState,
+    EnvironmentPickerState, EnvsPageState, HttpResponseDetailState, SettingsPageState,
+    TabPickerState, VarFormState, VaultCloneFormState, VaultCreateFormState,
     VaultMissingSecretsState, VaultOpenPickerState, VaultPickerState,
 };
 use crate::config::EditorMode;
@@ -51,7 +51,6 @@ pub enum Modal {
     TabPicker(TabPickerState),
     BlockTemplatePicker(BlockTemplatePickerState),
     EnvironmentPicker(EnvironmentPickerState),
-    ConnectionPicker(ConnectionPickerState),
     /// V3 (2026-05-23): fullscreen Connections page. Master-detail
     /// list of every entry in `<vault>/connections.toml`. `n` opens
     /// a create form (P3); `D` deletes the highlighted entry (P4);
@@ -210,7 +209,6 @@ impl Modal {
             Modal::TabPicker(_) => tab_picker_handle_key(key),
             Modal::BlockTemplatePicker(_) => block_template_picker_handle_key(key),
             Modal::EnvironmentPicker(_) => environment_picker_handle_key(key),
-            Modal::ConnectionPicker(_) => connection_picker_handle_key(key),
             Modal::Connections(_) => connections_page_handle_key(key),
             Modal::EnvsPage(s) => envs_page_handle_key(s.focus, key),
             // Forms need the vim state to tell NORMAL from INSERT —

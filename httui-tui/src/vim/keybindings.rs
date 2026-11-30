@@ -83,13 +83,6 @@ pub const OPEN_DB_ROW_DETAIL: KeyChord = KeyChord::new(KeyModifiers::NONE, KeyCo
 
 // ───────────── multi-key chords ─────────────
 
-/// `Ctrl+L` — open the connection picker for the DB block at the
-/// cursor. Vim binds `Ctrl+L` to "redraw screen" by default; we
-/// don't implement that, so the slot is free. Mnemonic: "L" =
-/// **list** of connections.
-pub const OPEN_CONNECTION_PICKER: KeyChord =
-    KeyChord::new(KeyModifiers::CONTROL, KeyCode::Char('l'));
-
 /// `Ctrl+X` — wrap the focused DB block's query in the dialect's
 /// EXPLAIN keyword and run it. Vim binds `Ctrl+X` to "decrement
 /// number under cursor" (the counterpart to `Ctrl+A`); we don't
@@ -140,10 +133,6 @@ pub fn matches_run_block(key: &KeyEvent) -> bool {
 
 pub fn matches_open_db_row_detail(key: &KeyEvent) -> bool {
     OPEN_DB_ROW_DETAIL.matches(key)
-}
-
-pub fn matches_open_connection_picker(key: &KeyEvent) -> bool {
-    OPEN_CONNECTION_PICKER.matches(key)
 }
 
 pub fn matches_explain_block(key: &KeyEvent) -> bool {

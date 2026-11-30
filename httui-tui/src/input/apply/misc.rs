@@ -64,7 +64,6 @@ pub(crate) fn apply_misc(app: &mut App, action: Action, recording: bool) {
         Action::RunBlock => crate::commands::db::apply_run_block(app),
         Action::ExplainBlock => crate::commands::db::run_explain(app),
         Action::CopyAsCurl => crate::commands::http::copy_as_curl(app),
-        Action::CycleDisplayMode => crate::commands::db::cycle_display_mode(app),
         Action::OpenDbExportPicker => {
             if let Err(msg) = crate::commands::db::open_export_picker(app) {
                 app.set_status(StatusKind::Error, msg);

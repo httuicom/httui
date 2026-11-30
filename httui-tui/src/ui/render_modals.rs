@@ -57,15 +57,6 @@ pub(super) fn render_modals(
         http_response_detail::render(frame, editor_area, state, visual);
     }
 
-    // Connection picker popup — same independence-from-mode rule as
-    // the row-detail modal: paints whenever its state is `Some`.
-    // Compute the focused block's screen rect so the popup can
-    // anchor right above it (or below if there's no headroom).
-    if let Some(crate::modal::Modal::ConnectionPicker(state)) = app.modal.as_ref() {
-        let (area, anchor) = block_popup_area(app, editor_area, blocks_header, state.segment_idx);
-        connection_picker::render(frame, area, state, anchor);
-    }
-
     // SQL completion popup — paints whenever its state is `Some`,
     // independent of mode (typing in Insert keeps the popup open and
     // re-filtered). Anchored below the focused DB block; falls back
@@ -107,8 +98,7 @@ pub(super) fn render_modals(
     }
 
     // Export-format picker — opened by `gx` over a DB block with
-    // rows. Same chrome as the connection picker; anchored above
-    // the block when there's headroom.
+    // rows. Anchored above the block when there's headroom.
     if let Some(crate::modal::Modal::DbExportPicker(state)) = app.modal.as_ref() {
         let (area, anchor) = block_popup_area(app, editor_area, blocks_header, state.segment_idx);
         db_export_picker::render(frame, area, state, anchor);
@@ -128,8 +118,8 @@ pub(super) fn render_modals(
     }
 
     // Block history modal — opened by `gh` over an HTTP block.
-    // Read-only listing of the last N runs; same chrome as the
-    // connection picker but wider (the timestamp column needs room).
+    // Read-only listing of the last N runs, wide enough for the
+    // timestamp column.
     if let Some(crate::modal::Modal::BlockHistory(state)) = app.modal.as_ref() {
         let (area, anchor) = block_popup_area(app, editor_area, blocks_header, state.segment_idx);
         block_history::render(frame, area, state, anchor);
