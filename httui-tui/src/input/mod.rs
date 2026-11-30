@@ -27,6 +27,8 @@ pub mod types;
 #[cfg(test)]
 mod blocks_layout_flow_tests;
 #[cfg(test)]
+mod blocks_params_flow_tests;
+#[cfg(test)]
 mod blocks_tabs_flow_tests;
 #[cfg(test)]
 mod dispatch_modes_tests;

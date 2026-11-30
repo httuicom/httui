@@ -194,7 +194,7 @@ fn restore_slot(snap: &SlotSnapshot, ctx: &Ctx) -> BlockTab {
     tab.block_col = snap.col as usize;
     // Request-card tab memory isn't persisted: derive it from the
     // region the same way `Pane::note_req_tab` does.
-    tab.block_req_tab = if snap.region == 2 { 1 } else { 0 };
+    tab.block_req_tab = crate::pane::req_tab_for_region(tab.block_region).unwrap_or(0);
     tab
 }
 

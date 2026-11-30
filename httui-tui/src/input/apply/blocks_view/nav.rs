@@ -1,14 +1,18 @@
 use super::*;
+use crate::app::{KvList, HTTP_PARAMS_REGION};
+
+/// HTTP Request-band regions in sub-tab order: Params, Headers, Body.
+const REQUEST_TABS: [usize; 3] = [HTTP_PARAMS_REGION, 1, 2];
 
 /// Vertical band neighbour for `dir` (-1 up / +1 down). HTTP bands:
-/// URL(0) → Request(1/2) → Response(3). DB: Connection(0) → Query(1) →
-/// Result(2). `None` at the top/bottom edge.
+/// URL(0) → Request(Params 4 / Headers 1 / Body 2) → Response(3). DB:
+/// Connection(0) → Query(1) → Result(2). `None` at the top/bottom edge.
 pub(crate) fn band_neighbor(block_type: &str, region: usize, dir: isize) -> Option<usize> {
     if block_type == "http" {
         match (region, dir.signum()) {
             (0, 1) => Some(1),
-            (1 | 2, -1) => Some(0),
-            (1 | 2, 1) => Some(3),
+            (1 | 2 | HTTP_PARAMS_REGION, -1) => Some(0),
+            (1 | 2 | HTTP_PARAMS_REGION, 1) => Some(3),
             (3, -1) => Some(1),
             _ => None,
         }
@@ -25,11 +29,12 @@ pub(crate) fn band_neighbor(block_type: &str, region: usize, dir: isize) -> Opti
 
 /// Region to land on when navigation enters the HTTP Request band
 /// without naming a sub-tab: the remembered one (`Headers → 1`,
-/// `Body → 2`). Without this, every band entry would land on Headers
-/// and overwrite the memory right away.
+/// `Body → 2`, `Params → 4`). Without this, every band entry would land
+/// on Headers and overwrite the memory right away.
 fn request_band_entry(app: &App) -> usize {
     match app.active_pane().map(|p| p.block_req_tab) {
         Some(1) => 2,
+        Some(2) => HTTP_PARAMS_REGION,
         _ => 1,
     }
 }
@@ -59,8 +64,9 @@ pub(crate) fn move_band(app: &mut App, dir: isize) {
 }
 
 /// `Tab` cycles the sub-tabs of the focused band only: HTTP Request
-/// toggles Headers↔Body, Response cycles its result sub-tabs; the URL
-/// band has none. DB cycles only the Result sub-tabs.
+/// steps Params → Headers → Body (wrapping, `delta` < 0 goes back),
+/// Response cycles its result sub-tabs; the URL band has none. DB
+/// cycles only the Result sub-tabs.
 pub(crate) fn cycle_band_subtab(app: &mut App, delta: isize) {
     let Some(bt) = active_block_type(app) else {
         return;
@@ -68,8 +74,10 @@ pub(crate) fn cycle_band_subtab(app: &mut App, delta: isize) {
     let region = app.active_pane().map(|p| p.block_region).unwrap_or(0);
     if bt == "http" {
         match region {
-            1 | 2 => {
-                let next = if region == 1 { 2 } else { 1 };
+            1 | 2 | HTTP_PARAMS_REGION => {
+                let at = REQUEST_TABS.iter().position(|r| *r == region).unwrap_or(1) as isize;
+                let len = REQUEST_TABS.len() as isize;
+                let next = REQUEST_TABS[(at + delta.signum()).rem_euclid(len) as usize];
                 if let Some(pane) = app.active_pane_mut() {
                     pane.block_region = next;
                     pane.block_row = 0;
@@ -154,18 +162,15 @@ pub(crate) fn active_region_row_count(app: &App) -> usize {
     if block.block_type != "http" {
         return 1;
     }
-    match pane.block_region {
-        1 => {
-            // Headers row count comes from the draft if any, otherwise
-            // the on-disk parse — the renderer reads the same source so
-            // the cursor never points past a non-existent row.
-            if let Some(draft) = pane.block_draft.as_ref() {
-                draft.header_count().max(1)
-            } else {
-                read_header_count(&app.vault_path, &file.path, block.line_start).max(1)
-            }
-        }
-        _ => 1,
+    // Table row counts come from the draft if any, otherwise the
+    // on-disk parse — the renderer reads the same source so the cursor
+    // never points past a non-existent row.
+    let Some(list) = http_table_for_region(pane.block_region) else {
+        return 1;
+    };
+    match pane.block_draft.as_ref() {
+        Some(draft) => draft.kv_count(list).max(1),
+        None => read_kv_count(&app.vault_path, &file.path, block.line_start, list).max(1),
     }
 }
 
@@ -221,8 +226,8 @@ pub(crate) fn db_result_row_count(app: &App) -> usize {
         .unwrap_or(0)
 }
 
-/// Column count of the focused region. Headers have `2` (key + value).
-/// Every other region is single-column.
+/// Column count of the focused region. Params and Headers have `2`
+/// (key + value). Every other region is single-column.
 pub(crate) fn active_region_col_count(app: &App) -> usize {
     let Some(pane) = app.active_pane() else {
         return 0;
@@ -239,17 +244,27 @@ pub(crate) fn active_region_col_count(app: &App) -> usize {
     let Some(block) = file.blocks.get(target.block_idx) else {
         return 0;
     };
-    if block.block_type == "http" && pane.block_region == 1 {
+    if block.block_type == "http" && http_table_for_region(pane.block_region).is_some() {
         2
     } else {
         1
     }
 }
 
-pub(crate) fn read_header_count(
+/// The key/value table an HTTP region edits, if any.
+pub(crate) fn http_table_for_region(region: usize) -> Option<KvList> {
+    match region {
+        1 => Some(KvList::Headers),
+        HTTP_PARAMS_REGION => Some(KvList::Params),
+        _ => None,
+    }
+}
+
+pub(crate) fn read_kv_count(
     vault: &std::path::Path,
     file: &std::path::Path,
     line_start: usize,
+    list: KvList,
 ) -> usize {
     let Ok(text) = httui_core::fs::read_note(&vault.to_string_lossy(), &file.to_string_lossy())
     else {
@@ -260,7 +275,7 @@ pub(crate) fn read_header_count(
         return 0;
     };
     p.params
-        .get("headers")
+        .get(list.key())
         .and_then(|v| v.as_array())
         .map(|a| a.len())
         .unwrap_or(0)
@@ -370,7 +385,7 @@ pub(crate) fn active_block_type(app: &App) -> Option<String> {
 }
 
 /// Numeric jump targets the entry region of each band. HTTP has three
-/// bands — `1`→URL, `2`→Request (Headers/Body sub-tabs), `3`→Response;
+/// bands — `1`→URL, `2`→Request (Params/Headers/Body), `3`→Response;
 /// DB — `1`→Connection, `2`→Query, `3`→Result.
 pub(crate) fn jump_target_region(block_type: &str, n: usize) -> usize {
     let bands: &[usize] = if block_type == "http" {

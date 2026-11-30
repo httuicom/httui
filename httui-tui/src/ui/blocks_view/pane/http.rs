@@ -1,4 +1,5 @@
 use super::*;
+use crate::app::KvList;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_http_regions(
@@ -31,16 +32,21 @@ pub(super) fn render_http_regions(
         super::super::layout::split_regions(frame, area, ctx.layout, input_rows);
     let chunks = [req_area, resp_area];
 
-    // Request region: Params │ Headers │ Body. Headers and Body follow
-    // their regions (1, 2). Params are the URL's query, so focus on the
-    // URL line (0) shows them when there are any; otherwise the card
-    // keeps the last tab the user visited.
-    let req_focused = pane_focused && (region == 1 || region == 2);
+    // Request region: Params │ Headers │ Body, one region each (4, 1,
+    // 2). Params are the URL's query, so focus on the URL line (0)
+    // shows them when there are any; otherwise the card keeps the last
+    // tab the user visited.
+    let req_focused = pane_focused && crate::pane::req_tab_for_region(region).is_some();
     let active_cell = match region {
         0 if !parsed.params.is_empty() => 0,
+        crate::app::HTTP_PARAMS_REGION => 0,
         1 => 1,
         2 => 2,
-        _ => 1 + pane.block_req_tab.min(1),
+        _ => match pane.block_req_tab {
+            1 => 2,
+            2 => 0,
+            _ => 1,
+        },
     };
     let inner = region_frame(frame, chunks[0], req_focused);
     if inner.width > 0 && inner.height > 0 {
@@ -67,7 +73,16 @@ pub(super) fn render_http_regions(
         );
         if parts[1].height > 0 {
             if active_cell == 0 {
-                render_params_rows(frame, parts[1], &parsed.params);
+                render_kv_region(
+                    frame,
+                    parts[1],
+                    region == crate::app::HTTP_PARAMS_REGION,
+                    KvList::Params,
+                    &parsed.params,
+                    pane,
+                    visual_overlay,
+                    ctx,
+                );
             } else if active_cell == 2 {
                 let body_caret = render_multiline_region(
                     frame,
@@ -85,13 +100,13 @@ pub(super) fn render_http_regions(
                     *ctx.popup_cursor_cell = Some(cell);
                 }
             } else {
-                render_headers_region(
+                render_kv_region(
                     frame,
                     parts[1],
                     region == 1,
-                    parsed,
+                    KvList::Headers,
+                    &parsed.headers,
                     pane,
-                    pane_focused,
                     visual_overlay,
                     ctx,
                 );
@@ -167,55 +182,6 @@ pub(super) fn response_tab_cells(
         .collect()
 }
 
-/// Query parameters, read-only: `[x] key  value` rows aligned like
-/// Headers. They are edited on the URL (`?k=v`) or in DOC view.
-pub(super) fn render_params_rows(
-    frame: &mut Frame,
-    inner: Rect,
-    params: &[(String, String, bool)],
-) {
-    let muted = Style::default().fg(crate::ui::palette::muted());
-    if params.is_empty() {
-        let line = Line::from(Span::styled("  (no query params)", muted));
-        frame.render_widget(Paragraph::new(line), inner);
-        return;
-    }
-    let key_w = params
-        .iter()
-        .map(|(k, _, _)| k.chars().count())
-        .max()
-        .unwrap_or(0)
-        .max(8);
-    let lines: Vec<Line<'static>> = params
-        .iter()
-        .map(|(k, v, enabled)| {
-            let marker = if *enabled { "[x] " } else { "[ ] " };
-            let mut spans = vec![
-                Span::styled(marker, muted),
-                Span::styled(
-                    format!("{k:<key_w$}"),
-                    if *enabled {
-                        Style::default()
-                    } else {
-                        muted.add_modifier(Modifier::CROSSED_OUT)
-                    },
-                ),
-                Span::raw("  "),
-            ];
-            if *enabled {
-                spans.extend(refs_spans(v, false));
-            } else {
-                spans.push(Span::styled(
-                    v.clone(),
-                    muted.add_modifier(Modifier::CROSSED_OUT),
-                ));
-            }
-            Line::from(spans)
-        })
-        .collect();
-    frame.render_widget(Paragraph::new(lines), inner);
-}
-
 /// `[3] RESPONSE` — tab strip (Body / Headers / Cookies / Timing / Raw)
 /// over the shared `ResultPanelTab`; content is delegated to the DOC
 /// view's `render_http_response_panel` so highlighting is identical.
@@ -286,32 +252,43 @@ fn render_http_response_region(
     }
 }
 
+/// A Params or Headers table: `[x] key  value` rows, the focused cell
+/// lifted, the cell under edit showing its buffer and caret, disabled
+/// rows muted and struck through.
 #[allow(clippy::too_many_arguments)]
-fn render_headers_region(
+fn render_kv_region(
     frame: &mut Frame,
     inner: Rect,
     focused: bool,
-    parsed: &ParsedView,
+    list: KvList,
+    rows: &[(String, String, bool)],
     pane: &Pane,
-    pane_focused: bool,
     visual_overlay: Option<crate::ui::VisualOverlay>,
     ctx: &mut BlocksRenderCtx<'_>,
 ) {
-    let _ = pane_focused;
     if inner.width == 0 || inner.height == 0 {
         return;
     }
-    if parsed.headers.is_empty() && pane.block_edit.is_none() {
+    let edit_cell = pane
+        .block_edit
+        .as_ref()
+        .and_then(|e| e.field.kv_cell())
+        .filter(|(l, _, _)| *l == list)
+        .map(|(_, row, col)| (row, col));
+    if rows.is_empty() && edit_cell.is_none() {
         let muted = Style::default().fg(crate::ui::palette::muted());
-        let mut lines = vec![Line::from(Span::styled("  (no headers)", muted))];
+        let empty = match list {
+            KvList::Params => "  (no query params)",
+            KvList::Headers => "  (no headers)",
+        };
+        let mut lines = vec![Line::from(Span::styled(empty, muted))];
         if focused {
-            lines.push(add_header_hint());
+            lines.push(add_row_hint(list));
         }
         frame.render_widget(Paragraph::new(lines), inner);
         return;
     }
-    let key_w: u16 = parsed
-        .headers
+    let key_w: u16 = rows
         .iter()
         .map(|(k, _, _)| k.chars().count() as u16)
         .max()
@@ -319,11 +296,7 @@ fn render_headers_region(
         .max(8);
     let cursor_row = if focused { pane.block_row } else { usize::MAX };
     let cursor_col = if focused { pane.block_col } else { usize::MAX };
-    let edit_row_col = pane.block_edit.as_ref().and_then(|e| match e.field {
-        EditField::HttpHeaderKey(r) => Some((r, 0usize)),
-        EditField::HttpHeaderValue(r) => Some((r, 1usize)),
-        _ => None,
-    });
+    let edit_row_col = edit_cell;
     // Stateless per-frame pan for the edited cell: keeps the caret
     // visible inside the cell instead of letting a long value wrap to
     // the next visual row (which would desync the caret's row math).
@@ -345,8 +318,8 @@ fn render_headers_region(
             crate::buffer::viewport2d::follow_x(0, cell_width(col), cursor_x)
         })
         .unwrap_or(0);
-    let mut lines: Vec<Line<'static>> = Vec::with_capacity(parsed.headers.len());
-    for (i, (k, v, enabled)) in parsed.headers.iter().enumerate() {
+    let mut lines: Vec<Line<'static>> = Vec::with_capacity(rows.len());
+    for (i, (k, v, enabled)) in rows.iter().enumerate() {
         let mut key_text = k.clone();
         let mut value_text = v.clone();
         if let Some((row, col)) = edit_row_col {
@@ -431,18 +404,13 @@ fn render_headers_region(
         lines.push(Line::from(row_spans));
     }
     if focused {
-        lines.push(add_header_hint());
+        lines.push(add_row_hint(list));
     }
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
     // Place the terminal caret at the edited field's cursor column,
     // accounting for the leading padding and the key column width.
-    if let Some(edit) = pane.block_edit.as_ref() {
-        let (row, col) = match edit.field {
-            EditField::HttpHeaderKey(r) => (r, 0usize),
-            EditField::HttpHeaderValue(r) => (r, 1usize),
-            _ => return,
-        };
-        if row >= parsed.headers.len() {
+    if let Some((edit, (row, col))) = pane.block_edit.as_ref().zip(edit_cell) {
+        if row >= rows.len() {
             return;
         }
         let row_y = inner.y.saturating_add(row as u16);
@@ -478,13 +446,13 @@ fn render_headers_region(
     }
 }
 
-/// Dim affordance shown under the headers when the Request region is
-/// focused — surfaces the otherwise-invisible "press `o` to add a row".
-fn add_header_hint() -> Line<'static> {
+/// Dim affordance shown under a focused table — surfaces the
+/// otherwise-invisible "press `o` to add a row".
+fn add_row_hint(list: KvList) -> Line<'static> {
     Line::from(vec![
         Span::raw("  "),
         Span::styled(
-            "＋ add header",
+            format!("＋ add {}", list.noun()),
             Style::default().fg(crate::ui::palette::muted()),
         ),
         Span::raw("   "),

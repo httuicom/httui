@@ -82,19 +82,7 @@ pub(crate) fn commit_edit(app: &mut App) {
     let Some(draft) = pane.block_draft.as_mut() else {
         return;
     };
-    let value = edit.current_text();
-    match edit.field {
-        EditField::HttpUrl => draft.set_url(value),
-        EditField::HttpHeaderKey(row) => {
-            draft.set_header(row, 0, value);
-        }
-        EditField::HttpHeaderValue(row) => {
-            draft.set_header(row, 1, value);
-        }
-        EditField::HttpBody => draft.set_body(value),
-        EditField::DbQuery => draft.set_query(value),
-        EditField::ShellCommand => draft.set_command(value),
-    }
+    write_field(draft, &edit.field, edit.current_text());
     // Restore vim NORMAL on the (now hidden) field so the next Enter
     // doesn't land in stale Insert state.
     app.vim.enter_normal();
@@ -232,32 +220,24 @@ pub(crate) fn sync_edit_to_doc_in_memory(app: &mut App) {
         (edit.field.clone(), edit.current_text())
     };
     // Update the draft so the next `Ctrl+S` writes the right text.
-    if let Some(pane) = app.active_pane_mut() {
-        if let Some(draft) = pane.block_draft.as_mut() {
-            match &field {
-                EditField::HttpUrl => draft.set_url(text.clone()),
-                EditField::HttpHeaderKey(row) => {
-                    draft.set_header(*row, 0, text.clone());
-                }
-                EditField::HttpHeaderValue(row) => {
-                    draft.set_header(*row, 1, text.clone());
-                }
-                EditField::HttpBody => draft.set_body(text.clone()),
-                EditField::DbQuery => draft.set_query(text.clone()),
-                EditField::ShellCommand => draft.set_command(text.clone()),
-            }
-        }
-    }
+    let Some(draft) = app.active_pane_mut().and_then(|p| p.block_draft.as_mut()) else {
+        return;
+    };
+    write_field(draft, &field, text);
     // Mirror into pane.document so apply_run_block sees the new
-    // text — it reads the segment's params.query / params.body
-    // directly. The block's `raw` rope stays stale (no re-serialize
-    // mid-edit) but the executor reads params first.
+    // text — it reads the segment's params directly. The block's `raw`
+    // rope stays stale (no re-serialize mid-edit) but the executor
+    // reads params first. A table cell carries its whole table over.
     let field_key = match &field {
         EditField::HttpUrl => "url",
-        EditField::HttpHeaderKey(_) | EditField::HttpHeaderValue(_) => "headers",
         EditField::HttpBody => "body",
         EditField::DbQuery => "query",
         EditField::ShellCommand => "command",
+        f => f.kv_cell().map_or("headers", |(list, _, _)| list.key()),
+    };
+    let value = draft.block.params.get(field_key).cloned();
+    let Some(value) = value else {
+        return;
     };
     let Some((idx, _)) = crate::app::selected_block_segment(app) else {
         return;
@@ -267,7 +247,22 @@ pub(crate) fn sync_edit_to_doc_in_memory(app: &mut App) {
     };
     if let Some(b) = doc.block_at_mut(idx) {
         if let Some(obj) = b.params.as_object_mut() {
-            obj.insert(field_key.to_string(), serde_json::Value::String(text));
+            obj.insert(field_key.to_string(), value);
+        }
+    }
+}
+
+/// Store `value` in the draft slot `field` points at.
+fn write_field(draft: &mut BlockDraft, field: &EditField, value: String) {
+    match field {
+        EditField::HttpUrl => draft.set_url(value),
+        EditField::HttpBody => draft.set_body(value),
+        EditField::DbQuery => draft.set_query(value),
+        EditField::ShellCommand => draft.set_command(value),
+        f => {
+            if let Some((list, row, col)) = f.kv_cell() {
+                draft.set_kv(list, row, col, value);
+            }
         }
     }
 }
@@ -312,13 +307,11 @@ pub(crate) fn field_for_focus(app: &App) -> Option<EditField> {
     let file = ws.index.files.get(target.file_idx)?;
     let block = file.blocks.get(target.block_idx)?;
     if block.block_type == "http" {
+        if let Some(list) = http_table_for_region(pane.block_region) {
+            return Some(EditField::kv(list, pane.block_row, pane.block_col));
+        }
         return match pane.block_region {
             0 => Some(EditField::HttpUrl),
-            1 => Some(if pane.block_col == 0 {
-                EditField::HttpHeaderKey(pane.block_row)
-            } else {
-                EditField::HttpHeaderValue(pane.block_row)
-            }),
             2 => Some(EditField::HttpBody),
             _ => None,
         };
@@ -344,11 +337,13 @@ pub(crate) fn current_field_value(app: &App, field: &EditField) -> Option<String
     let draft = pane.block_draft.as_ref()?;
     let out = match field {
         EditField::HttpUrl => draft.url().to_string(),
-        EditField::HttpHeaderKey(row) => draft.header_at(*row, 0).to_string(),
-        EditField::HttpHeaderValue(row) => draft.header_at(*row, 1).to_string(),
         EditField::HttpBody => draft.body().to_string(),
         EditField::DbQuery => draft.query().to_string(),
         EditField::ShellCommand => draft.command().to_string(),
+        f => {
+            let (list, row, col) = f.kv_cell()?;
+            draft.kv_at(list, row, col).to_string()
+        }
     };
     Some(out)
 }

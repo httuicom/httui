@@ -22,6 +22,7 @@ use crate::vim::VimState;
 // The blanket `pub use` re-exports keep every `crate::app::*` call
 // site resolving without edits.
 mod autosave;
+mod block_draft;
 mod block_identity;
 mod blocks_view;
 mod event_loop;
@@ -49,6 +50,7 @@ mod tabbar;
 mod text_input;
 mod view_mode;
 mod viewport;
+pub use block_draft::{BlockDraft, KvList};
 pub use block_identity::*;
 pub use blocks_view::*;
 pub use event_loop::run;

@@ -121,7 +121,7 @@ pub enum ConfirmPayload {
     ConnectionName(String),
     EnvName(String),
     Var { env_name: String, key: String },
-    HeaderRow(usize),
+    TableRow(usize),
     ShellSegment(usize),
 }
 

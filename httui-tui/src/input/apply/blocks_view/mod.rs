@@ -10,6 +10,7 @@ mod edit;
 mod keys;
 mod nav;
 mod new_block;
+mod rows;
 mod switch;
 mod tree;
 
@@ -18,6 +19,7 @@ pub(crate) use self::edit::*;
 pub(crate) use self::keys::*;
 pub(crate) use self::nav::*;
 pub(crate) use self::new_block::*;
+pub(crate) use self::rows::*;
 pub(crate) use self::switch::open_other_view;
 pub(crate) use self::tree::*;
 
@@ -51,11 +53,11 @@ pub(crate) fn apply_blocks_view(app: &mut App, action: Action) {
         Action::BlocksCancelRun => {
             crate::commands::db::cancel_running_query(app);
         }
-        Action::BlocksHeaderInsertRow => insert_header_row(app),
-        Action::BlocksHeaderDeleteRow => delete_header_row(app),
-        Action::BlocksHeaderToggleEnabled => toggle_header_enabled(app),
-        Action::BlocksHeaderDeleteConfirm => apply_header_delete_confirm(app),
-        Action::BlocksHeaderDeleteCancel => {
+        Action::BlocksTableInsertRow => insert_table_row(app),
+        Action::BlocksTableDeleteRow => delete_table_row(app),
+        Action::BlocksTableToggleEnabled => toggle_table_row_enabled(app),
+        Action::BlocksTableDeleteConfirm => apply_table_delete_confirm(app),
+        Action::BlocksTableDeleteCancel => {
             app.modal = None;
         }
         Action::BlocksFieldAdvanceNext => field_advance_next(app),
@@ -754,11 +756,15 @@ mod tests {
         let before = app
             .active_pane()
             .and_then(|p| p.block_draft.as_ref())
-            .map(|d| d.header_count())
+            .map(|d| d.kv_count(crate::app::KvList::Headers))
             .unwrap_or(0);
-        apply_blocks_view(&mut app, Action::BlocksHeaderInsertRow);
+        apply_blocks_view(&mut app, Action::BlocksTableInsertRow);
         let pane = app.active_pane().unwrap();
-        let after = pane.block_draft.as_ref().unwrap().header_count();
+        let after = pane
+            .block_draft
+            .as_ref()
+            .unwrap()
+            .kv_count(crate::app::KvList::Headers);
         assert_eq!(after, before + 1);
         assert_eq!(pane.block_col, 0, "cursor moved to new key cell");
     }
@@ -767,25 +773,25 @@ mod tests {
     async fn delete_header_row_shrinks_array() {
         let (mut app, _d, _v) = enter_blocks_on_first_http().await;
         apply_blocks_view(&mut app, Action::BlocksPaneJumpRegion(2));
-        apply_blocks_view(&mut app, Action::BlocksHeaderInsertRow);
-        apply_blocks_view(&mut app, Action::BlocksHeaderInsertRow);
+        apply_blocks_view(&mut app, Action::BlocksTableInsertRow);
+        apply_blocks_view(&mut app, Action::BlocksTableInsertRow);
         let after_insert = app
             .active_pane()
             .and_then(|p| p.block_draft.as_ref())
             .unwrap()
-            .header_count();
+            .kv_count(crate::app::KvList::Headers);
         // `dd` now opens a confirm prompt; the actual delete fires on confirm.
-        apply_blocks_view(&mut app, Action::BlocksHeaderDeleteRow);
+        apply_blocks_view(&mut app, Action::BlocksTableDeleteRow);
         assert!(
             matches!(app.modal, Some(crate::modal::Modal::ConfirmPrompt(_))),
             "delete row opens the confirm prompt"
         );
-        apply_blocks_view(&mut app, Action::BlocksHeaderDeleteConfirm);
+        apply_blocks_view(&mut app, Action::BlocksTableDeleteConfirm);
         let after_delete = app
             .active_pane()
             .and_then(|p| p.block_draft.as_ref())
             .unwrap()
-            .header_count();
+            .kv_count(crate::app::KvList::Headers);
         assert_eq!(after_delete, after_insert - 1);
         assert!(app.modal.is_none(), "modal closes on confirm");
     }
@@ -794,19 +800,19 @@ mod tests {
     async fn delete_header_row_cancel_keeps_row() {
         let (mut app, _d, _v) = enter_blocks_on_first_http().await;
         apply_blocks_view(&mut app, Action::BlocksPaneJumpRegion(2));
-        apply_blocks_view(&mut app, Action::BlocksHeaderInsertRow);
+        apply_blocks_view(&mut app, Action::BlocksTableInsertRow);
         let before = app
             .active_pane()
             .and_then(|p| p.block_draft.as_ref())
             .unwrap()
-            .header_count();
-        apply_blocks_view(&mut app, Action::BlocksHeaderDeleteRow);
-        apply_blocks_view(&mut app, Action::BlocksHeaderDeleteCancel);
+            .kv_count(crate::app::KvList::Headers);
+        apply_blocks_view(&mut app, Action::BlocksTableDeleteRow);
+        apply_blocks_view(&mut app, Action::BlocksTableDeleteCancel);
         let after = app
             .active_pane()
             .and_then(|p| p.block_draft.as_ref())
             .unwrap()
-            .header_count();
+            .kv_count(crate::app::KvList::Headers);
         assert_eq!(after, before, "cancel keeps the row");
         assert!(app.modal.is_none(), "modal closes on cancel");
     }
@@ -815,9 +821,9 @@ mod tests {
     async fn space_toggles_focused_header_enabled() {
         let (mut app, _d, _v) = enter_blocks_on_first_http().await;
         apply_blocks_view(&mut app, Action::BlocksPaneJumpRegion(2));
-        apply_blocks_view(&mut app, Action::BlocksHeaderInsertRow);
+        apply_blocks_view(&mut app, Action::BlocksTableInsertRow);
         let row = app.active_pane().unwrap().block_row;
-        apply_blocks_view(&mut app, Action::BlocksHeaderToggleEnabled);
+        apply_blocks_view(&mut app, Action::BlocksTableToggleEnabled);
         let disabled = app
             .active_pane()
             .and_then(|p| p.block_draft.as_ref())
@@ -828,7 +834,7 @@ mod tests {
             });
         assert_eq!(disabled, Some(Some(false)), "row disabled after toggle");
         // Second toggle re-enables → flag removed (omit-when-true).
-        apply_blocks_view(&mut app, Action::BlocksHeaderToggleEnabled);
+        apply_blocks_view(&mut app, Action::BlocksTableToggleEnabled);
         let flag_absent = app
             .active_pane()
             .and_then(|p| p.block_draft.as_ref())
@@ -840,8 +846,8 @@ mod tests {
     async fn enter_in_header_key_advances_to_value() {
         let (mut app, _d, _v) = enter_blocks_on_first_http().await;
         apply_blocks_view(&mut app, Action::BlocksPaneJumpRegion(2));
-        // BlocksHeaderInsertRow creates a row + enters EDIT INSERT on key.
-        apply_blocks_view(&mut app, Action::BlocksHeaderInsertRow);
+        // BlocksTableInsertRow creates a row + enters EDIT INSERT on key.
+        apply_blocks_view(&mut app, Action::BlocksTableInsertRow);
         let field = app
             .active_pane()
             .and_then(|p| p.block_edit.as_ref())
@@ -867,11 +873,11 @@ mod tests {
     async fn enter_in_last_header_value_appends_new_row() {
         let (mut app, _d, _v) = enter_blocks_on_first_http().await;
         apply_blocks_view(&mut app, Action::BlocksPaneJumpRegion(2));
-        apply_blocks_view(&mut app, Action::BlocksHeaderInsertRow); // row 0 key
+        apply_blocks_view(&mut app, Action::BlocksTableInsertRow); // row 0 key
         let count_before = app
             .active_pane()
             .and_then(|p| p.block_draft.as_ref())
-            .map(|d| d.header_count())
+            .map(|d| d.kv_count(crate::app::KvList::Headers))
             .unwrap_or(0);
         // Move to value cell on the same (last) row.
         apply_blocks_view(&mut app, Action::BlocksFieldAdvanceNext);
@@ -880,7 +886,7 @@ mod tests {
         let count_after = app
             .active_pane()
             .and_then(|p| p.block_draft.as_ref())
-            .map(|d| d.header_count())
+            .map(|d| d.kv_count(crate::app::KvList::Headers))
             .unwrap_or(0);
         assert_eq!(count_after, count_before + 1, "appended a new row");
         let field = app
@@ -897,18 +903,18 @@ mod tests {
     async fn open_below_and_above_insert_new_rows_in_edit() {
         let (mut app, _d, _v) = enter_blocks_on_first_http().await;
         apply_blocks_view(&mut app, Action::BlocksPaneJumpRegion(2));
-        apply_blocks_view(&mut app, Action::BlocksHeaderInsertRow); // row 0 key, EDIT
+        apply_blocks_view(&mut app, Action::BlocksTableInsertRow); // row 0 key, EDIT
         let count0 = app
             .active_pane()
             .and_then(|p| p.block_draft.as_ref())
-            .map(|d| d.header_count())
+            .map(|d| d.kv_count(crate::app::KvList::Headers))
             .unwrap_or(0);
         // vim `o` from EDIT: commit + new row below + INSERT on its key.
         apply_blocks_view(&mut app, Action::BlocksFieldOpenBelow);
         let count1 = app
             .active_pane()
             .and_then(|p| p.block_draft.as_ref())
-            .map(|d| d.header_count())
+            .map(|d| d.kv_count(crate::app::KvList::Headers))
             .unwrap_or(0);
         assert_eq!(count1, count0 + 1, "open below appended a row");
         assert_eq!(app.active_pane().unwrap().block_col, 0, "on key cell");
@@ -920,7 +926,7 @@ mod tests {
         let count2 = app
             .active_pane()
             .and_then(|p| p.block_draft.as_ref())
-            .map(|d| d.header_count())
+            .map(|d| d.kv_count(crate::app::KvList::Headers))
             .unwrap_or(0);
         assert_eq!(count2, count1 + 1, "open above also inserted");
         assert_eq!(
@@ -935,7 +941,7 @@ mod tests {
         use crate::input::apply::blocks_view::keys::resolve_pane_key;
         let (mut app, _d, _v) = enter_blocks_on_first_http().await;
         apply_blocks_view(&mut app, Action::BlocksPaneJumpRegion(2));
-        apply_blocks_view(&mut app, Action::BlocksHeaderInsertRow);
+        apply_blocks_view(&mut app, Action::BlocksTableInsertRow);
         // Now in EDIT INSERT on a header key. Enter and Tab both advance.
         assert!(matches!(
             resolve_pane_key(&app, knone(KeyCode::Enter)),
@@ -1045,23 +1051,23 @@ mod tests {
         ));
         assert!(matches!(
             resolve_nav_key(knone(KeyCode::Char('o')), false, true),
-            Some(BlocksHeaderInsertRow)
+            Some(BlocksTableInsertRow)
         ));
         assert!(matches!(
             resolve_nav_key(knone(KeyCode::Insert), false, true),
-            Some(BlocksHeaderInsertRow)
+            Some(BlocksTableInsertRow)
         ));
         assert!(matches!(
             resolve_nav_key(knone(KeyCode::Char('d')), false, true),
-            Some(BlocksHeaderDeleteRow)
+            Some(BlocksTableDeleteRow)
         ));
         assert!(matches!(
             resolve_nav_key(knone(KeyCode::Delete), false, true),
-            Some(BlocksHeaderDeleteRow)
+            Some(BlocksTableDeleteRow)
         ));
         assert!(matches!(
             resolve_nav_key(knone(KeyCode::Char(' ')), false, true),
-            Some(BlocksHeaderToggleEnabled)
+            Some(BlocksTableToggleEnabled)
         ));
         assert!(resolve_nav_key(knone(KeyCode::Char(' ')), false, false).is_none());
     }
@@ -1577,17 +1583,17 @@ mod tests {
         if let Some(p) = app.active_pane_mut() {
             p.block_region = 1;
         }
-        apply_blocks_view(&mut app, Action::BlocksHeaderInsertRow);
+        apply_blocks_view(&mut app, Action::BlocksTableInsertRow);
         assert!(app
             .active_pane()
             .unwrap()
             .block_draft
             .as_ref()
-            .map(|d| d.header_count() >= 1)
+            .map(|d| d.kv_count(crate::app::KvList::Headers) >= 1)
             .unwrap_or(false));
-        apply_blocks_view(&mut app, Action::BlocksHeaderDeleteRow);
+        apply_blocks_view(&mut app, Action::BlocksTableDeleteRow);
         // Deleting again on an empty list is a safe no-op.
-        apply_blocks_view(&mut app, Action::BlocksHeaderDeleteRow);
+        apply_blocks_view(&mut app, Action::BlocksTableDeleteRow);
     }
 
     #[tokio::test(flavor = "multi_thread")]

@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The sidebar names these blocks `SH`.
 - **TUI**: `n` on a file or block in the BLOCKS sidebar asks for the block type, in a picker beside the cursor, and opens the new block in the pane; it lands right after the block under the cursor, or at the end of the file. The block picker (also `/` and `gN` in DOC) lists one entry per type — HTTP, SQL, Shell — instead of HTTP GET / HTTP POST / SQLite; the method, connection or cwd is set in the block.
 - **TUI**: block settings (`Alt-,` / `gs`) on an HTTP block start with a `Method` selector — ←/→ (or Space) steps through GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS and Enter saves. In BLOCKS view the settings now apply to the selected block (not the DOC cursor's) and save into its draft like any other edit; in DOC they rewrite the fence, so the change is visible and saved.
+- **TUI**: the Params tab of an HTTP block's Request card in BLOCKS view is reachable and editable: Tab / Shift-Tab step Params → Headers → Body, and its rows work like Headers — Enter / `i` edits a key or value, `o` adds a row, `d` deletes (after asking), Space turns one off. The saved fence writes them as the URL's query.
 - The `httui-core` pin moves to the commit that adds the shell fence and executor (to be released as v0.1.2).
 
 ## [0.4.12] - 2026-11-30

@@ -369,6 +369,8 @@ fn blocks_view_chips(app: &App) -> Vec<Span<'static>> {
 fn field_label(field: &crate::app::EditField) -> &'static str {
     match field {
         crate::app::EditField::HttpUrl => "url",
+        crate::app::EditField::HttpParamKey(_) => "param key",
+        crate::app::EditField::HttpParamValue(_) => "param value",
         crate::app::EditField::HttpHeaderKey(_) => "header key",
         crate::app::EditField::HttpHeaderValue(_) => "header value",
         crate::app::EditField::HttpBody => "body",

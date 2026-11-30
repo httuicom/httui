@@ -350,11 +350,11 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
         | Action::BlocksPrevBlockMotion
         | Action::BlocksRunFocused
         | Action::BlocksCancelRun
-        | Action::BlocksHeaderInsertRow
-        | Action::BlocksHeaderDeleteRow
-        | Action::BlocksHeaderToggleEnabled
-        | Action::BlocksHeaderDeleteConfirm
-        | Action::BlocksHeaderDeleteCancel
+        | Action::BlocksTableInsertRow
+        | Action::BlocksTableDeleteRow
+        | Action::BlocksTableToggleEnabled
+        | Action::BlocksTableDeleteConfirm
+        | Action::BlocksTableDeleteCancel
         | Action::BlocksFieldAdvanceNext
         | Action::BlocksFieldOpenBelow
         | Action::BlocksFieldOpenAbove
