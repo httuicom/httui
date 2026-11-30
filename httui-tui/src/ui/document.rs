@@ -10,6 +10,27 @@ use crate::buffer::{
 
 use super::{blocks, cursor, overlay, prose};
 
+/// What block cards read besides the document itself.
+pub(crate) struct CardInputs<'a> {
+    pub names: &'a blocks::ConnectionNames,
+    pub result_tabs:
+        &'a std::collections::HashMap<crate::buffer::block::BlockId, crate::app::ResultPanelTab>,
+    /// This document's token and diagnostic styles, by segment.
+    pub marks: &'a blocks::DocMarks,
+    pub hints: &'a blocks::CardHints,
+}
+
+/// The segment the cursor is in when that is a block, result panel
+/// included — the block `buffer::layout` reserves the fence rows for.
+fn cursor_block(doc: &Document) -> Option<usize> {
+    match doc.cursor() {
+        Cursor::InBlock { segment_idx, .. } | Cursor::InBlockResult { segment_idx, .. } => {
+            Some(segment_idx)
+        }
+        Cursor::InProse { .. } => None,
+    }
+}
+
 /// Pan for one segment: the pane's `viewport_left` applies only to
 /// the segment the cursor lives in. Every other segment renders
 /// unpanned — panning a non-focused block card's formatted content
@@ -34,12 +55,8 @@ pub(crate) fn render_document_no_cursor(
     viewport_top: u16,
     viewport_left: u16,
     search_pattern: Option<&str>,
-    connection_names: &blocks::ConnectionNames,
+    cards: &CardInputs<'_>,
     result_viewport_top: &mut std::collections::HashMap<usize, u16>,
-    result_tabs: &std::collections::HashMap<
-        crate::buffer::block::BlockId,
-        crate::app::ResultPanelTab,
-    >,
 ) {
     // Same logic as `render_document`, but skip the cursor draw step.
     // Used while the prompt is open so the terminal caret isn't fighting
@@ -61,9 +78,8 @@ pub(crate) fn render_document_no_cursor(
             viewport_top,
             viewport_left,
             search_pattern,
-            connection_names,
+            cards,
             result_viewport_top,
-            result_tabs,
         );
     }
 }
@@ -77,12 +93,8 @@ fn render_segment_no_cursor(
     viewport_top: u16,
     viewport_left: u16,
     search_pattern: Option<&str>,
-    connection_names: &blocks::ConnectionNames,
+    cards: &CardInputs<'_>,
     result_viewport_top: &mut std::collections::HashMap<usize, u16>,
-    result_tabs: &std::collections::HashMap<
-        crate::buffer::block::BlockId,
-        crate::app::ResultPanelTab,
-    >,
 ) {
     let seg = match doc.segments().get(layout.segment_idx) {
         Some(s) => s,
@@ -128,20 +140,20 @@ fn render_segment_no_cursor(
             // a previous focus. Pass it through so the renderer keeps
             // the scroll position stable.
             let viewport_slot = result_viewport_top.get_mut(&layout.segment_idx);
-            let result_tab = result_tabs.get(&b.id).copied().unwrap_or_default();
-            let left = segment_pan(doc, layout.segment_idx, viewport_left);
+            // The cursor's block keeps its fence rows: the layout sized
+            // the card with them, and a prompt or modal over it must not
+            // leave those rows blank. No focus border without a caret.
+            let view = blocks::CardView {
+                selected: cursor_block(doc) == Some(layout.segment_idx),
+                focused: false,
+                selected_row: None,
+                result_tab: cards.result_tabs.get(&b.id).copied().unwrap_or_default(),
+                body_left: segment_pan(doc, layout.segment_idx, viewport_left),
+                marks: cards.marks.get(&layout.segment_idx),
+                hints: cards.hints,
+            };
             super::clip::render_clipped(frame, area, layout.height, top_skip, |f, r| {
-                blocks::render_block_with_selection(
-                    f,
-                    r,
-                    b,
-                    false,
-                    None,
-                    viewport_slot,
-                    connection_names,
-                    result_tab,
-                    left,
-                );
+                blocks::render_block_with_selection(f, r, b, &view, viewport_slot, cards.names);
             });
         }
     }
@@ -155,12 +167,8 @@ pub(crate) fn render_document(
     viewport_top: u16,
     viewport_left: u16,
     search_pattern: Option<&str>,
-    connection_names: &blocks::ConnectionNames,
+    cards: &CardInputs<'_>,
     result_viewport_top: &mut std::collections::HashMap<usize, u16>,
-    result_tabs: &std::collections::HashMap<
-        crate::buffer::block::BlockId,
-        crate::app::ResultPanelTab,
-    >,
 ) {
     let layouts = layout_document(doc, area.width);
     let cursor = doc.cursor();
@@ -182,9 +190,8 @@ pub(crate) fn render_document(
             viewport_top,
             viewport_left,
             search_pattern,
-            connection_names,
+            cards,
             result_viewport_top,
-            result_tabs,
         );
     }
 }
@@ -199,12 +206,8 @@ fn render_segment(
     viewport_top: u16,
     viewport_left: u16,
     search_pattern: Option<&str>,
-    connection_names: &blocks::ConnectionNames,
+    cards: &CardInputs<'_>,
     result_viewport_top: &mut std::collections::HashMap<usize, u16>,
-    result_tabs: &std::collections::HashMap<
-        crate::buffer::block::BlockId,
-        crate::app::ResultPanelTab,
-    >,
 ) {
     let seg = match doc.segments().get(layout.segment_idx) {
         Some(s) => s,
@@ -282,20 +285,18 @@ fn render_segment(
             } else {
                 result_viewport_top.get_mut(&layout.segment_idx)
             };
-            let result_tab = result_tabs.get(&b.id).copied().unwrap_or_default();
             let body_left = segment_pan(doc, layout.segment_idx, viewport_left);
+            let view = blocks::CardView {
+                selected: focused,
+                focused,
+                selected_row,
+                result_tab: cards.result_tabs.get(&b.id).copied().unwrap_or_default(),
+                body_left,
+                marks: cards.marks.get(&layout.segment_idx),
+                hints: cards.hints,
+            };
             super::clip::render_clipped(frame, area, layout.height, top_skip, |f, r| {
-                blocks::render_block_with_selection(
-                    f,
-                    r,
-                    b,
-                    focused,
-                    selected_row,
-                    viewport_slot,
-                    connection_names,
-                    result_tab,
-                    body_left,
-                );
+                blocks::render_block_with_selection(f, r, b, &view, viewport_slot, cards.names);
             });
             if let (true, Cursor::InBlock { offset, .. }) = (in_block, cursor) {
                 place_block_caret(frame, area, top_skip, layout.height, b, offset, body_left);
@@ -367,3 +368,7 @@ fn place_block_caret(
 #[cfg(test)]
 #[path = "document_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "document_lsp_tests.rs"]
+mod lsp_tests;

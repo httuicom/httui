@@ -15,8 +15,11 @@
 //!   document's [`LineIndex`] (see [`cursor_target`]).
 //! - Requests ([`LspHost::completion`], [`LspHost::hover`],
 //!   [`LspHost::semantic_tokens_full`]) are stamped with the document
-//!   version; replies for an older version are dropped and the rest
-//!   land in [`LspHost::results`].
+//!   version and land in [`LspHost::results`]. Completion and hover
+//!   replies for an older version are dropped; token replies are kept
+//!   while [`LspHost::text_at`] still holds the text they describe.
+//!   Tokens are asked for on the tick after a document changes and
+//!   after `httui/refresh`.
 
 // The request API and the decoded replies exist for the editor features
 // built on this client; the ones without a caller yet still compile.
@@ -29,6 +32,8 @@ mod hover;
 pub mod position;
 pub mod protocol;
 mod requests;
+#[cfg(test)]
+mod seed;
 mod sync;
 pub mod uri;
 
@@ -42,6 +47,8 @@ mod harness;
 mod host_tests;
 #[cfg(all(test, unix))]
 mod hover_tests;
+#[cfg(all(test, unix))]
+mod tokens_tests;
 
 use httui_core::lsp::ServerEvent;
 use serde_json::Value;
@@ -155,10 +162,12 @@ pub fn handle_event(app: &mut App, event: LspEvent) {
 }
 
 /// Per-tick housekeeping: respawn a crashed server once its backoff
-/// has elapsed.
+/// has elapsed, and ask for the tokens of documents changed since the
+/// last tick.
 pub fn on_tick(app: &mut App) {
     let effect = app.lsp.on_tick();
     apply(app, effect);
+    app.lsp.request_stale_tokens();
 }
 
 fn apply(app: &mut App, effect: Effect) {

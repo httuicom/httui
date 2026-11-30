@@ -1,9 +1,9 @@
 //! Mirror the notes shown in panes as LSP documents.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::path::Path;
 
-use super::host::{LspHost, OpenDoc};
+use super::host::{LspHost, OpenDoc, TEXT_HISTORY};
 use super::position::LineIndex;
 use super::protocol;
 use super::uri::file_uri;
@@ -77,8 +77,7 @@ impl LspHost {
                 };
                 // A dead server surfaces as its exit event.
                 let _ = client.notify(method, params);
-                let index = LineIndex::new(&text);
-                self.docs.insert(uri.clone(), OpenDoc { version, index });
+                self.record_text(&uri, version, &text);
             }
             keep.insert(uri);
         }
@@ -90,9 +89,45 @@ impl LspHost {
             .collect();
         for uri in closed {
             self.docs.remove(&uri);
+            self.tokens_asked.remove(&uri);
             self.diagnostics.remove(&uri);
             self.forget_results(&uri);
             let _ = client.notify("textDocument/didClose", protocol::did_close(&uri));
         }
+    }
+
+    /// `text` is what the server now has for `uri` at `version`; the
+    /// text it replaces joins the history.
+    pub(super) fn record_text(&mut self, uri: &str, version: i32, text: &str) {
+        let previous = self.docs.remove(uri).map_or_else(VecDeque::new, |old| {
+            let mut previous = old.previous;
+            previous.push_front((old.version, old.index));
+            previous.truncate(TEXT_HISTORY);
+            previous
+        });
+        let doc = OpenDoc {
+            version,
+            index: LineIndex::new(text),
+            previous,
+        };
+        self.docs.insert(uri.to_string(), doc);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn older_texts_stay_reachable_for_a_few_versions() {
+        let mut host = LspHost::default();
+        for v in 1..=10 {
+            host.record_text("u", v, &format!("text {v}"));
+        }
+        assert_eq!(host.text_at("u", 10).unwrap().text(), "text 10");
+        assert_eq!(host.text_at("u", 9).unwrap().text(), "text 9");
+        assert_eq!(host.text_at("u", 2).unwrap().text(), "text 2");
+        assert!(host.text_at("u", 1).is_none(), "fell out of the history");
+        assert!(host.text_at("other", 10).is_none());
     }
 }

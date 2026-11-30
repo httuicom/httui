@@ -9,6 +9,10 @@ use crate::ui::VisualOverlay;
 
 mod layout;
 mod pane;
+// BLOCKS-only source coloring for the edit fields; DOC cards use the
+// language server's semantic tokens.
+pub(crate) mod ref_chips;
+mod sql_highlight;
 
 pub use layout::RegionLayout;
 

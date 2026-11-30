@@ -1,6 +1,8 @@
 //! Requests issued through the host and the replies they produce.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
 use httui_core::lsp::LspClient;
 use serde_json::{json, Value};
@@ -16,8 +18,11 @@ use crate::event::AppEvent;
 pub struct Stamped<T> {
     pub ticket: Ticket,
     pub uri: String,
-    /// Document version the reply describes; always the current one
-    /// when stored.
+    /// Document version the reply describes. Completion and hover are
+    /// stored only for the current one; tokens also for a recent older
+    /// one whose text [`LspHost::text_at`] still holds, so a reply that
+    /// lost the race with the next keystroke still paints the unchanged
+    /// parts of the note.
     pub version: i32,
     pub value: T,
 }
@@ -47,12 +52,19 @@ impl LspResults {
 /// the server re-reads inferred shapes and republishes diagnostics for
 /// every open document. Empty (a no-op) while no server is ready.
 #[derive(Debug, Clone, Default)]
-pub struct RefreshHandle(Option<LspClient>);
+pub struct RefreshHandle {
+    client: Option<LspClient>,
+    /// The host's refresh count: bumped after the notification is
+    /// queued, so tokens asked for once the host sees it go out after
+    /// the refresh.
+    sent: Arc<AtomicU64>,
+}
 
 impl RefreshHandle {
     pub fn notify(&self) {
-        if let Some(client) = &self.0 {
+        if let Some(client) = &self.client {
             let _ = client.notify("httui/refresh", json!({}));
+            self.sent.fetch_add(1, Ordering::Relaxed);
         }
     }
 }
@@ -91,7 +103,36 @@ impl LspHost {
     }
 
     pub fn refresh_handle(&self) -> RefreshHandle {
-        RefreshHandle(self.ready_client().cloned())
+        RefreshHandle {
+            client: self.ready_client().cloned(),
+            sent: Arc::clone(&self.refreshes),
+        }
+    }
+
+    /// Ask for the tokens of every document whose current version has
+    /// not been asked about yet, and of all of them after a refresh went
+    /// out: the server never pushes token changes. Called once per tick,
+    /// which also debounces a burst of edits into one request.
+    pub(crate) fn request_stale_tokens(&mut self) {
+        if !self.is_ready() || self.legend().token_types.is_empty() {
+            return;
+        }
+        let refreshes = self.refreshes.load(Ordering::Relaxed);
+        if refreshes != self.refreshes_seen {
+            self.refreshes_seen = refreshes;
+            self.tokens_asked.clear();
+        }
+        let stale: Vec<(String, i32)> = self
+            .docs
+            .iter()
+            .filter(|(uri, doc)| self.tokens_asked.get(*uri) != Some(&doc.version))
+            .map(|(uri, doc)| (uri.clone(), doc.version))
+            .collect();
+        for (uri, version) in stale {
+            if self.semantic_tokens_full(&uri).is_some() {
+                self.tokens_asked.insert(uri, version);
+            }
+        }
     }
 
     /// Issue `kind` against the current version of `uri`. `None` while
@@ -145,7 +186,13 @@ impl LspHost {
         if self.inflight.get(&slot).is_some_and(|(t, _)| *t == ticket) {
             self.inflight.remove(&slot);
         }
-        if self.docs.get(&uri).map(|d| d.version) != Some(version) {
+        let usable = match kind {
+            RequestKind::SemanticTokens => self.text_at(&uri, version).is_some(),
+            RequestKind::Completion | RequestKind::Hover => {
+                self.docs.get(&uri).map(|d| d.version) == Some(version)
+            }
+        };
+        if !usable {
             return;
         }
         let value = match outcome {

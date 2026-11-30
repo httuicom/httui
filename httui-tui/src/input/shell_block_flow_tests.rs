@@ -125,6 +125,44 @@ async fn the_doc_card_names_the_block_and_flags_a_missing_cwd() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_doc_card_hints_the_run_chord_of_the_input_profile() {
+    let (mut app, _rx, _d, _v) = app_on(NOTE).await;
+    app.config.editor.mode = EditorMode::Standard;
+    let text = screen(&mut app, 120, 30);
+    assert!(text.contains("press `Alt-R` to run"), "{text}");
+    assert!(text.contains("Alt-R run"), "{text}");
+    assert!(!text.contains("`r`") && !text.contains(" r run"), "{text}");
+    app.config.keymap.set("run_block", "ctrl+e".into());
+    let text = screen(&mut app, 120, 30);
+    assert!(text.contains("press `Ctrl-E` to run"), "{text}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_prompt_over_the_block_leaves_its_card_whole() {
+    let (mut app, _rx, _d, _v) = app_on(NOTE).await;
+    let idx = block_indices(&app)[0];
+    cursor_on(&mut app, idx);
+    // Down to the card's bottom border; the prompt opens below it.
+    let card_rows = |text: &str| -> Vec<String> {
+        let lines: Vec<String> = text.lines().map(str::to_string).collect();
+        let end = lines.iter().position(|l| l.starts_with('╰')).unwrap();
+        lines[..=end].to_vec()
+    };
+    let before = card_rows(&screen(&mut app, 120, 50));
+    dispatch(&mut app, key(KeyCode::Char('r'), KeyModifiers::ALT));
+    assert!(matches!(
+        app.modal,
+        Some(crate::modal::Modal::ConfirmPrompt(_))
+    ));
+    let under = card_rows(&screen(&mut app, 120, 50));
+    assert_eq!(under, before, "same card with the prompt open");
+    assert!(
+        under.iter().any(|l| l.contains("```shell alias=hi cwd=.")),
+        "{under:#?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn running_asks_first_then_streams_the_output_into_the_block() {
     let (mut app, mut rx, _d, _v) = app_on(NOTE).await;
     let idx = block_indices(&app)[0];

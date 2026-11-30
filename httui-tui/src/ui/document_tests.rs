@@ -42,6 +42,14 @@ fn render_panned(
     let mut rvt: HashMap<usize, u16> = HashMap::new();
     let result_tabs: HashMap<crate::buffer::block::BlockId, crate::app::ResultPanelTab> =
         HashMap::new();
+    let marks = blocks::DocMarks::new();
+    let hints = blocks::CardHints::default();
+    let cards = CardInputs {
+        names: &names,
+        result_tabs: &result_tabs,
+        marks: &marks,
+        hints: &hints,
+    };
     terminal
         .draw(|f| {
             render_document(
@@ -51,9 +59,8 @@ fn render_panned(
                 viewport_top,
                 viewport_left,
                 pattern,
-                &names,
+                &cards,
                 &mut rvt,
-                &result_tabs,
             );
         })
         .unwrap();
@@ -77,6 +84,14 @@ fn render_nc(d: &Document, viewport_top: u16, pattern: Option<&str>, w: u16, h: 
     let mut rvt: HashMap<usize, u16> = HashMap::new();
     let result_tabs: HashMap<crate::buffer::block::BlockId, crate::app::ResultPanelTab> =
         HashMap::new();
+    let marks = blocks::DocMarks::new();
+    let hints = blocks::CardHints::default();
+    let cards = CardInputs {
+        names: &names,
+        result_tabs: &result_tabs,
+        marks: &marks,
+        hints: &hints,
+    };
     terminal
         .draw(|f| {
             render_document_no_cursor(
@@ -86,9 +101,8 @@ fn render_nc(d: &Document, viewport_top: u16, pattern: Option<&str>, w: u16, h: 
                 viewport_top,
                 0,
                 pattern,
-                &names,
+                &cards,
                 &mut rvt,
-                &result_tabs,
             );
         })
         .unwrap();

@@ -185,7 +185,7 @@ fn refs_spans_chips_a_reference() {
         .iter()
         .find(|s| s.content == "{{id}}")
         .expect("ref chip span");
-    assert_eq!(chip.style, crate::ui::blocks::ref_highlight::normal_style());
+    assert_eq!(chip.style, crate::ui::blocks_view::ref_chips::ref_style());
 }
 
 #[test]

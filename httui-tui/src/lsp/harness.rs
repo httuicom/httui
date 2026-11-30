@@ -103,18 +103,42 @@ impl Harness {
         }
     }
 
-    /// Fold events until one request reply has been handled.
+    /// Fold events until a completion or hover reply has been handled.
+    /// Token replies don't count: ticks ask for tokens on their own.
     pub(super) async fn pump_reply(&mut self) {
+        self.pump_reply_where(|kind| kind != RequestKind::SemanticTokens)
+            .await;
+    }
+
+    /// Fold events until a reply of `kind` has been handled.
+    pub(super) async fn pump_reply_of(&mut self, kind: RequestKind) {
+        self.pump_reply_where(|k| k == kind).await;
+    }
+
+    async fn pump_reply_where(&mut self, wanted: impl Fn(RequestKind) -> bool) {
         loop {
             let event = tokio::time::timeout(WAIT, self.rx.recv())
                 .await
                 .expect("no reply")
                 .expect("channel closed");
-            let is_reply = matches!(event, AppEvent::Lsp(LspEvent::Reply(_)));
+            let done = matches!(&event, AppEvent::Lsp(LspEvent::Reply(r)) if wanted(r.kind));
             self.fold(event);
-            if is_reply {
+            if done {
                 return;
             }
+        }
+    }
+
+    /// Tick and fold for `span`, like an idle main loop.
+    pub(super) async fn idle(&mut self, span: Duration) {
+        let until = Instant::now() + span;
+        let mut tick = tokio::time::interval(Duration::from_millis(10));
+        while Instant::now() < until {
+            tokio::select! {
+                Some(event) = self.rx.recv() => self.fold(event),
+                _ = tick.tick() => on_tick(&mut self.app),
+            }
+            sync_documents(&mut self.app);
         }
     }
 

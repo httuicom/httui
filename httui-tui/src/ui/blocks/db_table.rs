@@ -3,21 +3,19 @@
 
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
-    style::{Color, Modifier, Style},
-    text::{Line, Span},
+    style::{Modifier, Style},
+    text::Span,
     widgets::{Cell, Paragraph, Row, Table},
     Frame,
 };
 
-use crate::buffer::block::{BlockNode, ExecutionState};
+use crate::buffer::block::BlockNode;
 
 use super::result_tabs::{
     build_error_lines, build_messages_lines, build_mutation_lines, build_plan_lines,
     build_stats_lines, render_result_separator, render_result_subtabs, render_result_tab_bar_inner,
 };
-use super::{
-    overlay_refs_on_spans, raw_body_text, ref_highlight, render_fence_closer_row, ConnectionNames,
-};
+use super::{render_fence_closer_row, source_body, CardView};
 
 /// Height (in rows) of the result table viewport inside a DB card.
 pub(super) const MAX_VISIBLE_ROWS: usize = 10;
@@ -28,34 +26,24 @@ const RESULT_SCROLL_OFF: usize = 2;
 
 /// Render the DB block's content area between the chrome header and
 /// footer bars.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn render_db_inner(
     frame: &mut Frame,
     inner: Rect,
     b: &BlockNode,
-    selected_row: Option<usize>,
+    view: &CardView<'_>,
     viewport_top: Option<&mut u16>,
-    _names: &ConnectionNames,
-    result_tab: crate::app::ResultPanelTab,
-    selected: bool,
-    body_left: u16,
 ) {
     if inner.width == 0 || inner.height == 0 {
         return;
     }
+    let (selected, selected_row, result_tab) = (view.selected, view.selected_row, view.result_tab);
 
     let mode = b.effective_display_mode();
     let show_input = mode.shows_input();
     let show_output = mode.shows_output();
 
-    let query_string;
-    let query: &str = if selected {
-        query_string = raw_body_text(b);
-        &query_string
-    } else {
-        b.params.get("query").and_then(|v| v.as_str()).unwrap_or("")
-    };
-    let sql_lines = query.lines().count().max(1) as u16;
+    let mut sql = source_body(b, view.marks);
+    let sql_lines = sql.len() as u16;
     let table_height = if show_output {
         db_result_table_height(b)
     } else {
@@ -85,41 +73,25 @@ pub(super) fn render_db_inner(
     let mut idx = 0;
 
     if show_input {
-        let mut sql_lines_styled = super::super::sql_highlight::highlight(query);
-        let error_refs = match &b.state {
-            ExecutionState::Error(msg) => ref_highlight::parse_error_refs(msg),
-            _ => std::collections::HashSet::new(),
-        };
-        sql_lines_styled = sql_lines_styled
-            .into_iter()
-            .map(|spans| overlay_refs_on_spans(spans, &error_refs))
-            .collect();
         if let Some((err_line, _err_col)) = error_position(b) {
             if let Some(target) = (err_line as usize)
                 .checked_sub(1)
-                .and_then(|i| sql_lines_styled.get_mut(i))
+                .and_then(|i| sql.get_mut(i))
             {
-                for span in target.iter_mut() {
-                    span.style = span.style.bg(Color::Rgb(70, 25, 25));
+                for span in target.spans.iter_mut() {
+                    span.style = span.style.bg(crate::ui::palette::error_line_bg());
                 }
             }
         }
-        // Pan only the raw editable SQL (cursor-on); off-cursor the
-        // formatted view stays at column zero like the rest of the card.
-        let sql_left = if selected { body_left } else { 0 };
-        let sql_para = Paragraph::new(
-            sql_lines_styled
-                .into_iter()
-                .map(Line::from)
-                .collect::<Vec<_>>(),
-        )
-        .scroll((0, sql_left));
-        frame.render_widget(sql_para, chunks[idx]);
+        // Pan only the text of the cursor's block; the result panel
+        // stays at column zero like the rest of the card.
+        let sql_left = if selected { view.body_left } else { 0 };
+        frame.render_widget(Paragraph::new(sql).scroll((0, sql_left)), chunks[idx]);
         idx += 1;
     }
 
     if closer_height > 0 {
-        render_fence_closer_row(frame, chunks[idx], b);
+        render_fence_closer_row(frame, chunks[idx], b, view.marks);
         idx += 1;
     }
 

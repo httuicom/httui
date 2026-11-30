@@ -23,6 +23,9 @@ pub(crate) struct PaneRenderCtx<'a> {
     pub suppress_cursor: bool,
     pub search_pattern: Option<&'a str>,
     pub blocks: crate::ui::blocks_view::BlocksRenderCtx<'a>,
+    /// Semantic tokens and diagnostics for the block cards.
+    pub lsp: &'a crate::lsp::LspHost,
+    pub card_hints: crate::ui::blocks::CardHints,
 }
 
 /// Recursively paint a pane tree into `area`, each leaf in its own
@@ -124,6 +127,19 @@ fn render_doc_leaf(
         return;
     };
     let b = &mut ctx.blocks;
+    let marks = match pane.document_path.as_deref() {
+        Some(path) => {
+            let uri = crate::lsp::uri::file_uri(&b.vault.join(path));
+            crate::ui::blocks::source::doc_marks(doc, &uri, ctx.lsp)
+        }
+        None => Default::default(),
+    };
+    let cards = super::document::CardInputs {
+        names: b.connection_names,
+        result_tabs: b.result_tabs,
+        marks: &marks,
+        hints: &ctx.card_hints,
+    };
     if is_focused && !ctx.suppress_cursor {
         render_document(
             frame,
@@ -132,9 +148,8 @@ fn render_doc_leaf(
             pane.viewport_top,
             pane.viewport_left,
             ctx.search_pattern,
-            b.connection_names,
+            &cards,
             b.result_viewport_top,
-            b.result_tabs,
         );
     } else {
         render_document_no_cursor(
@@ -144,9 +159,8 @@ fn render_doc_leaf(
             pane.viewport_top,
             pane.viewport_left,
             ctx.search_pattern,
-            b.connection_names,
+            &cards,
             b.result_viewport_top,
-            b.result_tabs,
         );
     }
     if is_focused {
@@ -368,6 +382,21 @@ mod tests {
 
     /// Paint `node` with empty shared maps and no BLOCKS workspace.
     fn paint(node: &mut PaneNode, focused: Option<&[u8]>, area: Rect, w: u16, h: u16) -> String {
+        let lsp = crate::lsp::LspHost::default();
+        paint_buffer(node, focused, area, (w, h), &lsp)
+            .content()
+            .iter()
+            .map(|c| c.symbol().to_string())
+            .collect()
+    }
+
+    fn paint_buffer(
+        node: &mut PaneNode,
+        focused: Option<&[u8]>,
+        area: Rect,
+        (w, h): (u16, u16),
+        lsp: &crate::lsp::LspHost,
+    ) -> ratatui::buffer::Buffer {
         let backend = TestBackend::new(w, h);
         let mut terminal = Terminal::new(backend).unwrap();
         let names: ConnectionNamesAlias = HashMap::new();
@@ -394,15 +423,13 @@ mod tests {
                         layout: Default::default(),
                         run_key: "r".into(),
                     },
+                    lsp,
+                    card_hints: Default::default(),
                 };
                 render_pane_tree(f, area, node, focused, &mut ctx);
             })
             .unwrap();
-        let buf = terminal.backend().buffer().clone();
-        (0..h)
-            .flat_map(|y| (0..w).map(move |x| (x, y)))
-            .map(|(x, y)| buf.cell((x, y)).unwrap().symbol().to_string())
-            .collect()
+        terminal.backend().buffer().clone()
     }
 
     fn render_tree(node: &mut PaneNode, focused: Option<&[u8]>, w: u16, h: u16) -> String {
@@ -459,6 +486,34 @@ mod tests {
         // focused_path None → not the focused leaf → render_document_no_cursor.
         let text = render_tree(&mut node, None, 40, 5);
         assert!(text.contains("unfocused branch"), "got: {text:?}");
+    }
+
+    #[test]
+    fn a_doc_leaf_colors_its_cards_from_the_notes_tokens() {
+        let md = "```http alias=a\nGET https://x.test\n```\n";
+        let mut node = leaf_with_doc(md);
+        let uri = crate::lsp::uri::file_uri(&PathBuf::from("/tmp/vault").join("a.md"));
+        let mut lsp = crate::lsp::LspHost::default();
+        lsp.seed_text(&uri, 1, md);
+        let method = crate::lsp::SemanticToken {
+            line: 1,
+            start: 0,
+            length: 3,
+            token_type: "httui.http_method".into(),
+            modifiers: Vec::new(),
+        };
+        lsp.seed_tokens(&uri, 1, vec![method]);
+        for focused in [Some(&[][..]), None] {
+            let buf = paint_buffer(&mut node, focused, Rect::new(0, 0, 40, 8), (40, 8), &lsp);
+            let row = |y| (0..40).map(|x| buf[(x, y)].symbol()).collect::<String>();
+            let y = (0..8).find(|&y| row(y).contains("│GET https")).unwrap();
+            assert_eq!(
+                buf[(1, y)].fg,
+                crate::ui::blocks::http_panel::method_color("GET")
+            );
+            assert_eq!(buf[(5, y)].symbol(), "h");
+            assert_ne!(buf[(5, y)].fg, buf[(1, y)].fg, "the URL has no token");
+        }
     }
 
     #[test]

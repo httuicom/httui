@@ -40,13 +40,13 @@ fn block_height(b: &BlockNode, cursor_on_block: bool) -> u16 {
     // its info now lives in the header / footer bars.
     let chrome = 4u16;
 
+    // HTTP, DB and shell cards paint the raw body lines in both cursor
+    // states (`ui::blocks::source_body`), one row each, an empty body
+    // still taking one.
+    let source_lines = crate::buffer::block::body_line_count(&b.raw).max(1) as u16;
     let card = if b.is_http() {
-        // chrome + request body lines + response panel rows (only
-        // when the block has a cached result). Two row counts to
-        // pick from based on cursor state — keep them in lockstep
-        // with the renderer (`ui::blocks::render_http_inner`),
-        // which swaps between raw rope and structured `b.params`
-        // depending on `selected`.
+        // chrome + request lines + response panel rows (only when the
+        // block has a cached result).
         let response_lines = if b.cached_result.is_some() {
             // Tab bar (1) + separator (1) + viewport (8) — mirrors
             // `ui::blocks::http_response_panel_height`.
@@ -55,19 +55,11 @@ fn block_height(b: &BlockNode, cursor_on_block: bool) -> u16 {
             0
         };
         chrome
-            .saturating_add(http_request_lines(b, cursor_on_block))
+            .saturating_add(source_lines)
             .saturating_add(response_lines)
     } else if b.is_db() {
         let mode = b.effective_display_mode();
-        let sql_lines = if mode.shows_input() {
-            b.params
-                .get("query")
-                .and_then(|v| v.as_str())
-                .map(|s| s.lines().count().max(1))
-                .unwrap_or(1) as u16
-        } else {
-            0
-        };
+        let sql_lines = if mode.shows_input() { source_lines } else { 0 };
         let table_lines = if mode.shows_output() {
             db_table_height(b)
         } else {
@@ -77,16 +69,8 @@ fn block_height(b: &BlockNode, cursor_on_block: bool) -> u16 {
     } else if b.is_shell() {
         // Command lines, then (once it has run) tab bar + separator +
         // the output viewport — `ui::blocks::shell_panel` paints the same.
-        let command_lines = if cursor_on_block {
-            crate::buffer::block::body_line_count(&b.raw).max(1) as u16
-        } else {
-            b.params
-                .get("command")
-                .and_then(|v| v.as_str())
-                .map_or(1, |c| c.lines().count().max(1)) as u16
-        };
         let output = if b.cached_result.is_some() { 10u16 } else { 0 };
-        chrome.saturating_add(command_lines).saturating_add(output)
+        chrome.saturating_add(source_lines).saturating_add(output)
     } else if b.is_e2e() {
         let steps = b
             .params
@@ -105,41 +89,6 @@ fn block_height(b: &BlockNode, cursor_on_block: bool) -> u16 {
 /// How tall the DB result `Table` widget paints inside the card.
 /// Must mirror `ui::blocks::db_result_table_height` so the segment's
 /// reserved height matches what the renderer actually fills.
-/// Rows the HTTP block's request panel will paint inside the card.
-/// Two paths matching `ui::blocks::render_http_inner`:
-///
-/// - Cursor on (`cursor_on_block`): renderer paints the raw rope
-///   line-by-line, so the row count is the body's raw line count.
-/// - Cursor off: renderer expands `b.params` (method+URL, query
-///   params one-per-row, headers one-per-row, body separator + body
-///   lines), so the row count mirrors that expansion.
-///
-/// Picking the wrong path leaves dead rows under the card (visible
-/// as empty lines between the closer and the footer bar).
-fn http_request_lines(b: &BlockNode, cursor_on_block: bool) -> u16 {
-    if cursor_on_block {
-        // Renderer uses `raw_body_text(b)` and feeds it through
-        // `highlight_http_message` — one Line per body row. Body
-        // rows = raw lines minus fence header + closer.
-        return crate::buffer::block::body_line_count(&b.raw).max(1) as u16;
-    }
-    let mut rows: u16 = 1; // method+URL row
-    if let Some(params) = b.params.get("params").and_then(|v| v.as_array()) {
-        rows = rows.saturating_add(params.len() as u16);
-    }
-    if let Some(headers) = b.params.get("headers").and_then(|v| v.as_array()) {
-        rows = rows.saturating_add(headers.len() as u16);
-    }
-    if let Some(body) = b.params.get("body").and_then(|v| v.as_str()) {
-        let trimmed = body.trim_end_matches('\n');
-        if !trimmed.is_empty() {
-            rows = rows.saturating_add(1); // separator blank row
-            rows = rows.saturating_add(trimmed.lines().count() as u16);
-        }
-    }
-    rows
-}
-
 fn db_table_height(b: &BlockNode) -> u16 {
     // Same budget as the renderer's `MAX_VISIBLE_ROWS`.
     super::db_result::panel_height(b, 10)

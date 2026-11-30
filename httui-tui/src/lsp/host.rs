@@ -1,8 +1,10 @@
 //! Server lifecycle: spawn, `initialize`, crash handling with backoff,
 //! shutdown.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::Path;
+use std::sync::atomic::AtomicU64;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use httui_core::lsp::{
@@ -93,12 +95,18 @@ impl Launch {
     }
 }
 
+/// Older texts kept per document, so a reply or a publish stamped with
+/// a recent version can still be mapped onto the current text.
+pub(super) const TEXT_HISTORY: usize = 8;
+
 /// A document the server has open: the version last sent and the text
 /// it carried.
 #[derive(Debug, Clone)]
 pub struct OpenDoc {
     pub version: i32,
     pub index: LineIndex,
+    /// The texts of the versions before, newest first.
+    pub(super) previous: VecDeque<(i32, LineIndex)>,
 }
 
 /// `App.lsp`.
@@ -116,6 +124,12 @@ pub struct LspHost {
     pub(super) next_ticket: Ticket,
     pub(super) inflight: HashMap<(RequestKind, String), (Ticket, JoinHandle<()>)>,
     pub(super) hover_wait: Option<HoverWait>,
+    /// Per document, the version whose tokens were last asked for.
+    pub(super) tokens_asked: HashMap<String, i32>,
+    /// Bumped by every `httui/refresh` sent; `refreshes_seen` is the
+    /// count the token requests last caught up with.
+    pub(super) refreshes: Arc<AtomicU64>,
+    pub(super) refreshes_seen: u64,
     crashes: u32,
     ready_since: Option<Instant>,
     respawn_at: Option<Instant>,
@@ -137,6 +151,9 @@ impl Default for LspHost {
             next_ticket: 0,
             inflight: HashMap::new(),
             hover_wait: None,
+            tokens_asked: HashMap::new(),
+            refreshes: Arc::new(AtomicU64::new(0)),
+            refreshes_seen: 0,
             crashes: 0,
             ready_since: None,
             respawn_at: None,
@@ -177,6 +194,19 @@ impl LspHost {
 
     pub fn doc(&self, uri: &str) -> Option<&OpenDoc> {
         self.docs.get(uri)
+    }
+
+    /// The text `uri` had at `version`: the current one or one of the
+    /// last [`TEXT_HISTORY`] before it.
+    pub fn text_at(&self, uri: &str, version: i32) -> Option<&LineIndex> {
+        let doc = self.docs.get(uri)?;
+        if doc.version == version {
+            return Some(&doc.index);
+        }
+        doc.previous
+            .iter()
+            .find(|(v, _)| *v == version)
+            .map(|(_, index)| index)
     }
 
     pub fn results(&self) -> &LspResults {
@@ -361,6 +391,7 @@ impl LspHost {
         self.docs.clear();
         self.diagnostics.clear();
         self.results = LspResults::default();
+        self.tokens_asked.clear();
         for (_, (_, task)) in self.inflight.drain() {
             task.abort();
         }

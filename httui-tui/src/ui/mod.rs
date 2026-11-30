@@ -49,7 +49,6 @@ mod render_root;
 /// Settings page (Keymaps / Theme / Editor).
 mod settings_page;
 mod sidebar_panel;
-mod sql_highlight;
 mod status;
 mod tab_picker;
 mod tabs;

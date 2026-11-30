@@ -272,12 +272,10 @@ fn field_style(focused: bool) -> Style {
     }
 }
 
-/// `{{ref}}` placeholders rendered as chips via the same highlighter the
-/// DOC view uses, so refs paint identically across views. Underlines
-/// every span when the field carries the NAV cursor.
+/// `{{ref}}` placeholders rendered as chips. Underlines every span when
+/// the field carries the NAV cursor.
 fn refs_spans(text: &str, focused: bool) -> Vec<Span<'static>> {
-    let mut spans =
-        crate::ui::blocks::ref_highlight::highlight_refs(text, &std::collections::HashSet::new());
+    let mut spans = super::ref_chips::highlight_refs(text);
     if focused {
         for s in &mut spans {
             s.style = s.style.add_modifier(Modifier::UNDERLINED);
@@ -327,25 +325,23 @@ fn render_multiline_region(
     } else {
         (fallback.to_string(), None)
     };
-    // SQL blocks pick up the same syntax highlighter the DOC view
-    // uses (`ui::sql_highlight::highlight`). HTTP body paints `{{ref}}`
-    // as chips in NAV; while editing it stays verbatim so the caret
-    // column and the visual-selection overlay map 1:1 to bytes.
+    // SQL blocks go through the BLOCKS SQL lexer. HTTP body paints
+    // `{{ref}}` as chips in NAV; while editing it stays verbatim so the
+    // caret column and the visual-selection overlay map 1:1 to bytes.
     let looks_like_json = text.trim_start().starts_with(['{', '[']);
     let rendered: Vec<Line<'static>> = if block_type.starts_with("db") {
-        crate::ui::sql_highlight::highlight(&text)
+        super::sql_highlight::highlight(&text)
             .into_iter()
             .map(Line::from)
             .collect()
     } else if looks_like_json {
-        // JSON bodies get the same lexer the DOC view uses; the spans
+        // JSON bodies get the response panel's lexer; the spans
         // reproduce the text verbatim, so the caret/overlay byte
         // mapping holds in EDIT just like the SQL branch above.
         text.split('\n')
             .map(|l| {
-                Line::from(crate::ui::blocks::overlay_refs_on_spans(
+                Line::from(super::ref_chips::overlay_refs_on_spans(
                     crate::ui::blocks::http_panel::highlight_json_line(l),
-                    &std::collections::HashSet::new(),
                 ))
             })
             .collect()

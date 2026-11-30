@@ -11,8 +11,8 @@ use ratatui::{
 
 use crate::buffer::block::BlockNode;
 
+use super::body_highlight::{highlight_json_line, highlight_xml_line};
 use super::format_byte_size;
-use super::highlight::{highlight_json_line, highlight_xml_line};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum BodyLang {

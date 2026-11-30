@@ -1,11 +1,12 @@
 use super::*;
-use crate::buffer::block::BlockId;
+use crate::buffer::block::{BlockId, ExecutionState};
+use crate::ui::blocks::CardHints;
 use serde_json::json;
 
 fn db_block(result: Option<serde_json::Value>) -> BlockNode {
     BlockNode {
         id: BlockId(0),
-        raw: ropey::Rope::new(),
+        raw: ropey::Rope::from_str("```db-sqlite\nSELECT 1\n```"),
         block_type: "db-sqlite".into(),
         alias: None,
         display_mode: None,
@@ -301,12 +302,28 @@ fn format_cell_translates_each_json_kind() {
 
 // ---- render_db_inner panel -----------------------------------------
 
-fn paint_inner(b: &BlockNode, tab: crate::app::ResultPanelTab, selected: bool) -> String {
+fn view(tab: crate::app::ResultPanelTab, selected: bool, hints: &CardHints) -> CardView<'_> {
+    CardView {
+        selected,
+        focused: selected,
+        selected_row: Some(0),
+        result_tab: tab,
+        body_left: 0,
+        marks: None,
+        hints,
+    }
+}
+
+fn paint_buffer(
+    b: &BlockNode,
+    tab: crate::app::ResultPanelTab,
+    selected: bool,
+) -> ratatui::buffer::Buffer {
     use ratatui::backend::TestBackend;
     use ratatui::Terminal;
     let backend = TestBackend::new(60, 24);
     let mut terminal = Terminal::new(backend).unwrap();
-    let names: crate::ui::blocks::ConnectionNames = std::collections::HashMap::new();
+    let hints = CardHints::default();
     let mut vt: u16 = 0;
     terminal
         .draw(|f| {
@@ -314,16 +331,16 @@ fn paint_inner(b: &BlockNode, tab: crate::app::ResultPanelTab, selected: bool) -
                 f,
                 ratatui::layout::Rect::new(0, 0, 60, 24),
                 b,
-                Some(0),
+                &view(tab, selected, &hints),
                 Some(&mut vt),
-                &names,
-                tab,
-                selected,
-                0,
             );
         })
         .unwrap();
-    let buf = terminal.backend().buffer().clone();
+    terminal.backend().buffer().clone()
+}
+
+fn paint_inner(b: &BlockNode, tab: crate::app::ResultPanelTab, selected: bool) -> String {
+    let buf = paint_buffer(b, tab, selected);
     (0..24u16)
         .flat_map(|y| (0..60u16).map(move |x| (x, y)))
         .map(|(x, y)| buf.cell((x, y)).unwrap().symbol().to_string())
@@ -377,9 +394,25 @@ fn render_db_inner_highlights_the_error_line() {
         "results": [{"kind": "error", "message": "boom", "line": 1, "column": 2}],
     })));
     b.state = ExecutionState::Error("boom".into());
-    // Painting with an error result exercises the error-line bg and
-    // the error panel branch without panicking.
-    let _ = paint_inner(&b, crate::app::ResultPanelTab::Result, true);
+    let buf = paint_buffer(&b, crate::app::ResultPanelTab::Result, true);
+    let row0: String = (0..8).map(|x| buf[(x, 0)].symbol()).collect();
+    assert_eq!(row0, "SELECT 1", "the raw SQL is the first row");
+    assert_eq!(buf[(0, 0)].bg, crate::ui::palette::error_line_bg());
+}
+
+#[test]
+fn the_sql_paints_as_typed_in_both_cursor_states() {
+    let mut b = db_block(None);
+    b.raw = ropey::Rope::from_str("```db-sqlite alias=q\nSELECT *\n  FROM t\n```");
+    b.params = json!({"query": "SELECT * FROM t"});
+    for selected in [false, true] {
+        let buf = paint_buffer(&b, crate::app::ResultPanelTab::Result, selected);
+        let row = |y| (0..10).map(|x| buf[(x, y)].symbol()).collect::<String>();
+        assert_eq!(row(0).trim_end(), "SELECT *");
+        assert_eq!(row(1).trim_end(), "  FROM t");
+        let closer = if selected { "```" } else { "" };
+        assert_eq!(row(2).trim_end(), closer, "selected={selected}");
+    }
 }
 
 #[test]
@@ -389,19 +422,15 @@ fn render_db_inner_zero_area_is_a_noop() {
     let b = select_block_with_rows(2);
     let backend = TestBackend::new(10, 4);
     let mut terminal = Terminal::new(backend).unwrap();
-    let names: crate::ui::blocks::ConnectionNames = std::collections::HashMap::new();
+    let hints = CardHints::default();
     terminal
         .draw(|f| {
             render_db_inner(
                 f,
                 ratatui::layout::Rect::new(0, 0, 0, 0),
                 &b,
+                &view(crate::app::ResultPanelTab::Result, false, &hints),
                 None,
-                None,
-                &names,
-                crate::app::ResultPanelTab::Result,
-                false,
-                0,
             );
         })
         .unwrap();

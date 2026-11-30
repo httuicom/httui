@@ -178,6 +178,8 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     let running_snap = crate::ui::running_chip_label(app);
     let region_layout = crate::ui::blocks_view::RegionLayout::from_config(&app.config.blocks);
     let run_key = crate::ui::blocks_hints::run_key(app);
+    let card_hints = crate::ui::blocks::CardHints::for_app(app);
+    let lsp = &app.lsp;
     let mut popup_cursor_cell: Option<(u16, u16)> = None;
     let mut focused_pane: Option<crate::ui::blocks_view::FocusedPane> = None;
     let result_viewport_top = &mut app.result_viewport_top;
@@ -210,6 +212,8 @@ pub fn render(frame: &mut Frame, app: &mut App) {
                     layout: region_layout,
                     run_key,
                 },
+                lsp,
+                card_hints,
             };
             render_pane_tree(
                 frame,

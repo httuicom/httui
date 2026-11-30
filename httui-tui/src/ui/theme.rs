@@ -9,6 +9,7 @@
 
 use ratatui::style::Color;
 use std::collections::BTreeMap;
+#[cfg(not(test))]
 use std::sync::RwLock;
 
 /// One palette. Every slot the renderers consume lives here; adding
@@ -67,6 +68,21 @@ pub struct Theme {
     /// error status, dirty/destructive markers). Theme-aware so a
     /// preset can soften the harsh ANSI red into its own palette.
     pub error: Color,
+    /// Bg of the source line a block run reported its error on.
+    pub error_line_bg: Color,
+    /// Block-source keywords (SQL keywords, the fence language).
+    pub syntax_keyword: Color,
+    /// String literals and HTTP header values.
+    pub syntax_string: Color,
+    /// Number and boolean literals.
+    pub syntax_number: Color,
+    pub syntax_function: Color,
+    /// `{{ref}}` names: block aliases and env vars.
+    pub syntax_variable: Color,
+    /// Ref paths, header names, properties.
+    pub syntax_property: Color,
+    /// Types and namespaces.
+    pub syntax_type: Color,
 }
 
 impl Theme {
@@ -93,6 +109,14 @@ impl Theme {
         popup_key_label: Color::Cyan,
         success: Color::LightGreen,
         error: Color::Red,
+        error_line_bg: Color::Rgb(70, 25, 25),
+        syntax_keyword: Color::Rgb(198, 120, 221),
+        syntax_string: Color::Rgb(152, 195, 121),
+        syntax_number: Color::Rgb(209, 154, 102),
+        syntax_function: Color::Rgb(229, 192, 123),
+        syntax_variable: Color::Rgb(86, 182, 194),
+        syntax_property: Color::Rgb(97, 175, 239),
+        syntax_type: Color::Rgb(229, 192, 123),
     };
 
     /// Light-background variant. Paints a near-white canvas + dark
@@ -118,6 +142,14 @@ impl Theme {
         popup_key_label: Color::Rgb(40, 90, 170),
         success: Color::Rgb(0, 130, 60),
         error: Color::Rgb(176, 0, 32),
+        error_line_bg: Color::Rgb(250, 222, 222),
+        syntax_keyword: Color::Rgb(166, 38, 164),
+        syntax_string: Color::Rgb(80, 161, 79),
+        syntax_number: Color::Rgb(152, 104, 1),
+        syntax_function: Color::Rgb(193, 132, 1),
+        syntax_variable: Color::Rgb(1, 132, 188),
+        syntax_property: Color::Rgb(64, 120, 242),
+        syntax_type: Color::Rgb(193, 132, 1),
     };
 
     /// Every slot is an ANSI named color (or `Color::Reset`) so the
@@ -144,6 +176,14 @@ impl Theme {
         popup_key_label: Color::Cyan,
         success: Color::Green,
         error: Color::Red,
+        error_line_bg: Color::Reset,
+        syntax_keyword: Color::Magenta,
+        syntax_string: Color::Green,
+        syntax_number: Color::Yellow,
+        syntax_function: Color::Blue,
+        syntax_variable: Color::Cyan,
+        syntax_property: Color::LightBlue,
+        syntax_type: Color::Yellow,
     };
 
     /// Tokyo Night — deep navy canvas with a lifted panel surface and
@@ -169,6 +209,14 @@ impl Theme {
         popup_key_label: Color::Rgb(0x7d, 0xcf, 0xff),
         success: Color::Rgb(0x9e, 0xce, 0x6a),
         error: Color::Rgb(0xf7, 0x76, 0x8e),
+        error_line_bg: Color::Rgb(0x3b, 0x24, 0x2e),
+        syntax_keyword: Color::Rgb(0xbb, 0x9a, 0xf7),
+        syntax_string: Color::Rgb(0x9e, 0xce, 0x6a),
+        syntax_number: Color::Rgb(0xff, 0x9e, 0x64),
+        syntax_function: Color::Rgb(0x7a, 0xa2, 0xf7),
+        syntax_variable: Color::Rgb(0x7d, 0xcf, 0xff),
+        syntax_property: Color::Rgb(0x73, 0xda, 0xca),
+        syntax_type: Color::Rgb(0x2a, 0xc3, 0xde),
     };
 
     /// Map a user-facing preset name to a [`Theme`]. `"auto"` is an
@@ -213,6 +261,14 @@ impl Theme {
                 "popup_key_label" => self.popup_key_label = color,
                 "success" => self.success = color,
                 "error" => self.error = color,
+                "error_line_bg" => self.error_line_bg = color,
+                "syntax_keyword" => self.syntax_keyword = color,
+                "syntax_string" => self.syntax_string = color,
+                "syntax_number" => self.syntax_number = color,
+                "syntax_function" => self.syntax_function = color,
+                "syntax_variable" => self.syntax_variable = color,
+                "syntax_property" => self.syntax_property = color,
+                "syntax_type" => self.syntax_type = color,
                 _ => {}
             }
         }
@@ -220,7 +276,15 @@ impl Theme {
     }
 }
 
+#[cfg(not(test))]
 static THEME: RwLock<Theme> = RwLock::new(Theme::DEFAULT_DARK);
+
+// One palette per test thread: tests switch presets while others,
+// running in parallel, compare painted colors with palette roles.
+#[cfg(test)]
+thread_local! {
+    static THEME: std::cell::Cell<Theme> = const { std::cell::Cell::new(Theme::DEFAULT_DARK) };
+}
 
 /// Install `preset` (with `overrides` layered on top) as the active
 /// palette. Subsequent calls to the [`crate::ui::palette`] accessors
@@ -228,16 +292,35 @@ static THEME: RwLock<Theme> = RwLock::new(Theme::DEFAULT_DARK);
 /// from the Settings page.
 pub fn init(preset: &str, overrides: &BTreeMap<String, String>) {
     let base = Theme::from_preset(preset).unwrap_or(Theme::DEFAULT_DARK);
-    let resolved = base.apply_overrides(overrides);
-    if let Ok(mut guard) = THEME.write() {
-        *guard = resolved;
-    }
+    store(base.apply_overrides(overrides));
 }
 
 /// Snapshot of the active theme. Returns a `Copy` value so callers
 /// don't hold the lock for the duration of a render.
 pub fn current() -> Theme {
+    load()
+}
+
+#[cfg(not(test))]
+fn store(theme: Theme) {
+    if let Ok(mut guard) = THEME.write() {
+        *guard = theme;
+    }
+}
+
+#[cfg(not(test))]
+fn load() -> Theme {
     *THEME.read().expect("theme lock poisoned")
+}
+
+#[cfg(test)]
+fn store(theme: Theme) {
+    THEME.with(|t| t.set(theme));
+}
+
+#[cfg(test)]
+fn load() -> Theme {
+    THEME.with(std::cell::Cell::get)
 }
 
 /// Parse a single color value from the config file. Accepted forms:
@@ -410,10 +493,6 @@ mod tests {
         assert_eq!(theme.border, Theme::DEFAULT_DARK.border);
     }
 
-    // Init tests share the process-wide `RwLock<Theme>` — a stray
-    // parallel test would race with `current()`. They live behind a
-    // single sequential test that exercises both code paths so the
-    // suite stays deterministic without needing `serial_test`.
     #[test]
     fn init_writes_and_falls_back_sequentially() {
         let mut over = BTreeMap::new();
@@ -425,9 +504,13 @@ mod tests {
         // doesn't carry over because we pass an empty map.
         init("not-a-real-preset", &BTreeMap::new());
         assert_eq!(current().accent, Theme::DEFAULT_DARK.accent);
+    }
 
-        // Restore the suite-wide initial state so any concurrent test
-        // reading `current()` sees the same default as cold-boot.
-        init("default-dark", &BTreeMap::new());
+    #[test]
+    fn a_preset_switch_stays_on_its_test_thread() {
+        init("default-light", &BTreeMap::new());
+        let other = std::thread::spawn(|| current().accent).join().unwrap();
+        assert_eq!(current().accent, Theme::DEFAULT_LIGHT.accent);
+        assert_eq!(other, Theme::DEFAULT_DARK.accent);
     }
 }
