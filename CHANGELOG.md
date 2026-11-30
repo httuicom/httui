@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **TUI**: shell block results are saved like HTTP and DB ones — after reopening, the block shows its last output and `{{alias.stdout}}` resolves without running it again (only while the command, cwd and the env values it references are unchanged). Shell runs show up in the block's run history (`gh` / `Alt-H`) and get the sidebar status dot.
+
 ### Fixed
+
+- **TUI**: a cancelled shell run no longer shows or keeps a secret value that arrived split across two output chunks — partial output is masked again before it is displayed or saved.
 
 - **TUI**: saving a note no longer rewrites it — an unedited note is written back byte for byte, keeping the blank lines around blocks and the final newline (they were dropped on every `:w`, Ctrl-S and exit). Opening a note with an unclosed block fence no longer crashes.
 - **TUI**: edits inside a block can be undone and redone like prose (Ctrl-Z / Ctrl-Y, vim `u` / Ctrl-R), and undoing back to the saved text clears the unsaved marker, so `go` opens BLOCKS view again.
