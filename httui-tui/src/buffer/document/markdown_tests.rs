@@ -265,3 +265,126 @@ fn cursor_at_global_offset_past_end_parks_on_last_segment() {
         }
     );
 }
+
+const DB_SHUFFLED: &str =
+    "```db-postgres connection=prod alias=users\nSELECT 'héllo 🎉' FROM users\n```";
+
+#[test]
+fn source_text_matches_the_file_for_every_unedited_shape() {
+    for (name, src) in shapes() {
+        let doc = Document::from_markdown(&src).unwrap();
+        assert_eq!(doc.source_text(), src, "shape: {name}");
+    }
+}
+
+#[test]
+fn source_text_keeps_non_canonical_fences_verbatim() {
+    let src = format!("Intro\n\n{DB_SHUFFLED}\n");
+    let doc = Document::from_markdown(&src).unwrap();
+    assert_ne!(doc.to_markdown(), src, "canonical form reorders the fence");
+    assert_eq!(doc.source_text(), src);
+}
+
+#[test]
+fn source_text_follows_typing_inside_a_block() {
+    let mut doc = Document::from_markdown(&format!("{A}\n")).unwrap();
+    doc.set_cursor(Cursor::InBlock {
+        segment_idx: 1,
+        offset: A.rfind("```").unwrap(),
+    });
+    for ch in "X-Partial".chars() {
+        doc.insert_char_at_cursor(ch);
+    }
+    doc.insert_newline_at_cursor();
+    assert_eq!(
+        doc.source_text(),
+        "```http alias=a\nGET https://a.com\nX-Partial\n```\n"
+    );
+    let Cursor::InBlock {
+        segment_idx,
+        offset,
+    } = doc.cursor()
+    else {
+        panic!("cursor left the block");
+    };
+    let global = doc.source_offset_for(segment_idx, offset);
+    let text: Vec<char> = doc.source_text().chars().collect();
+    assert_eq!(text[global..global + 3].iter().collect::<String>(), "```");
+}
+
+#[test]
+fn source_offsets_point_at_each_segment_in_the_source_text() {
+    let src = format!("# Héllo 🎉\n\n{DB_SHUFFLED}\n\nOutro ü\n");
+    let doc = Document::from_markdown(&src).unwrap();
+    let text: Vec<char> = doc.source_text().chars().collect();
+    for (i, seg) in doc.segments().iter().enumerate() {
+        if doc.is_padding(i) {
+            continue;
+        }
+        let seg_text = match seg {
+            Segment::Prose(r) => r.to_string(),
+            Segment::Block(b) => b.raw.to_string(),
+        };
+        let start = doc.source_offset_for(i, 0);
+        let len = seg_text.chars().count();
+        let found: String = text[start..start + len].iter().collect();
+        assert_eq!(found, seg_text, "segment {i}");
+        assert_eq!(doc.source_offset_for(i, len + 50), start + len, "clamped");
+    }
+}
+
+#[test]
+fn source_padding_maps_to_the_next_segment_or_the_end() {
+    let doc = Document::from_markdown(&format!("{A}\n{DB_SHUFFLED}")).unwrap();
+    let a_len = A.chars().count();
+    assert_eq!(doc.source_offset_for(0, 5), 0);
+    assert_eq!(doc.source_offset_for(2, 0), a_len + 1);
+    let end = doc.source_text().chars().count();
+    assert_eq!(doc.source_offset_for(4, 0), end);
+    assert_eq!(doc.source_offset_for(99, 0), end);
+}
+
+#[test]
+fn cursor_at_source_offset_inverts_source_offset_for() {
+    let src = format!("Intro ü\n\n{DB_SHUFFLED}\n\nOutro\n");
+    let doc = Document::from_markdown(&src).unwrap();
+    for (i, seg) in doc.segments().iter().enumerate() {
+        if doc.is_padding(i) {
+            continue;
+        }
+        let len = match seg {
+            Segment::Prose(r) => r.len_chars(),
+            Segment::Block(b) => b.raw.len_chars(),
+        };
+        for offset in [0, len / 2, len] {
+            let expected = match seg {
+                Segment::Prose(_) => Cursor::InProse {
+                    segment_idx: i,
+                    offset,
+                },
+                Segment::Block(_) => Cursor::InBlock {
+                    segment_idx: i,
+                    offset,
+                },
+            };
+            let global = doc.source_offset_for(i, offset);
+            assert_eq!(
+                doc.cursor_at_source_offset(global),
+                expected,
+                "{i}:{offset}"
+            );
+        }
+    }
+}
+
+#[test]
+fn cursor_at_source_offset_past_end_parks_on_last_segment() {
+    let doc = Document::from_markdown(&format!("{A}\n")).unwrap();
+    assert_eq!(
+        doc.cursor_at_source_offset(9999),
+        Cursor::InProse {
+            segment_idx: doc.segment_count() - 1,
+            offset: 0
+        }
+    );
+}

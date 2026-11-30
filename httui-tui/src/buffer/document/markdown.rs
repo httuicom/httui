@@ -82,7 +82,7 @@ fn block_node(block: &ParsedBlock, raw: &str, id: BlockId) -> BlockNode {
     }
 }
 
-/// Where an emitted segment lands in `to_markdown()`, in chars.
+/// Where an emitted segment lands in a rendered text, in chars.
 struct Span {
     segment_idx: usize,
     start: usize,
@@ -96,7 +96,17 @@ impl Document {
     /// emit `alias → connection → limit → timeout → display`), so a
     /// file holding non-canonical fences is not byte-identical.
     pub fn to_markdown(&self) -> String {
-        self.render().0
+        self.render(canonical_text).0
+    }
+
+    /// The text as the user sees and edits it: prose verbatim and each
+    /// block's raw rope, laid out exactly like [`Document::to_markdown`].
+    /// Cursor offsets (chars into a prose run or a block's raw rope)
+    /// map onto it one to one through [`Document::source_offset_for`];
+    /// the canonical re-serialization would shift them while a block
+    /// is being typed into.
+    pub fn source_text(&self) -> String {
+        self.render(source_text_of).0
     }
 
     /// Translate a `(segment_idx, offset)` pair to a flat char offset
@@ -105,22 +115,49 @@ impl Document {
     /// the next emitted segment starts; out-of-range inputs clamp to
     /// the end of the last emitted segment.
     pub fn global_offset_for(&self, segment_idx: usize, offset: usize) -> usize {
-        let spans = self.render().1;
-        if let Some(s) = spans.iter().find(|s| s.segment_idx == segment_idx) {
-            return s.start + offset.min(s.len);
-        }
-        spans
-            .iter()
-            .find(|s| s.segment_idx > segment_idx)
-            .map(|s| s.start)
-            .unwrap_or_else(|| spans.last().map_or(0, |s| s.start + s.len))
+        offset_in(&self.render(canonical_text).1, segment_idx, offset)
     }
 
     /// Inverse of [`Document::global_offset_for`]: the cursor at char
     /// `target` of `to_markdown()`. Past the end, parks at the start
     /// of the last segment.
     pub fn cursor_at_global_offset(&self, target: usize) -> Cursor {
-        for s in self.render().1 {
+        self.cursor_in(&self.render(canonical_text).1, target)
+    }
+
+    /// [`Document::global_offset_for`] over [`Document::source_text`].
+    /// Reads segment lengths only, so it never builds the text.
+    pub fn source_offset_for(&self, segment_idx: usize, offset: usize) -> usize {
+        offset_in(&self.source_spans(), segment_idx, offset)
+    }
+
+    /// Inverse of [`Document::source_offset_for`]. The `\n` joining two
+    /// segments belongs to the first one; past the end, parks at the
+    /// start of the last segment.
+    pub fn cursor_at_source_offset(&self, target: usize) -> Cursor {
+        self.cursor_in(&self.source_spans(), target)
+    }
+
+    fn source_spans(&self) -> Vec<Span> {
+        spans_of(self.emitted().map(|(i, seg)| {
+            let len = match seg {
+                Segment::Prose(r) => r.len_chars(),
+                Segment::Block(b) => b.raw.len_chars(),
+            };
+            (i, len)
+        }))
+    }
+
+    /// Segments that produce text: all but empty padding.
+    fn emitted(&self) -> impl Iterator<Item = (usize, &Segment)> {
+        self.segments
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !self.is_padding(*i))
+    }
+
+    fn cursor_in(&self, spans: &[Span], target: usize) -> Cursor {
+        for s in spans {
             if target >= s.start && target <= s.start + s.len {
                 let offset = target - s.start;
                 return match self.segments[s.segment_idx] {
@@ -141,36 +178,69 @@ impl Document {
         }
     }
 
-    fn render(&self) -> (String, Vec<Span>) {
-        let mut out = String::new();
-        let mut spans: Vec<Span> = Vec::with_capacity(self.segments.len());
-        let mut chars = 0usize;
-        for (i, seg) in self.segments.iter().enumerate() {
-            if self.is_padding(i) {
-                continue;
-            }
-            if !spans.is_empty() {
-                out.push('\n');
-                chars += 1;
-            }
-            let text = match seg {
-                Segment::Prose(r) => r.to_string(),
-                Segment::Block(b) => b.to_fence_markdown(),
-            };
-            let len = text.chars().count();
-            out.push_str(&text);
-            spans.push(Span {
-                segment_idx: i,
-                start: chars,
-                len,
-            });
-            chars += len;
-        }
+    /// Join the emitted segments' text with one `\n` and re-add the
+    /// source's final newline.
+    fn render(&self, text_of: fn(&Segment) -> String) -> (String, Vec<Span>) {
+        let texts: Vec<(usize, String)> =
+            self.emitted().map(|(i, seg)| (i, text_of(seg))).collect();
+        let spans = spans_of(texts.iter().map(|(i, t)| (*i, t.chars().count())));
+        let mut out = texts
+            .into_iter()
+            .map(|(_, t)| t)
+            .collect::<Vec<_>>()
+            .join("\n");
         if self.trailing_newline && !spans.is_empty() {
             out.push('\n');
         }
         (out, spans)
     }
+}
+
+fn canonical_text(seg: &Segment) -> String {
+    match seg {
+        Segment::Prose(r) => r.to_string(),
+        Segment::Block(b) => b.to_fence_markdown(),
+    }
+}
+
+fn source_text_of(seg: &Segment) -> String {
+    match seg {
+        Segment::Prose(r) => r.to_string(),
+        Segment::Block(b) => b.raw.to_string(),
+    }
+}
+
+/// Lay `(segment_idx, char_len)` pairs out back to back, one `\n`
+/// between neighbours.
+fn spans_of(lens: impl Iterator<Item = (usize, usize)>) -> Vec<Span> {
+    let mut spans: Vec<Span> = Vec::new();
+    let mut chars = 0usize;
+    for (segment_idx, len) in lens {
+        if !spans.is_empty() {
+            chars += 1;
+        }
+        spans.push(Span {
+            segment_idx,
+            start: chars,
+            len,
+        });
+        chars += len;
+    }
+    spans
+}
+
+/// Char offset of `(segment_idx, offset)` in the text `spans` lay out.
+/// Padding maps to where the next emitted segment starts; out-of-range
+/// inputs clamp to the end of the last emitted segment.
+fn offset_in(spans: &[Span], segment_idx: usize, offset: usize) -> usize {
+    if let Some(s) = spans.iter().find(|s| s.segment_idx == segment_idx) {
+        return s.start + offset.min(s.len);
+    }
+    spans
+        .iter()
+        .find(|s| s.segment_idx > segment_idx)
+        .map(|s| s.start)
+        .unwrap_or_else(|| spans.last().map_or(0, |s| s.start + s.len))
 }
 
 #[cfg(test)]
