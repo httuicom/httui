@@ -434,7 +434,7 @@ pub fn vim_entries() -> Vec<Entry> {
             Scope::Normal,
             "gs",
             Action::OpenDbSettingsModal,
-            "Open block settings modal (limit / timeout)",
+            "Open block settings (alias, connection, method, display, ...)",
         ),
         vim_doc(
             Scope::Normal,

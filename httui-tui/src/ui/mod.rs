@@ -2,6 +2,7 @@
 //! per-segment renderer → cursor → status bar.
 
 mod anchor;
+pub(crate) mod ansi;
 mod block_history;
 mod block_template_picker;
 mod blocks;
@@ -12,7 +13,6 @@ mod clip;
 mod completion_popup;
 mod confirm_prompt;
 mod connection_form;
-mod connection_picker;
 mod connections_page;
 mod content_search;
 mod cursor;
@@ -24,7 +24,6 @@ mod environment_picker;
 /// Clone-env form renderer (extracted from `envs_page`).
 mod envs_clone;
 mod envs_page;
-mod fence_edit;
 mod git_branch_picker;
 mod git_conflict_resolver;
 mod git_log_page;

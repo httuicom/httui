@@ -127,34 +127,18 @@ pub enum Action {
     CopyDbRowDetailJson,
     CloseHttpResponseDetail,
     CopyHttpResponseBody,
-    OpenConnectionPicker,
     ExplainBlock,
     CopyAsCurl,
-    /// Persists via `display=` in the fence on the next save.
-    CycleDisplayMode,
-    OpenFenceEditAlias,
-    FenceEditChar(char),
-    FenceEditBackspace,
-    FenceEditDelete,
-    FenceEditCursorLeft,
-    FenceEditCursorRight,
-    FenceEditCursorHome,
-    FenceEditCursorEnd,
-    FenceEditConfirm,
-    FenceEditCancel,
-    CloseConnectionPicker,
-    MoveConnectionPickerCursor(i32),
-    ConfirmConnectionPicker,
-    /// If the deleted connection was the block's current `connection=`,
-    /// the block keeps its stale id (re-runs surface the missing-connection
-    /// error). No confirm step — connection rows are configuration, not data.
-    DeleteConnectionInPicker,
     CompletionNext,
     CompletionPrev,
     CompletionAccept,
     CompletionDismiss,
     ConfirmDbRun,
     CancelDbRun,
+    /// `y` on the "run this shell command?" prompt: trust the command
+    /// for the session and run it.
+    ConfirmShellRun,
+    CancelShellRun,
     OpenDbExportPicker,
     CloseDbExportPicker,
     MoveDbExportPickerCursor(i32),
@@ -164,9 +148,11 @@ pub enum Action {
     ConfirmDbSettingsModal,
     DbSettingsFocusNext,
     DbSettingsFocusPrev,
+    /// ←/→ / Space on a selector field of the block settings modal.
+    DbSettingsCycleChoice(i32),
     OpenBlockHistory,
     CloseBlockHistory,
-    /// Clamps at the ends (no wrap — matches the connection picker's feel).
+    /// Clamps at the ends (no wrap).
     MoveBlockHistoryCursor(i32),
     /// Lazy-rebuilds the FTS5 index on first open this session.
     OpenContentSearch,
@@ -396,35 +382,36 @@ pub enum Action {
     /// Reverse of [`Action::BlocksResponseNextTab`]. Default chord
     /// `Alt+Shift+T`.
     BlocksResponsePrevTab,
-    /// NAV in HTTP `[2] Headers`: insert an empty row after the
-    /// current `block_row`, advance cursor to the new row's key cell.
-    /// Hydrates the draft on first use.
-    BlocksHeaderInsertRow,
-    /// NAV in HTTP `[2] Headers`: delete the current `block_row`.
-    /// No-op when there are no rows. Cursor clamps to the row above.
-    BlocksHeaderDeleteRow,
-    /// NAV in HTTP `[2] Headers`: toggle the current row on/off (`Space`).
+    /// NAV in an HTTP Params / Headers table: insert an empty row after
+    /// the current `block_row`, advance cursor to the new row's key
+    /// cell. Hydrates the draft on first use.
+    BlocksTableInsertRow,
+    /// NAV in an HTTP Params / Headers table: ask to delete the current
+    /// `block_row`. No-op when there are no rows.
+    BlocksTableDeleteRow,
+    /// NAV in an HTTP Params / Headers table: toggle the current row
+    /// on/off (`Space`).
     /// A disabled row serializes with a `# ` prefix and is skipped on
     /// dispatch. Hydrates the draft on first use.
-    BlocksHeaderToggleEnabled,
-    /// EDIT INSERT on a single-line HTTP cell (header key/value or URL):
+    BlocksTableToggleEnabled,
+    /// EDIT INSERT on a single-line HTTP cell (param/header key/value or URL):
     /// `Enter`/`Tab` commit the current buffer and advance to the next field
     /// (key→value, value→next row's key, last-row value→insert+new row).
     /// Mirrors form-input conventions so Enter never injects a stray newline
     /// into a single-line cell.
     BlocksFieldAdvanceNext,
     /// vim NORMAL on a single-line HTTP cell: `o` commits the current edit
-    /// and opens a new header row BELOW the current one, landing in INSERT
+    /// and opens a new table row BELOW the current one, landing in INSERT
     /// on its key. Same semantics as NAV `o` but accessible from inside EDIT.
     BlocksFieldOpenBelow,
     /// vim NORMAL on a single-line HTTP cell: `O` commits and opens a new
-    /// header row ABOVE the current one (mirror of [`BlocksFieldOpenBelow`]).
+    /// table row ABOVE the current one (mirror of [`BlocksFieldOpenBelow`]).
     BlocksFieldOpenAbove,
     /// `y`/`Enter` in the [`crate::modal::Modal::ConfirmPrompt`] opened by
-    /// `delete_header_row`: read `ConfirmPayload::HeaderRow` and drop it.
-    BlocksHeaderDeleteConfirm,
+    /// `delete_table_row`: read `ConfirmPayload::TableRow` and drop it.
+    BlocksTableDeleteConfirm,
     /// `n`/`Esc`/`Ctrl+C` in the same prompt: close without deleting.
-    BlocksHeaderDeleteCancel,
+    BlocksTableDeleteCancel,
     /// Sidebar `n` while a `.md` file is focused (BLOCKS view) —
     /// append a new HTTP block to that file. Reuses existing tree.
     BlocksTreeNewBlock,

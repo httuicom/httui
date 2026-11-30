@@ -7,7 +7,6 @@ pub mod completion;
 /// Create-connection form handlers.
 pub mod connection_form;
 /// Connection picker handlers.
-pub mod connection_picker;
 /// Activate-env-by-index handler.
 pub mod env_activate;
 /// Environment picker handlers.

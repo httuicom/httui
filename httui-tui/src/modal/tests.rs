@@ -45,46 +45,6 @@ fn help_ignores_other_keys() {
     ));
 }
 
-fn empty_conn_picker() -> Modal {
-    Modal::ConnectionPicker(ConnectionPickerState {
-        segment_idx: 0,
-        connections: Vec::new(),
-        selected: 0,
-    })
-}
-
-#[test]
-fn connection_picker_capital_d_emits_delete() {
-    let mut m = empty_conn_picker();
-    assert!(matches!(
-        m.handle_key(k(KeyCode::Char('D'), KeyModifiers::SHIFT)),
-        ModalOutcome::Emit(Action::DeleteConnectionInPicker)
-    ));
-    let mut m = empty_conn_picker();
-    assert!(matches!(
-        m.handle_key(k(KeyCode::Char('D'), KeyModifiers::NONE)),
-        ModalOutcome::Emit(Action::DeleteConnectionInPicker)
-    ));
-}
-
-#[test]
-fn connection_picker_lowercase_d_is_inert() {
-    let mut m = empty_conn_picker();
-    assert!(matches!(
-        m.handle_key(k(KeyCode::Char('d'), KeyModifiers::NONE)),
-        ModalOutcome::Continue
-    ));
-}
-
-#[test]
-fn connection_picker_ctrl_d_does_not_delete() {
-    let mut m = empty_conn_picker();
-    assert!(matches!(
-        m.handle_key(k(KeyCode::Char('D'), KeyModifiers::CONTROL)),
-        ModalOutcome::Continue
-    ));
-}
-
 // V4 P5: tests do clone form ficam em `modal/clone_form.rs`.
 
 // V4 P6: tests de digit_1_9 ficam em `modal/util.rs`.
@@ -874,11 +834,6 @@ fn prompt_handle_key_dispatches_per_kind() {
     let outcome = prompt_handle_key(
         PromptKind::Cmdline,
         k(KeyCode::Char('a'), KeyModifiers::NONE),
-    );
-    assert!(matches!(outcome, ModalOutcome::Emit(_)));
-    let outcome = prompt_handle_key(
-        PromptKind::FenceEditAlias { segment_idx: 0 },
-        k(KeyCode::Char('b'), KeyModifiers::NONE),
     );
     assert!(matches!(outcome, ModalOutcome::Emit(_)));
     let outcome = prompt_handle_key(

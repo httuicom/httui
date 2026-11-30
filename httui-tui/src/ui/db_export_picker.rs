@@ -6,8 +6,7 @@
 //!
 //! Visual: a small bordered box anchored above the focused block (or
 //! below when there's no headroom), 4 rows of body + 1 row of footer
-//! chrome — same rendering style as `connection_picker` so users see
-//! a consistent popup family.
+//! chrome — same rendering style as the other block popups.
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::Style,
@@ -71,10 +70,8 @@ pub fn render(
 
 /// Compute the popup rect. Width is fixed at 26 (the longest label
 /// "INSERT statements" is 17 chars + chrome); height fits the 4
-/// formats + footer + borders. Anchoring rule mirrors
-/// `connection_picker::compute_popup_rect`: align with the block's
-/// left edge, prefer the slot above; fall back to below or centered
-/// when there's no room.
+/// formats + footer + borders. Aligned with the block's left edge,
+/// preferring the slot above; below or centered when there's no room.
 fn compute_popup_rect(
     area: Rect,
     state: &DbExportPickerState,

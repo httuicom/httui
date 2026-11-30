@@ -64,7 +64,6 @@ pub(crate) fn apply_misc(app: &mut App, action: Action, recording: bool) {
         Action::RunBlock => crate::commands::db::apply_run_block(app),
         Action::ExplainBlock => crate::commands::db::run_explain(app),
         Action::CopyAsCurl => crate::commands::http::copy_as_curl(app),
-        Action::CycleDisplayMode => crate::commands::db::cycle_display_mode(app),
         Action::OpenDbExportPicker => {
             if let Err(msg) = crate::commands::db::open_export_picker(app) {
                 app.set_status(StatusKind::Error, msg);
@@ -84,6 +83,9 @@ pub(crate) fn apply_misc(app: &mut App, action: Action, recording: bool) {
         Action::ConfirmDbSettingsModal => crate::commands::db::confirm_db_settings_modal(app),
         Action::DbSettingsFocusNext => crate::commands::db::db_settings_focus_step(app, 1),
         Action::DbSettingsFocusPrev => crate::commands::db::db_settings_focus_step(app, -1),
+        Action::DbSettingsCycleChoice(delta) => {
+            crate::commands::db::db_settings_cycle_choice(app, delta)
+        }
         Action::OpenBlockHistory => {
             if let Err(msg) = crate::commands::http::open_block_history(app) {
                 app.set_status(StatusKind::Error, msg);
@@ -448,55 +450,6 @@ pub(crate) fn apply_misc(app: &mut App, action: Action, recording: bool) {
                 }
             }
         }
-        Action::OpenFenceEditAlias => crate::commands::db::open_fence_edit_alias(app),
-        Action::FenceEditChar(c) => {
-            if let Some((_, le)) = app.modal.as_mut().and_then(|m| m.as_prompt_mut()) {
-                le.insert_char(c);
-            }
-        }
-        Action::FenceEditBackspace => {
-            // Backspace on an empty buffer cancels — same affordance
-            // as the tree prompt; users can hold backspace to bail.
-            let close = match app.modal.as_mut().and_then(|m| m.as_prompt_mut()) {
-                Some((_, le)) => !le.delete_before(),
-                None => true,
-            };
-            if close {
-                app.modal = None;
-                app.vim.enter_normal();
-            }
-        }
-        Action::FenceEditDelete => {
-            if let Some((_, le)) = app.modal.as_mut().and_then(|m| m.as_prompt_mut()) {
-                le.delete_after();
-            }
-        }
-        Action::FenceEditCursorLeft => {
-            if let Some((_, le)) = app.modal.as_mut().and_then(|m| m.as_prompt_mut()) {
-                le.move_left();
-            }
-        }
-        Action::FenceEditCursorRight => {
-            if let Some((_, le)) = app.modal.as_mut().and_then(|m| m.as_prompt_mut()) {
-                le.move_right();
-            }
-        }
-        Action::FenceEditCursorHome => {
-            if let Some((_, le)) = app.modal.as_mut().and_then(|m| m.as_prompt_mut()) {
-                le.move_home();
-            }
-        }
-        Action::FenceEditCursorEnd => {
-            if let Some((_, le)) = app.modal.as_mut().and_then(|m| m.as_prompt_mut()) {
-                le.move_end();
-            }
-        }
-        Action::FenceEditCancel => {
-            app.modal = None;
-            app.vim.enter_normal();
-            app.set_status(StatusKind::Info, "edit cancelled");
-        }
-        Action::FenceEditConfirm => crate::commands::db::confirm_fence_edit(app),
         _ => unreachable!("apply_misc: variante fora do grupo"),
     }
 }

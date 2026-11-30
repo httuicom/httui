@@ -207,6 +207,10 @@ impl BlockNode {
         self.block_type == "e2e"
     }
 
+    pub fn is_shell(&self) -> bool {
+        self.block_type == "shell"
+    }
+
     /// Re-derive `block_type` / `alias` / `display_mode` / `params`
     /// from the current `raw` rope. Preserves `id`, `state`, and
     /// `cached_result` — those live on the BlockNode, not in the
@@ -317,17 +321,6 @@ impl DisplayMode {
         }
     }
 
-    /// Cycle order used by the `gd` keymap: Input → Split → Output → Input.
-    /// Split sits in the middle so the most-useful modes (Input alone and
-    /// Output alone) are always one keystroke apart through Split.
-    pub fn next(self) -> Self {
-        match self {
-            DisplayMode::Input => DisplayMode::Split,
-            DisplayMode::Split => DisplayMode::Output,
-            DisplayMode::Output => DisplayMode::Input,
-        }
-    }
-
     pub fn shows_input(self) -> bool {
         matches!(self, DisplayMode::Input | DisplayMode::Split)
     }
@@ -380,23 +373,6 @@ mod tests {
             assert_eq!(DisplayMode::parse(m.as_str()), Some(m));
         }
         assert_eq!(DisplayMode::parse("anything-else"), None);
-    }
-
-    #[test]
-    fn display_mode_cycle_visits_each_then_repeats() {
-        // Input → Split → Output → Input. Three presses of `gd` from
-        // any starting point land back where you began.
-        let mut m = DisplayMode::Input;
-        let visited: Vec<DisplayMode> = std::iter::from_fn(|| {
-            m = m.next();
-            Some(m)
-        })
-        .take(3)
-        .collect();
-        assert_eq!(
-            visited,
-            vec![DisplayMode::Split, DisplayMode::Output, DisplayMode::Input]
-        );
     }
 
     #[test]

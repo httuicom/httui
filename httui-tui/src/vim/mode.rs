@@ -37,11 +37,6 @@ pub enum Mode {
     /// state struct receives every motion via `parse_normal`, so the
     /// editor's full vim vocabulary navigates the modal.
     HttpResponseDetail,
-    /// Inline fence-edit prompt for one of the block's metadata
-    /// fields (alias / limit / timeout). State lives on
-    /// `App.fence_edit`; the prompt renders in the status bar like
-    /// `TreePrompt` so the editor under it stays visible.
-    FenceEdit,
     /// `<C-f>` — open the content-search modal. Per-keystroke FTS5
     /// query over `httui-core::search::search_index`. Up/Down (or
     /// Ctrl-n/p) navigate; Enter opens the picked file in a new tab.
@@ -66,7 +61,6 @@ impl Mode {
             Mode::VisualLine => "V-L",
             Mode::DbRowDetail => "ROW",
             Mode::HttpResponseDetail => "RESP",
-            Mode::FenceEdit => "EDIT",
             Mode::ContentSearch => "FIND",
             Mode::Git => "GIT",
             Mode::Modal => "MOD",
@@ -84,7 +78,6 @@ impl Mode {
             Mode::Visual | Mode::VisualLine => Color::LightRed,
             Mode::DbRowDetail => Color::LightBlue,
             Mode::HttpResponseDetail => Color::LightBlue,
-            Mode::FenceEdit => Color::LightYellow,
             Mode::ContentSearch => Color::LightGreen,
             Mode::Git => Color::LightMagenta,
             Mode::Modal => Color::LightBlue,
@@ -109,7 +102,6 @@ mod tests {
             Mode::VisualLine,
             Mode::DbRowDetail,
             Mode::HttpResponseDetail,
-            Mode::FenceEdit,
             Mode::ContentSearch,
             Mode::Git,
             Mode::Modal,
@@ -143,7 +135,6 @@ mod tests {
         assert_eq!(Mode::VisualLine.label(), "V-L");
         assert_eq!(Mode::DbRowDetail.label(), "ROW");
         assert_eq!(Mode::HttpResponseDetail.label(), "RESP");
-        assert_eq!(Mode::FenceEdit.label(), "EDIT");
         assert_eq!(Mode::ContentSearch.label(), "FIND");
         assert_eq!(Mode::Modal.label(), "MOD");
         assert_eq!(Mode::Tree.label(), "TREE");

@@ -128,13 +128,11 @@ impl Pane {
     }
 
     /// Record which Request-card sub-tab the current region implies
-    /// (`1 → Headers`, `2 → Body`). Other regions leave the memory
+    /// (see [`req_tab_for_region`]). Other regions leave the memory
     /// untouched so the card keeps showing the last visited tab.
     pub fn note_req_tab(&mut self) {
-        match self.block_region {
-            1 => self.block_req_tab = 0,
-            2 => self.block_req_tab = 1,
-            _ => {}
+        if let Some(tab) = req_tab_for_region(self.block_region) {
+            self.block_req_tab = tab;
         }
     }
 
@@ -552,6 +550,17 @@ fn equalize_node(node: &mut PaneNode) {
             equalize_node(first);
             equalize_node(second);
         }
+    }
+}
+
+/// Request-card sub-tab memory for an HTTP region: Headers `0`, Body
+/// `1`, Params `2`; `None` outside the Request band.
+pub fn req_tab_for_region(region: usize) -> Option<usize> {
+    match region {
+        1 => Some(0),
+        2 => Some(1),
+        crate::app::HTTP_PARAMS_REGION => Some(2),
+        _ => None,
     }
 }
 

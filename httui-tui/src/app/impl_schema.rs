@@ -79,7 +79,6 @@ impl App {
     /// `connections.toml`. Call after creating / renaming / deleting
     /// a connection so block footers update without restarting the
     /// TUI.
-    #[allow(dead_code)] // wired up by the connection picker.
     pub fn refresh_connection_names(&mut self) {
         self.connection_names = load_connection_names(&self.connections_store);
         self.refresh_sidebar_summary();

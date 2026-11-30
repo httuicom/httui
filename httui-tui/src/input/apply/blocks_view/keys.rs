@@ -58,8 +58,8 @@ pub(crate) fn resolve_pane_key(app: &App, key: KeyEvent) -> Option<Action> {
             return Some(action);
         }
     }
-    let in_headers = focused_region_is_http_headers(app);
-    resolve_nav_key(key, vim, in_headers)
+    let in_table = focused_http_table(app).is_some();
+    resolve_nav_key(key, vim, in_table)
 }
 
 /// Single-line HTTP cells (header key/value, URL) forbid newlines, so any
@@ -71,10 +71,7 @@ pub(crate) fn resolve_pane_key(app: &App, key: KeyEvent) -> Option<Action> {
 /// Multi-line fields (HTTP body / DB query) and non-HTTP cells fall through.
 fn resolve_single_line_advance(app: &App, sub_mode: EditSubMode, key: KeyEvent) -> Option<Action> {
     let edit = app.active_pane().and_then(|p| p.block_edit.as_ref())?;
-    if !matches!(
-        edit.field,
-        EditField::HttpHeaderKey(_) | EditField::HttpHeaderValue(_) | EditField::HttpUrl
-    ) {
+    if edit.field != EditField::HttpUrl && edit.field.kv_cell().is_none() {
         return None;
     }
     match (sub_mode, key.modifiers, key.code) {
@@ -155,25 +152,20 @@ pub(crate) fn resolve_tree_key(app: &App, key: KeyEvent) -> Option<Action> {
     None
 }
 
-pub(crate) fn focused_region_is_http_headers(app: &App) -> bool {
-    let Some(pane) = app.active_pane() else {
-        return false;
-    };
-    if pane.block_region != 1 {
-        return false;
-    }
-    let Some(ws) = app.blocks_workspace.as_ref() else {
-        return false;
-    };
-    let Some(sel) = pane.block_selected else {
-        return false;
-    };
-    ws.index
+/// The key/value table (Params or Headers) the focused pane is on, when
+/// it is on one of an HTTP block.
+pub(crate) fn focused_http_table(app: &App) -> Option<crate::app::KvList> {
+    let pane = app.active_pane()?;
+    let list = http_table_for_region(pane.block_region)?;
+    let ws = app.blocks_workspace.as_ref()?;
+    let sel = pane.block_selected?;
+    let block = ws
+        .index
         .files
-        .get(sel.file_idx)
-        .and_then(|f| f.blocks.get(sel.block_idx))
-        .map(|b| b.block_type == "http")
-        .unwrap_or(false)
+        .get(sel.file_idx)?
+        .blocks
+        .get(sel.block_idx)?;
+    (block.block_type == "http").then_some(list)
 }
 
 /// Source of truth for "is the EDIT buffer currently in Normal or
@@ -237,7 +229,7 @@ pub(crate) fn resolve_edit_key(key: KeyEvent, sub_mode: EditSubMode, vim: bool) 
     }
 }
 
-pub(crate) fn resolve_nav_key(key: KeyEvent, vim: bool, in_headers: bool) -> Option<Action> {
+pub(crate) fn resolve_nav_key(key: KeyEvent, vim: bool, in_table: bool) -> Option<Action> {
     let KeyEvent {
         code, modifiers, ..
     } = key;
@@ -276,7 +268,7 @@ pub(crate) fn resolve_nav_key(key: KeyEvent, vim: bool, in_headers: bool) -> Opt
         // Headers table claims `o` for "insert row" before vim's "open below"
         // gets a chance — otherwise the vim arm would shadow the table chord
         // and try to enter EDIT on a possibly nonexistent row.
-        (KeyModifiers::NONE, KeyCode::Char('o')) if vim && !in_headers => {
+        (KeyModifiers::NONE, KeyCode::Char('o')) if vim && !in_table => {
             Some(Action::BlocksRegionEnterEditInsert)
         }
         // `]`/`[` step between blocks in the workspace (vim only —
@@ -285,20 +277,16 @@ pub(crate) fn resolve_nav_key(key: KeyEvent, vim: bool, in_headers: bool) -> Opt
         (KeyModifiers::NONE, KeyCode::Char('[')) if vim => Some(Action::BlocksPrevBlockMotion),
         (KeyModifiers::NONE, KeyCode::PageDown) => Some(Action::BlocksNextBlockMotion),
         (KeyModifiers::NONE, KeyCode::PageUp) => Some(Action::BlocksPrevBlockMotion),
-        // Table CRUD in `[2] Headers`. `o` mirrors vim's "open below",
-        // `d` deletes the focused row. Scoped to the Headers region —
-        // outside it, `o` keeps its vim NAV semantics (EnterEditInsert),
-        // and `d` falls through to None.
-        (KeyModifiers::NONE, KeyCode::Char('o')) if in_headers => {
-            Some(Action::BlocksHeaderInsertRow)
-        }
-        (KeyModifiers::NONE, KeyCode::Insert) if in_headers => Some(Action::BlocksHeaderInsertRow),
-        (KeyModifiers::NONE, KeyCode::Char('d')) if in_headers => {
-            Some(Action::BlocksHeaderDeleteRow)
-        }
-        (KeyModifiers::NONE, KeyCode::Delete) if in_headers => Some(Action::BlocksHeaderDeleteRow),
-        (KeyModifiers::NONE, KeyCode::Char(' ')) if in_headers => {
-            Some(Action::BlocksHeaderToggleEnabled)
+        // Table CRUD in Params / Headers. `o` mirrors vim's "open below",
+        // `d` deletes the focused row. Scoped to those tables — outside
+        // them, `o` keeps its vim NAV semantics (EnterEditInsert), and
+        // `d` falls through to None.
+        (KeyModifiers::NONE, KeyCode::Char('o')) if in_table => Some(Action::BlocksTableInsertRow),
+        (KeyModifiers::NONE, KeyCode::Insert) if in_table => Some(Action::BlocksTableInsertRow),
+        (KeyModifiers::NONE, KeyCode::Char('d')) if in_table => Some(Action::BlocksTableDeleteRow),
+        (KeyModifiers::NONE, KeyCode::Delete) if in_table => Some(Action::BlocksTableDeleteRow),
+        (KeyModifiers::NONE, KeyCode::Char(' ')) if in_table => {
+            Some(Action::BlocksTableToggleEnabled)
         }
         (m, KeyCode::Char('s')) if m == KeyModifiers::CONTROL => Some(Action::BlocksSaveDraft),
         (m, KeyCode::Char('t')) if m == KeyModifiers::ALT => Some(Action::BlocksResponseNextTab),

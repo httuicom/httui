@@ -1,5 +1,5 @@
-//! Compact popup for the DB block settings modal — limit + timeout
-//! in a single form. Triggered by the `gs` chord on a DB block.
+//! Compact popup for the block settings modal — alias plus the
+//! block type's own fields in a single form. Opened by `gs` / `Alt+,`.
 //! Tab/BackTab cycle the focused input; Enter saves both; Esc cancels.
 //!
 //! Visual: small bordered box, ~44 cols wide and 7 rows tall (top
@@ -68,8 +68,7 @@ pub fn render(
             frame,
             chunks[label_idx],
             chunks[label_idx + 1],
-            field.label,
-            &field.input,
+            field,
             state.focus == i,
             bg_style,
         );
@@ -111,11 +110,12 @@ fn render_field(
     frame: &mut Frame,
     label_area: Rect,
     input_area: Rect,
-    label_text: &str,
-    input: &crate::vim::lineedit::LineEdit,
+    field: &crate::app::SettingsField,
     focused: bool,
     bg_style: Style,
 ) {
+    let (label_text, input) = (field.label, &field.input);
+    let choice = !field.choices.is_empty();
     let label_fg = if focused {
         crate::ui::palette::popup_border_accent()
     } else {
@@ -130,6 +130,27 @@ fn render_field(
     );
 
     let buf_str = input.as_str();
+    if choice {
+        let accent = bg_style.fg(crate::ui::palette::popup_border_accent());
+        let line = if focused {
+            Line::from(vec![
+                Span::styled(" ◂ ", accent),
+                Span::styled(buf_str.to_string(), bg_style.add_modifier(Modifier::BOLD)),
+                Span::styled(" ▸", accent),
+                Span::styled("   ←/→ change", bg_style.fg(crate::ui::palette::muted())),
+            ])
+        } else {
+            Line::from(vec![
+                Span::styled(" ".to_string(), bg_style),
+                Span::styled(
+                    buf_str.to_string(),
+                    bg_style.fg(crate::ui::palette::muted()),
+                ),
+            ])
+        };
+        frame.render_widget(Paragraph::new(line), input_area);
+        return;
+    }
     let cursor_col = input.cursor_col();
     let (before, after) = split_at_byte_offset_by_chars(buf_str, cursor_col);
     let line: Line<'static> = if focused {
@@ -160,8 +181,7 @@ fn render_field(
 }
 
 /// Find the byte offset that sits `n_chars` characters into `s` and
-/// split there. Same helper as `ui::fence_edit` — could be promoted
-/// to a shared utility once a third caller appears.
+/// split there.
 fn split_at_byte_offset_by_chars(s: &str, n_chars: usize) -> (&str, &str) {
     let byte = s
         .char_indices()

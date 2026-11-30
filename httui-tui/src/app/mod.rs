@@ -22,6 +22,7 @@ use crate::vim::VimState;
 // The blanket `pub use` re-exports keep every `crate::app::*` call
 // site resolving without edits.
 mod autosave;
+mod block_draft;
 mod block_identity;
 mod blocks_view;
 mod event_loop;
@@ -49,6 +50,7 @@ mod tabbar;
 mod text_input;
 mod view_mode;
 mod viewport;
+pub use block_draft::{BlockDraft, KvList};
 pub use block_identity::*;
 pub use blocks_view::*;
 pub use event_loop::run;
@@ -184,6 +186,11 @@ pub struct App {
     pub user_config_path: PathBuf,
     pub persist: crate::persist::PersistState,
     pub sidebar_summary: SidebarSummary,
+    /// Shell commands the user agreed to run this session, keyed by
+    /// `commands::shell::trust_key` (cwd + command as written). A vault
+    /// cloned from someone else can carry any command, so each new one
+    /// asks first.
+    pub shell_trusted: std::collections::HashSet<u64>,
 }
 
 impl App {
@@ -251,6 +258,7 @@ impl App {
             user_config_path,
             persist: crate::persist::PersistState::default(),
             sidebar_summary: SidebarSummary::default(),
+            shell_trusted: std::collections::HashSet::new(),
         };
         app.load_initial_document();
         app.refresh_active_env_name();

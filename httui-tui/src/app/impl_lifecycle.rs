@@ -131,7 +131,7 @@ impl App {
     ///   no longer resolve)
     /// - transient UI (`modal`, `db_row_detail`, `http_response_detail`,
     ///   `completion_popup`, `db_settings`, `content_search`,
-    ///   `fence_edit`, `running_query`, `standard.anchor`, vim
+    ///   `running_query`, `standard.anchor`, vim
     ///   pending chord) — drop everything that could refer to the old
     ///   document state
     /// - `file_watcher`, `connections_toml_watcher`, `envs_dir_watcher`

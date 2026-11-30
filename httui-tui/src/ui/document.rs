@@ -350,7 +350,7 @@ fn place_block_caret(
         }
         RawSection::Header => (fence_x(), 2),
         RawSection::Closer => {
-            let rel_y = if b.is_http() || b.is_db() {
+            let rel_y = if b.is_http() || b.is_db() || b.is_shell() {
                 let body_height = crate::buffer::block::body_line_count(raw).max(1) as u16;
                 3 + body_height
             } else {

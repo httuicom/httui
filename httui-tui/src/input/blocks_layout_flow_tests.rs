@@ -228,3 +228,146 @@ async fn a_db_result_summary_sits_on_the_result_tab_row() {
     let tabs = &rows[row_of(&rows, "Messages")];
     assert!(tabs.contains("● 2 rows · 7ms"), "{tabs}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn block_settings_change_the_method_in_blocks_view() {
+    let (mut app, _d, _v) = app_in_blocks(Config::default()).await;
+    let header = |app: &mut App| {
+        let rows = screen_rows(app);
+        rows[row_of(&rows, "create")].clone()
+    };
+    assert!(header(&mut app).contains("POST"));
+    dispatch(
+        &mut app,
+        KeyEvent::new(KeyCode::Char(','), KeyModifiers::ALT),
+    );
+    assert!(matches!(
+        app.modal,
+        Some(crate::modal::Modal::DbSettings(_))
+    ));
+    let rows = screen_rows(&mut app);
+    assert_eq!(
+        row_of(&rows, "Block settings"),
+        row_of(&rows, "https://one.example/users") + 1,
+        "the popup opens right under the block's header"
+    );
+    // The alias comes first: rename it, then Tab to the method.
+    dispatch(
+        &mut app,
+        KeyEvent::new(KeyCode::Char('2'), KeyModifiers::NONE),
+    );
+    dispatch(&mut app, KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+    let rows = screen_rows(&mut app).join("\n");
+    assert!(
+        rows.contains("Method") && rows.contains("◂ POST ▸"),
+        "{rows}"
+    );
+    for code in [KeyCode::Right, KeyCode::Char(' '), KeyCode::Left] {
+        dispatch(&mut app, KeyEvent::new(code, KeyModifiers::NONE));
+    }
+    dispatch(&mut app, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert!(app.modal.is_none());
+    let line = header(&mut app);
+    assert!(line.contains("create2") && line.contains("PUT"), "{line}");
+    let draft = app.active_pane().unwrap().block_draft.as_ref().unwrap();
+    assert_eq!(draft.block.params["method"], "PUT");
+    assert_eq!(draft.block.alias.as_deref(), Some("create2"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn block_settings_open_under_the_focused_split() {
+    let (mut app, _d, _v) = app_in_blocks(Config::default()).await;
+    dispatch(
+        &mut app,
+        KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL),
+    );
+    dispatch(
+        &mut app,
+        KeyEvent::new(KeyCode::Char('s'), KeyModifiers::NONE),
+    );
+    let rows = screen_rows(&mut app);
+    let headers: Vec<usize> = (0..rows.len())
+        .filter(|&i| rows[i].contains("https://one.example/users"))
+        .collect();
+    assert_eq!(headers.len(), 2, "both panes show the block");
+    dispatch(
+        &mut app,
+        KeyEvent::new(KeyCode::Char(','), KeyModifiers::ALT),
+    );
+    let rows = screen_rows(&mut app);
+    let title = row_of(&rows, "Block settings");
+    assert!(
+        title == headers[0] + 1 || title == headers[1] + 1,
+        "under one of the headers: {title} vs {headers:?}"
+    );
+    // Focus moves to the other pane: the popup follows it. (vim: the
+    // first Esc leaves the field's INSERT, the second closes.)
+    dispatch(&mut app, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    dispatch(&mut app, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    assert!(app.modal.is_none());
+    dispatch(
+        &mut app,
+        KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL),
+    );
+    dispatch(
+        &mut app,
+        KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE),
+    );
+    dispatch(
+        &mut app,
+        KeyEvent::new(KeyCode::Char(','), KeyModifiers::ALT),
+    );
+    let rows = screen_rows(&mut app);
+    let other = row_of(&rows, "Block settings");
+    assert_ne!(other, title, "the popup follows the focused pane");
+    assert!(other == headers[0] + 1 || other == headers[1] + 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn block_settings_open_in_the_focused_doc_split() {
+    let data = TempDir::new().unwrap();
+    let vault = TempDir::new().unwrap();
+    std::fs::write(vault.path().join("api.md"), NOTE).unwrap();
+    let pool = init_db(data.path()).await.unwrap();
+    let resolved = ResolvedVault {
+        vault: vault.path().to_path_buf(),
+    };
+    let mut app = App::new(Config::default(), resolved, pool);
+    app.config.editor.mode = EditorMode::Vim;
+    app.open_document(PathBuf::from("api.md"), true).unwrap();
+    let ctrl_w = |app: &mut App, c: char| {
+        dispatch(
+            app,
+            KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL),
+        );
+        dispatch(app, KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+    };
+    let popup_col = |app: &mut App| {
+        let doc = app.document_mut().unwrap();
+        let idx = doc.segments().iter().position(|s| s.is_block()).unwrap();
+        doc.set_cursor(Cursor::InBlock {
+            segment_idx: idx,
+            offset: 0,
+        });
+        dispatch(app, KeyEvent::new(KeyCode::Char(','), KeyModifiers::ALT));
+        assert!(matches!(
+            app.modal,
+            Some(crate::modal::Modal::DbSettings(_))
+        ));
+        let rows = screen_rows(app);
+        let col = rows[row_of(&rows, "Block settings")].find("Block settings");
+        dispatch(app, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        dispatch(app, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        assert!(app.modal.is_none());
+        col.unwrap()
+    };
+    ctrl_w(&mut app, 'v');
+    ctrl_w(&mut app, 'l');
+    let right = popup_col(&mut app);
+    ctrl_w(&mut app, 'h');
+    let left = popup_col(&mut app);
+    assert!(
+        right > left + (W as usize) / 4,
+        "the popup opens in the focused pane: right {right}, left {left}"
+    );
+}

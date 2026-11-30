@@ -197,23 +197,6 @@ pub fn parse_normal(state: &mut VimState, key: KeyEvent) -> Action {
             state.take_count();
             return Action::TabPrev;
         }
-        // `gd` — cycle the focused block's display mode. Doesn't
-        // consume the leading count (mode-cycle is per-press, not
-        // per-N), but we still drain `pending_count` so a stale
-        // count doesn't leak into the next keystroke.
-        if let KeyCode::Char('d') = code {
-            state.take_count();
-            return Action::CycleDisplayMode;
-        }
-        // `ga` — open the inline alias-edit popup over the focused
-        // block. Same count-drain rule as `gd`: counts are
-        // meaningless for a metadata edit. Picked over `<C-a>` so
-        // tmux users (whose default-alt prefix is `<C-a>`) don't
-        // have the chord intercepted before it reaches us.
-        if let KeyCode::Char('a') = code {
-            state.take_count();
-            return Action::OpenFenceEditAlias;
-        }
         // `gx` — open the export-format picker over the focused DB
         // block. `x` for "eXport" sidesteps `e` (word-end motion)
         // and `y` (yank chord prefix). Counts dropped same as
@@ -469,9 +452,6 @@ pub fn parse_normal(state: &mut VimState, key: KeyEvent) -> Action {
     }
     if kb::matches_focus_swap(&key) {
         return Action::FocusSwap;
-    }
-    if kb::matches_open_connection_picker(&key) {
-        return Action::OpenConnectionPicker;
     }
     if kb::matches_explain_block(&key) {
         return Action::ExplainBlock;

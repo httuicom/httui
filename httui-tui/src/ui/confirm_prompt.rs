@@ -1,7 +1,7 @@
-//! Generic centered y/n confirm modal. Replaces the per-flow render
-//! files (`db_confirm_run.rs`, `connection_delete_confirm.rs`, the
-//! `render_*_delete_confirm` fns in `envs_page.rs`) — each call site
-//! provides only the title + body string via [`ConfirmPromptState`].
+//! Generic y/n confirm modal: by the block it is about (shell run,
+//! table row, DB mutation) inside the focused pane, else centered.
+//! Each call site provides only the title + body string via
+//! [`ConfirmPromptState`].
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::Style,
@@ -14,9 +14,19 @@ use crate::app::ConfirmPromptState;
 
 /// Fixed popup width — short title + one-line body is the common case.
 const POPUP_WIDTH: u16 = 60;
+/// Body + spacer + footer + 2 borders.
+const POPUP_HEIGHT: u16 = 5;
 
-pub fn render(frame: &mut Frame, editor_area: Rect, state: &ConfirmPromptState) {
-    let popup = compute_popup_rect(editor_area);
+/// `placed` is the focused pane's area and the block's anchor in it,
+/// for a confirm about a block.
+pub fn render(
+    frame: &mut Frame,
+    editor_area: Rect,
+    state: &ConfirmPromptState,
+    placed: Option<(Rect, Option<super::BlockAnchor>)>,
+) {
+    let (area, anchor) = placed.unwrap_or((editor_area, None));
+    let popup = super::anchor::anchored_rect(area, POPUP_WIDTH, POPUP_HEIGHT, anchor);
 
     crate::ui::modal_frame::fill_panel(frame, popup);
 
@@ -46,23 +56,4 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &ConfirmPromptState) 
 
     let footer = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::CONFIRM);
     frame.render_widget(Paragraph::new(footer), chunks[2]);
-}
-
-/// Center the popup horizontally + vertically; clamp width to the
-/// editor area so a narrow split doesn't push the popup off-screen.
-fn compute_popup_rect(editor_area: Rect) -> Rect {
-    let height: u16 = 5; // body + spacer + footer + 2 borders
-    let width = POPUP_WIDTH.min(editor_area.width.saturating_sub(2)).max(20);
-    let x = editor_area
-        .x
-        .saturating_add((editor_area.width.saturating_sub(width)) / 2);
-    let y = editor_area
-        .y
-        .saturating_add((editor_area.height.saturating_sub(height)) / 2);
-    Rect {
-        x,
-        y,
-        width,
-        height,
-    }
 }

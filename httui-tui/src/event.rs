@@ -49,6 +49,17 @@ pub enum AppEvent {
         segment_idx: usize,
         chunk: httui_core::executor::http::types::HttpChunk,
     },
+    /// Output from a running shell block, already masked; folded into
+    /// the block's partial result so the panel shows it live.
+    ShellBlockChunk {
+        segment_idx: usize,
+        chunk: httui_core::executor::shell::ShellChunk,
+    },
+    /// A shell block finished (or failed to start, or was cancelled).
+    ShellBlockResult {
+        segment_idx: usize,
+        outcome: Result<httui_core::executor::shell::ShellResponse, String>,
+    },
     /// A backgrounded schema introspection finished. Spawned by
     /// `App::ensure_schema_loaded` (typically right after the user
     /// confirms a connection in the picker). The main loop folds the

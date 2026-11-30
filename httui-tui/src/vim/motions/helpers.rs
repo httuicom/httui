@@ -49,7 +49,7 @@ pub(super) fn block_result_row_count(doc: &Document, segment_idx: usize) -> usiz
     // detail viewer). Body line counting could be exposed later
     // for line-by-line scrolling, but parking-only suffices for
     // V1 — the panel viewport is internally scrollable already.
-    if block.is_http() {
+    if block.is_http() || block.is_shell() {
         return 1;
     }
     let first = match block.active_result() {

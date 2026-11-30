@@ -60,7 +60,7 @@ pub use crate::input::parser::visual::parse_visual;
 // `crate::input::parser::lineedit`; re-exported so `vim::dispatch`
 // and the in-file `mod tests` keep resolving them (tui-v2 vertical 1, fase 1 p3b).
 pub use crate::input::parser::lineedit::{
-    parse_cmdline, parse_fence_edit, parse_quickopen, parse_search, parse_tree, parse_tree_prompt,
+    parse_cmdline, parse_quickopen, parse_search, parse_tree, parse_tree_prompt,
 };
 
 // Modal / picker decoders now live in
@@ -546,33 +546,6 @@ mod tests {
     }
 
     #[test]
-    fn gd_cycles_focused_block_display_mode() {
-        // `gd` chord — first `g` arms the prefix and is a no-op,
-        // second `d` resolves to the display-mode cycle action. Uses
-        // the same `pending_g` plumbing as `gg`/`gt`/`gT`.
-        let mut s = VimState::new();
-        assert_eq!(parse_normal(&mut s, key(KeyCode::Char('g'))), Action::Noop);
-        assert_eq!(
-            parse_normal(&mut s, key(KeyCode::Char('d'))),
-            Action::CycleDisplayMode
-        );
-    }
-
-    #[test]
-    fn ga_opens_alias_edit_prompt() {
-        // `ga` chord opens the inline alias-edit popup for the
-        // focused block. Picked over `<C-a>` because that's a tmux
-        // prefix some users bind — letting tmux see the keystroke
-        // before we do is the right call.
-        let mut s = VimState::new();
-        assert_eq!(parse_normal(&mut s, key(KeyCode::Char('g'))), Action::Noop);
-        assert_eq!(
-            parse_normal(&mut s, key(KeyCode::Char('a'))),
-            Action::OpenFenceEditAlias
-        );
-    }
-
-    #[test]
     fn ctrl_f_opens_content_search() {
         // <C-f> — global Find content. Bound on the normal-mode
         // shortcut layer (not via g-prefix) because it competes
@@ -708,68 +681,6 @@ mod tests {
         assert_eq!(
             parse_normal(&mut s, key(KeyCode::Char('s'))),
             Action::OpenDbSettingsModal
-        );
-    }
-
-    #[test]
-    fn parse_fence_edit_routes_typeable_chars() {
-        // Plain typing (no CONTROL) goes into the input buffer; the
-        // dispatch arm appends each char to `LineEdit`. Mirrors the
-        // tree-prompt behavior so users get the same feel.
-        assert_eq!(
-            parse_fence_edit(KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE)),
-            Action::FenceEditChar('q')
-        );
-    }
-
-    #[test]
-    fn parse_fence_edit_routes_control_keys() {
-        // Enter / Esc / Backspace / Delete + the emacs-style cursor
-        // shortcuts. Lists the surface so a future refactor of the
-        // dispatch arms doesn't silently drop a binding.
-        assert_eq!(
-            parse_fence_edit(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
-            Action::FenceEditConfirm
-        );
-        assert_eq!(
-            parse_fence_edit(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
-            Action::FenceEditCancel
-        );
-        assert_eq!(
-            parse_fence_edit(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)),
-            Action::FenceEditCancel
-        );
-        assert_eq!(
-            parse_fence_edit(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE)),
-            Action::FenceEditBackspace
-        );
-        assert_eq!(
-            parse_fence_edit(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL)),
-            Action::FenceEditCursorHome
-        );
-        assert_eq!(
-            parse_fence_edit(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL)),
-            Action::FenceEditCursorEnd
-        );
-    }
-
-    #[test]
-    fn gd_drops_stale_count_prefix() {
-        // `5gd` shouldn't cycle five times — the count is meaningful
-        // for `5gg` (goto line 5) but not for the per-press mode
-        // cycle. We drain it instead of leaking it into the next
-        // keystroke.
-        let mut s = VimState::new();
-        parse_normal(&mut s, key(KeyCode::Char('5')));
-        parse_normal(&mut s, key(KeyCode::Char('g')));
-        assert_eq!(
-            parse_normal(&mut s, key(KeyCode::Char('d'))),
-            Action::CycleDisplayMode
-        );
-        // Count drained — next plain `j` is a 1-step Down, not 5.
-        assert_eq!(
-            parse_normal(&mut s, key(KeyCode::Char('j'))),
-            Action::Motion(Motion::Down, 1)
         );
     }
 

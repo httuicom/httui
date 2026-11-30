@@ -1,9 +1,9 @@
 use crate::app::{
     BlockHistoryState, BlockTemplatePickerState, BlocksUnsavedPromptState, CompletionPopupState,
-    ConfirmPromptState, ConnectionFormState, ConnectionPickerState, ConnectionsPageState,
-    ContentSearchState, DbExportPickerState, DbRowDetailState, DbSettingsState, EnvCloneFormState,
-    EnvFormState, EnvironmentPickerState, EnvsPageState, HttpResponseDetailState,
-    SettingsPageState, TabPickerState, VarFormState, VaultCloneFormState, VaultCreateFormState,
+    ConfirmPromptState, ConnectionFormState, ConnectionsPageState, ContentSearchState,
+    DbExportPickerState, DbRowDetailState, DbSettingsState, EnvCloneFormState, EnvFormState,
+    EnvironmentPickerState, EnvsPageState, HttpResponseDetailState, SettingsPageState,
+    TabPickerState, VarFormState, VaultCloneFormState, VaultCreateFormState,
     VaultMissingSecretsState, VaultOpenPickerState, VaultPickerState,
 };
 use crate::config::EditorMode;
@@ -51,7 +51,6 @@ pub enum Modal {
     TabPicker(TabPickerState),
     BlockTemplatePicker(BlockTemplatePickerState),
     EnvironmentPicker(EnvironmentPickerState),
-    ConnectionPicker(ConnectionPickerState),
     /// V3 (2026-05-23): fullscreen Connections page. Master-detail
     /// list of every entry in `<vault>/connections.toml`. `n` opens
     /// a create form (P3); `D` deletes the highlighted entry (P4);
@@ -165,13 +164,10 @@ pub enum Modal {
 }
 
 /// Tag for the open [`Modal::Prompt`]. Carries the per-kind context
-/// (e.g. which block a fence-edit targets, which direction a search
+/// (e.g. which direction a search
 /// runs) that survives until the prompt confirms or cancels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PromptKind {
-    /// `<C-a>` on a block → edit its alias used in `{{alias.path}}`
-    /// refs and shown in the block title.
-    FenceEditAlias { segment_idx: usize },
     /// `:` ex-command prompt. On Enter the buffer is fed through
     /// `vim::ex::run`; status bar paints `:<buf>`.
     Cmdline,
@@ -213,7 +209,6 @@ impl Modal {
             Modal::TabPicker(_) => tab_picker_handle_key(key),
             Modal::BlockTemplatePicker(_) => block_template_picker_handle_key(key),
             Modal::EnvironmentPicker(_) => environment_picker_handle_key(key),
-            Modal::ConnectionPicker(_) => connection_picker_handle_key(key),
             Modal::Connections(_) => connections_page_handle_key(key),
             Modal::EnvsPage(s) => envs_page_handle_key(s.focus, key),
             // Forms need the vim state to tell NORMAL from INSERT —
@@ -273,7 +268,7 @@ impl Modal {
             Modal::VaultCreateForm(_) => vault_create_form_handle_key(key, ctx),
             Modal::VaultCloneForm(_) => vault_clone_form_handle_key(key, ctx),
             Modal::VaultMissingSecrets(s) => vault_missing_secrets_handle_key(s.editing, key, ctx),
-            Modal::DbSettings(_) => db_settings_handle_key(key, ctx),
+            Modal::DbSettings(s) => db_settings_handle_key(s.focused_is_choice(), key, ctx),
             _ => self.handle_key(key),
         }
     }

@@ -23,6 +23,7 @@ mod header;
 mod http;
 mod region_tabs;
 mod run_status;
+mod shell;
 use region_tabs::{render_region_tabs, TabCell};
 mod tab_bar;
 
@@ -163,6 +164,9 @@ fn render_block(
     if multi_tab {
         tab_bar::render_tab_bar(frame, chunks[0], pane, pane_focused, ctx);
     }
+    if pane_focused {
+        *ctx.focused_pane = Some(crate::ui::blocks_view::FocusedPane::Blocks { header: chunks[1] });
+    }
     let region = pane.block_region;
     header::render_header(
         frame,
@@ -189,6 +193,19 @@ fn render_block(
             pane_focused,
             visual_overlay,
             running,
+            file,
+            block,
+            ctx,
+        );
+    } else if block.block_type == "shell" {
+        shell::render_shell_regions(
+            frame,
+            chunks[2],
+            region,
+            &parsed,
+            pane,
+            pane_focused,
+            visual_overlay,
             file,
             block,
             ctx,

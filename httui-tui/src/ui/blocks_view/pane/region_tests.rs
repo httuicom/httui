@@ -205,29 +205,6 @@ fn refs_spans_underlines_every_span_when_focused() {
 }
 
 #[test]
-fn params_rows_mark_disabled_params_and_say_when_there_are_none() {
-    use ratatui::backend::TestBackend;
-    use ratatui::Terminal;
-    let draw = |params: &[(String, String, bool)]| {
-        let mut terminal = Terminal::new(TestBackend::new(40, 3)).unwrap();
-        terminal
-            .draw(|f| http::render_params_rows(f, Rect::new(0, 0, 40, 3), params))
-            .unwrap();
-        let buf = terminal.backend().buffer().clone();
-        (0..3)
-            .map(|y| (0..40).map(|x| buf[(x, y)].symbol()).collect::<String>())
-            .collect::<Vec<_>>()
-    };
-    let rows = draw(&[
-        ("expand".into(), "plan".into(), true),
-        ("limit".into(), "5".into(), false),
-    ]);
-    assert!(rows[0].starts_with("[x] expand"), "{rows:?}");
-    assert!(rows[1].starts_with("[ ] limit"), "{rows:?}");
-    assert!(draw(&[])[0].contains("(no query params)"));
-}
-
-#[test]
 fn body_hint_reads_the_content_type_then_the_body() {
     let mut pv = view::ParsedView::empty();
     assert_eq!(http::body_hint(&pv), None, "no body");

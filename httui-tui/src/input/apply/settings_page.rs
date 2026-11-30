@@ -2,7 +2,7 @@
 //! conflict detection, persistence.
 
 use crate::app::{App, CaptureState, SettingsPageState, SettingsSection, StatusKind};
-use crate::buffer::{Cursor, Segment};
+use crate::buffer::Segment;
 use crate::config::save_config;
 use crate::input::action::Action;
 use crate::input::keychord::{chord_string_from_key, parse_key_chord};
@@ -177,19 +177,15 @@ fn dispatch_open_settings(app: &mut App) {
     }
 }
 
+/// A block with settings is targeted: the BLOCKS selection, or the
+/// block under the DOC cursor.
 fn cursor_on_settings_block(app: &App) -> bool {
-    let Some(doc) = app.document() else {
+    let Some(segment_idx) = crate::commands::db::settings_target(app) else {
         return false;
     };
-    let segment_idx = match doc.cursor() {
-        Cursor::InBlock { segment_idx, .. } | Cursor::InBlockResult { segment_idx, .. } => {
-            segment_idx
-        }
-        _ => return false,
-    };
     matches!(
-        doc.segments().get(segment_idx),
-        Some(Segment::Block(b)) if b.is_db() || b.is_http()
+        app.document().and_then(|d| d.segments().get(segment_idx)),
+        Some(Segment::Block(b)) if b.is_db() || b.is_http() || b.is_shell()
     )
 }
 

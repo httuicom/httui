@@ -153,17 +153,35 @@ pub(super) fn vault_clone_form_handle_key(
     outcome(classify(key, ctx, true), &actions)
 }
 
-/// Block settings (`gs`): Tab / arrows cycle fields, Enter saves all,
-/// Esc cancels; everything else edits the focused field.
-pub(super) fn db_settings_handle_key(key: KeyEvent, ctx: &super::ModalKeyCtx<'_>) -> ModalOutcome {
+/// Block settings (`gs` / `Alt+,`): Tab / arrows cycle fields, Enter
+/// saves all, Esc cancels; ←/→ / Space step a selector field (`h`/`l`
+/// too in vim); everything else edits the focused text field.
+pub(super) fn db_settings_handle_key(
+    on_choice: bool,
+    key: KeyEvent,
+    ctx: &super::ModalKeyCtx<'_>,
+) -> ModalOutcome {
     use super::form_keys::{classify, outcome, FormActions};
+    if on_choice && key.modifiers.is_empty() {
+        let vim = ctx.editor_mode == crate::config::EditorMode::Vim;
+        let step = match key.code {
+            KeyCode::Right | KeyCode::Char(' ') => Some(1),
+            KeyCode::Char('l') if vim => Some(1),
+            KeyCode::Left => Some(-1),
+            KeyCode::Char('h') if vim => Some(-1),
+            _ => None,
+        };
+        if let Some(delta) = step {
+            return ModalOutcome::Emit(Action::DbSettingsCycleChoice(delta));
+        }
+    }
     let actions = FormActions {
         submit: Action::ConfirmDbSettingsModal,
         cancel: Action::CloseDbSettingsModal,
         next: Some(Action::DbSettingsFocusNext),
         prev: Some(Action::DbSettingsFocusPrev),
     };
-    outcome(classify(key, ctx, true), &actions)
+    outcome(classify(key, ctx, !on_choice), &actions)
 }
 
 /// Connection form keys: form navigation via `form_keys`, the
@@ -237,24 +255,6 @@ pub(super) fn connections_page_handle_key(key: KeyEvent) -> ModalOutcome {
         ListPickerKey::Down => ModalOutcome::Emit(Action::MoveConnectionsPageCursor(1)),
         ListPickerKey::Cancel => ModalOutcome::Emit(Action::CloseConnectionsPage),
         ListPickerKey::Confirm | ListPickerKey::Other => ModalOutcome::Continue,
-    }
-}
-
-/// ConnectionPicker reusa o vocab `list_picker_key`, mas adiciona
-/// `Shift+D` para deletar a conexão highlighted (mantém o picker
-/// aberto com a lista recarregada).
-pub(super) fn connection_picker_handle_key(key: KeyEvent) -> ModalOutcome {
-    if let (mods, KeyCode::Char('D')) = (key.modifiers, key.code) {
-        if !mods.contains(KeyModifiers::CONTROL) {
-            return ModalOutcome::Emit(Action::DeleteConnectionInPicker);
-        }
-    }
-    match list_picker_key(key) {
-        ListPickerKey::Up => ModalOutcome::Emit(Action::MoveConnectionPickerCursor(-1)),
-        ListPickerKey::Down => ModalOutcome::Emit(Action::MoveConnectionPickerCursor(1)),
-        ListPickerKey::Cancel => ModalOutcome::Emit(Action::CloseConnectionPicker),
-        ListPickerKey::Confirm => ModalOutcome::Emit(Action::ConfirmConnectionPicker),
-        ListPickerKey::Other => ModalOutcome::Continue,
     }
 }
 
@@ -500,7 +500,6 @@ pub(super) fn confirm_prompt_handle_key(
 /// prompt's `PromptKind`.
 pub(super) fn prompt_handle_key(kind: PromptKind, key: KeyEvent) -> ModalOutcome {
     let action = match kind {
-        PromptKind::FenceEditAlias { .. } => crate::input::parser::lineedit::parse_fence_edit(key),
         PromptKind::Cmdline => crate::input::parser::lineedit::parse_cmdline(key),
         PromptKind::Search { .. } => crate::input::parser::lineedit::parse_search(key),
     };

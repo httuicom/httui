@@ -79,6 +79,11 @@ fn walk_deps(
         if dep_block.cached_result.is_some() || seen.contains(&dep_idx) {
             continue;
         }
+        if dep_block.is_shell() {
+            return Err(format!(
+                "run `{alias}` first: shell blocks never run on their own"
+            ));
+        }
         walk_deps(segments, dep_idx, out, seen, in_progress, depth + 1)?;
         if seen.insert(dep_idx) {
             out.push(dep_idx);
@@ -126,6 +131,8 @@ pub fn advance_run_chain(app: &mut App) {
         crate::commands::http::apply_run_http_block(app, next_idx);
     } else if block_type.starts_with("db-") || block_type == "db" {
         crate::commands::db::run_db_block_inner(app, next_idx, false, None, false);
+    } else if block_type == "shell" {
+        crate::commands::shell::apply_run_shell_block(app, next_idx);
     } else {
         app.run_chain.clear();
         app.set_status(

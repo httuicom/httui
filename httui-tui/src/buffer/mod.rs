@@ -19,6 +19,7 @@ pub mod db_result;
 pub mod document;
 pub mod layout;
 pub mod segment;
+pub mod shell_result;
 pub mod viewport2d;
 
 pub use cursor::Cursor;

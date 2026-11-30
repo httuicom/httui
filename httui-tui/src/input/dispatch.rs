@@ -18,9 +18,9 @@ use crate::input::parser::git_panel::parse_git_panel;
 use crate::modal::ModalOutcome;
 use crate::vim::mode::Mode;
 use crate::vim::parser::{
-    parse_cmdline, parse_content_search, parse_db_row_detail, parse_fence_edit,
-    parse_http_response_detail, parse_insert, parse_normal, parse_quickopen, parse_search,
-    parse_tree, parse_tree_prompt, parse_visual,
+    parse_cmdline, parse_content_search, parse_db_row_detail, parse_http_response_detail,
+    parse_insert, parse_normal, parse_quickopen, parse_search, parse_tree, parse_tree_prompt,
+    parse_visual,
 };
 
 // Test-only imports: the in-file `mod tests` below uses `use
@@ -78,7 +78,6 @@ pub fn dispatch(app: &mut App, key: KeyEvent) {
         Mode::Visual | Mode::VisualLine => parse_visual(&mut app.vim, key),
         Mode::DbRowDetail => parse_db_row_detail(&mut app.vim, key),
         Mode::HttpResponseDetail => parse_http_response_detail(&mut app.vim, key),
-        Mode::FenceEdit => parse_fence_edit(key),
         Mode::ContentSearch => parse_content_search(key),
         Mode::Git => parse_git_panel(key),
         Mode::Modal => {
@@ -212,6 +211,8 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
         | Action::CancelDbRun => {
             crate::input::apply::completion::apply_completion(app, action, recording)
         }
+        Action::ConfirmShellRun => crate::commands::shell::apply_confirm_shell_run(app),
+        Action::CancelShellRun => crate::commands::shell::apply_cancel_shell_run(app),
         Action::OpenDbRowDetail
         | Action::CloseDbRowDetail
         | Action::CopyDbRowDetailJson
@@ -219,12 +220,7 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
         | Action::CopyHttpResponseBody => {
             crate::input::apply::modal_detail::apply_modal_detail(app, action, recording)
         }
-        Action::OpenConnectionPicker
-        | Action::CloseConnectionPicker
-        | Action::MoveConnectionPickerCursor(_)
-        | Action::ConfirmConnectionPicker
-        | Action::DeleteConnectionInPicker
-        | Action::OpenEnvironmentPicker
+        Action::OpenEnvironmentPicker
         | Action::CloseEnvironmentPicker
         | Action::MoveEnvironmentPickerCursor(_)
         | Action::ConfirmEnvironmentPicker
@@ -348,11 +344,11 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
         | Action::BlocksPrevBlockMotion
         | Action::BlocksRunFocused
         | Action::BlocksCancelRun
-        | Action::BlocksHeaderInsertRow
-        | Action::BlocksHeaderDeleteRow
-        | Action::BlocksHeaderToggleEnabled
-        | Action::BlocksHeaderDeleteConfirm
-        | Action::BlocksHeaderDeleteCancel
+        | Action::BlocksTableInsertRow
+        | Action::BlocksTableDeleteRow
+        | Action::BlocksTableToggleEnabled
+        | Action::BlocksTableDeleteConfirm
+        | Action::BlocksTableDeleteCancel
         | Action::BlocksFieldAdvanceNext
         | Action::BlocksFieldOpenBelow
         | Action::BlocksFieldOpenAbove
@@ -480,9 +476,9 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
         | Action::ContentSearchCursorRight
         | Action::ContentSearchDelete
         | Action::CopyAsCurl
-        | Action::CycleDisplayMode
         | Action::DbSettingsFocusNext
         | Action::DbSettingsFocusPrev
+        | Action::DbSettingsCycleChoice(_)
         | Action::DeleteBackward
         | Action::DeleteForward
         | Action::EnterCmdline
@@ -491,15 +487,6 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
         | Action::EnterSearch(..)
         | Action::ExitInsert
         | Action::ExplainBlock
-        | Action::FenceEditBackspace
-        | Action::FenceEditCancel
-        | Action::FenceEditChar(..)
-        | Action::FenceEditConfirm
-        | Action::FenceEditCursorEnd
-        | Action::FenceEditCursorHome
-        | Action::FenceEditCursorLeft
-        | Action::FenceEditCursorRight
-        | Action::FenceEditDelete
         | Action::InsertChar(..)
         | Action::InsertNewline
         | Action::Motion(..)
@@ -512,7 +499,6 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
         | Action::OpenContentSearch
         | Action::OpenDbExportPicker
         | Action::OpenDbSettingsModal
-        | Action::OpenFenceEditAlias
         | Action::OpenHelp
         | Action::QuickOpenBackspace
         | Action::QuickOpenCancel

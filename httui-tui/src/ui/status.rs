@@ -67,12 +67,6 @@ pub fn render_status_bar(frame: &mut Frame, area: Rect, app: &App) {
         return;
     }
 
-    // Mode::FenceEdit renders as a popup over the block (see
-    // `ui::fence_edit`), not in the status bar. We deliberately don't
-    // handle that mode here — falling through paints the normal
-    // file/vault status line so the user keeps a visible reference
-    // to which file the popup is editing.
-
     if let Some(msg) = app.status_message.as_ref() {
         let style = match msg.kind {
             StatusKind::Info => Style::default(),
@@ -369,10 +363,13 @@ fn blocks_view_chips(app: &App) -> Vec<Span<'static>> {
 fn field_label(field: &crate::app::EditField) -> &'static str {
     match field {
         crate::app::EditField::HttpUrl => "url",
+        crate::app::EditField::HttpParamKey(_) => "param key",
+        crate::app::EditField::HttpParamValue(_) => "param value",
         crate::app::EditField::HttpHeaderKey(_) => "header key",
         crate::app::EditField::HttpHeaderValue(_) => "header value",
         crate::app::EditField::HttpBody => "body",
         crate::app::EditField::DbQuery => "query",
+        crate::app::EditField::ShellCommand => "command",
     }
 }
 
@@ -392,6 +389,7 @@ pub(crate) fn running_chip_label(app: &App) -> Option<String> {
         .and_then(|s| match s {
             Segment::Block(b) if b.is_http() => Some("HTTP"),
             Segment::Block(b) if b.is_db() => Some("DB"),
+            Segment::Block(b) if b.is_shell() => Some("SH"),
             _ => None,
         })
         .unwrap_or("running");
@@ -457,9 +455,7 @@ fn focused_block_conn_name(app: &App) -> Option<String> {
     if !block.is_db() {
         return None;
     }
-    // Match the lookup priority used by the dispatcher when picking
-    // a connection (see `apply_confirm_connection_picker`): newer
-    // blocks store `connection`; pre-redesign ones used
+    // Newer blocks store `connection`; pre-redesign ones used
     // `connection_id`. Either resolves through the same name map.
     let id = block
         .params

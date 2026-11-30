@@ -74,6 +74,19 @@ fn block_height(b: &BlockNode, cursor_on_block: bool) -> u16 {
             0
         };
         chrome.saturating_add(sql_lines).saturating_add(table_lines)
+    } else if b.is_shell() {
+        // Command lines, then (once it has run) tab bar + separator +
+        // the output viewport — `ui::blocks::shell_panel` paints the same.
+        let command_lines = if cursor_on_block {
+            crate::buffer::block::body_line_count(&b.raw).max(1) as u16
+        } else {
+            b.params
+                .get("command")
+                .and_then(|v| v.as_str())
+                .map_or(1, |c| c.lines().count().max(1)) as u16
+        };
+        let output = if b.cached_result.is_some() { 10u16 } else { 0 };
+        chrome.saturating_add(command_lines).saturating_add(output)
     } else if b.is_e2e() {
         let steps = b
             .params

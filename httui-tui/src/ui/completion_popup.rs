@@ -5,8 +5,7 @@
 //! the popup is open.
 //!
 //! Anchored below the focused block — if there isn't enough room
-//! below, fall back above. Same precedence as `connection_picker`,
-//! but we keep the popup short (≤8 rows) so it doesn't dwarf the
+//! below, fall back above. We keep the popup short (≤8 rows) so it doesn't dwarf the
 //! editor while the user is typing a single keyword.
 use ratatui::{
     layout::Rect,

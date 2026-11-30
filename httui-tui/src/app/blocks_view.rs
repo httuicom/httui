@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 use httui_core::blocks::parser::ParsedBlock;
 use httui_core::fs::FileEntry;
 
+use super::block_draft::KvList;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AppView {
     #[default]
@@ -270,10 +272,24 @@ impl BlocksWorkspace {
     }
 }
 
+/// Where a block created from the BLOCKS sidebar goes: right after the
+/// block starting at `after_block` (its first line), or at the end of
+/// the file when `None`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlockInsertTarget {
+    pub rel_path: String,
+    pub after_block: Option<usize>,
+}
+
+/// HTTP regions are URL 0, Headers 1, Body 2, Response 3 and Params 4
+/// — out of visual order so region numbers saved in sessions keep their
+/// meaning.
+pub const HTTP_PARAMS_REGION: usize = 4;
+
 pub fn region_count_for(block_type: &str) -> usize {
     if block_type == "http" {
-        4
-    } else if block_type.starts_with("db") {
+        5
+    } else if block_type.starts_with("db") || block_type == "shell" {
         3
     } else {
         0
@@ -287,6 +303,7 @@ pub fn region_label(block_type: &str, index: usize) -> &'static str {
             1 => "Headers",
             2 => "Body",
             3 => "Response",
+            HTTP_PARAMS_REGION => "Params",
             _ => "?",
         }
     } else if block_type.starts_with("db") {
@@ -294,6 +311,13 @@ pub fn region_label(block_type: &str, index: usize) -> &'static str {
             0 => "Connection",
             1 => "Query",
             2 => "Result",
+            _ => "?",
+        }
+    } else if block_type == "shell" {
+        match index {
+            0 => "Shell",
+            1 => "Command",
+            2 => "Output",
             _ => "?",
         }
     } else {
@@ -311,6 +335,10 @@ pub enum EditField {
     /// is cycled rather than typed, so a single-line buffer over the
     /// URL alone covers the cenário-4 path.
     HttpUrl,
+    /// Request `Params` row `i`, key column.
+    HttpParamKey(usize),
+    /// Request `Params` row `i`, value column.
+    HttpParamValue(usize),
     /// `[2] Headers` row `i`, key column.
     HttpHeaderKey(usize),
     /// `[2] Headers` row `i`, value column.
@@ -322,6 +350,31 @@ pub enum EditField {
     /// `[2] Query` — DB SQL body (multi-line). Stored as the `query`
     /// string in `ParsedBlock.params`.
     DbQuery,
+    /// A shell block's command (multi-line), stored as `command`.
+    ShellCommand,
+}
+
+impl EditField {
+    /// `(table, row, col)` of a Params / Headers cell.
+    pub fn kv_cell(&self) -> Option<(KvList, usize, usize)> {
+        match *self {
+            EditField::HttpParamKey(r) => Some((KvList::Params, r, 0)),
+            EditField::HttpParamValue(r) => Some((KvList::Params, r, 1)),
+            EditField::HttpHeaderKey(r) => Some((KvList::Headers, r, 0)),
+            EditField::HttpHeaderValue(r) => Some((KvList::Headers, r, 1)),
+            _ => None,
+        }
+    }
+
+    /// The cell at `(row, col)` of `list`; `col` 0 is the key.
+    pub fn kv(list: KvList, row: usize, col: usize) -> Self {
+        match (list, col) {
+            (KvList::Params, 0) => EditField::HttpParamKey(row),
+            (KvList::Params, _) => EditField::HttpParamValue(row),
+            (KvList::Headers, 0) => EditField::HttpHeaderKey(row),
+            (KvList::Headers, _) => EditField::HttpHeaderValue(row),
+        }
+    }
 }
 
 /// Vim sub-mode within an active EDIT buffer. Standard profile is
@@ -396,160 +449,10 @@ impl RegionEdit {
     }
 }
 
-/// Pending edits for the block currently selected in a pane. Stored as
-/// a mutable `ParsedBlock` so committing a field edit is a simple
-/// in-place mutation and saving is `serialize_block` → replace by
-/// `[line_start..=line_end]` → `write_note`.
-///
-/// `file_path` is vault-relative (matches `BlockMeta` / `FileBlocks`),
-/// so it survives a workspace switch unchanged. `block_line_start`
-/// identifies the block within the file (the pair `(line_start,
-/// block_type)` is the same identity the renderer uses in
-/// `load_parsed`).
-#[derive(Debug, Clone)]
-pub struct BlockDraft {
-    pub file_path: PathBuf,
-    pub block_line_start: usize,
-    pub block: ParsedBlock,
-}
-
-impl BlockDraft {
-    /// Apply a key/value patch to the `headers` array, lazily growing
-    /// the array to fit `row`. Returns `false` if `col` isn't `0`/`1`
-    /// (defensive — the applier should never pass anything else).
-    pub fn set_header(&mut self, row: usize, col: usize, value: String) -> bool {
-        if col > 1 {
-            return false;
-        }
-        let params = self
-            .block
-            .params
-            .as_object_mut()
-            .expect("ParsedBlock.params is always an object after parse");
-        let headers = params
-            .entry("headers".to_string())
-            .or_insert_with(|| serde_json::Value::Array(Vec::new()));
-        let arr = headers
-            .as_array_mut()
-            .expect("headers field is always an array");
-        while arr.len() <= row {
-            arr.push(serde_json::json!({"key": "", "value": ""}));
-        }
-        let row_obj = arr[row]
-            .as_object_mut()
-            .expect("header rows are always objects");
-        let field = if col == 0 { "key" } else { "value" };
-        row_obj.insert(field.to_string(), serde_json::Value::String(value));
-        true
-    }
-
-    /// Replace the URL on an HTTP block.
-    pub fn set_url(&mut self, value: String) {
-        let params = self
-            .block
-            .params
-            .as_object_mut()
-            .expect("ParsedBlock.params is always an object after parse");
-        params.insert("url".to_string(), serde_json::Value::String(value));
-    }
-
-    /// Read the current URL string from the draft.
-    pub fn url(&self) -> &str {
-        self.block
-            .params
-            .get("url")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-    }
-
-    /// Read the current header at `(row, col)`. Empty string when the
-    /// row doesn't exist yet.
-    pub fn header_at(&self, row: usize, col: usize) -> &str {
-        let arr = self.block.params.get("headers").and_then(|v| v.as_array());
-        let Some(arr) = arr else { return "" };
-        let Some(row_val) = arr.get(row) else {
-            return "";
-        };
-        let field = if col == 0 { "key" } else { "value" };
-        row_val.get(field).and_then(|v| v.as_str()).unwrap_or("")
-    }
-
-    /// Count of header rows in the draft (0 when the block has none).
-    pub fn header_count(&self) -> usize {
-        self.block
-            .params
-            .get("headers")
-            .and_then(|v| v.as_array())
-            .map(|a| a.len())
-            .unwrap_or(0)
-    }
-
-    /// Toggle the header at `row` on/off. Disabling inserts `enabled: false`;
-    /// re-enabling removes the flag (omit-when-true keeps the canonical shape
-    /// the serializer round-trips). Returns the new state, or `None` when the
-    /// row doesn't exist.
-    pub fn toggle_header_enabled(&mut self, row: usize) -> Option<bool> {
-        let arr = self
-            .block
-            .params
-            .as_object_mut()?
-            .get_mut("headers")?
-            .as_array_mut()?;
-        let row_obj = arr.get_mut(row)?.as_object_mut()?;
-        let currently = row_obj
-            .get("enabled")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(true);
-        if currently {
-            row_obj.insert("enabled".to_string(), serde_json::Value::Bool(false));
-            Some(false)
-        } else {
-            row_obj.remove("enabled");
-            Some(true)
-        }
-    }
-
-    /// Set the HTTP body string. The serializer reads `body` directly.
-    pub fn set_body(&mut self, value: String) {
-        let params = self
-            .block
-            .params
-            .as_object_mut()
-            .expect("ParsedBlock.params is always an object");
-        params.insert("body".to_string(), serde_json::Value::String(value));
-    }
-
-    pub fn body(&self) -> &str {
-        self.block
-            .params
-            .get("body")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-    }
-
-    /// Set the DB query string. Stored under `query`; the serializer
-    /// renders the body straight from this field.
-    pub fn set_query(&mut self, value: String) {
-        let params = self
-            .block
-            .params
-            .as_object_mut()
-            .expect("ParsedBlock.params is always an object");
-        params.insert("query".to_string(), serde_json::Value::String(value));
-    }
-
-    pub fn query(&self) -> &str {
-        self.block
-            .params
-            .get("query")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::BlockDraft;
     use tempfile::TempDir;
 
     fn write(dir: &Path, rel: &str, body: &str) {
@@ -610,15 +513,24 @@ mod tests {
         // Enabled rows omit the flag.
         assert!(draft.block.params["headers"][0].get("enabled").is_none());
         // Disable → enabled:false + the serialized fence carries `# `.
-        assert_eq!(draft.toggle_header_enabled(0), Some(false));
+        assert_eq!(
+            draft.toggle_kv_enabled(crate::app::KvList::Headers, 0),
+            Some(false)
+        );
         assert_eq!(draft.block.params["headers"][0]["enabled"], false);
         let out = httui_core::blocks::serialize_block(&draft.block);
         assert!(out.contains("# Accept: application/json"), "got: {out}");
         // Re-enable → flag removed (omit-when-true).
-        assert_eq!(draft.toggle_header_enabled(0), Some(true));
+        assert_eq!(
+            draft.toggle_kv_enabled(crate::app::KvList::Headers, 0),
+            Some(true)
+        );
         assert!(draft.block.params["headers"][0].get("enabled").is_none());
         // Out-of-range row is a no-op.
-        assert_eq!(draft.toggle_header_enabled(9), None);
+        assert_eq!(
+            draft.toggle_kv_enabled(crate::app::KvList::Headers, 9),
+            None
+        );
     }
 
     #[test]
@@ -741,7 +653,7 @@ mod tests {
 
     #[test]
     fn region_count_per_kind() {
-        assert_eq!(region_count_for("http"), 4);
+        assert_eq!(region_count_for("http"), 5);
         assert_eq!(region_count_for("db-postgres"), 3);
         assert_eq!(region_count_for("db"), 3);
         assert_eq!(region_count_for("unknown"), 0);
@@ -751,6 +663,7 @@ mod tests {
     fn region_label_classifies_per_kind() {
         assert_eq!(region_label("http", 0), "Request");
         assert_eq!(region_label("http", 3), "Response");
+        assert_eq!(region_label("http", 4), "Params");
         assert_eq!(region_label("db-postgres", 0), "Connection");
         assert_eq!(region_label("db", 2), "Result");
         assert_eq!(region_label("http", 99), "?");
@@ -771,6 +684,8 @@ mod tests {
         ws.next_region();
         assert_eq!(ws.region, 3);
         ws.next_region();
+        assert_eq!(ws.region, 4, "Params");
+        ws.next_region();
         assert_eq!(ws.region, 0);
     }
 
@@ -782,7 +697,7 @@ mod tests {
         ws.cursor = 1;
         ws.activate();
         ws.prev_region();
-        assert_eq!(ws.region, 3);
+        assert_eq!(ws.region, 4);
     }
 
     #[test]
@@ -793,7 +708,7 @@ mod tests {
         ws.cursor = 1;
         ws.activate();
         ws.set_region(99);
-        assert_eq!(ws.region, 3);
+        assert_eq!(ws.region, 4);
     }
 
     #[test]

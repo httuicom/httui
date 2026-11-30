@@ -7,7 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Post-0.4.13 work lands here.
+### Added
+
+- **TUI**: shell blocks. A ```` ```shell alias=pods cwd=~/infra ```` fence runs its body as a command through your `$SHELL` (with your rc file, so aliases work), in DOC and BLOCKS view, from the same `r` / `Alt-R` as other blocks. `cwd=` is required (`~`, absolute, or relative to the vault root); `timeout=` (ms) and `output=json|text` are optional.
+  - Output streams in live under `Output` (JSON formatted and colored when stdout is JSON, otherwise the text with its terminal colors), `Stderr` and `Raw` tabs, with `exit 0 · 1400ms` (or the failure, timeout or cancel) beside them; `.` / Ctrl-C cancels the whole process group.
+  - `{{refs}}` reach the command as environment variables, never as text pasted into it, so a value with `;` or `$(...)` is never executed; secret values are masked in the output.
+  - The first run of each command in a session asks before running it; a shell block never runs on its own as another block's dependency. Commands get no terminal or stdin, so interactive programs (vim, ssh prompts) don't work.
+  - The sidebar names these blocks `SH`.
+- **TUI**: `n` on a file or block in the BLOCKS sidebar asks for the block type, in a picker beside the cursor, and opens the new block in the pane; it lands right after the block under the cursor, or at the end of the file. The block picker (also `/` and `gN` in DOC) lists one entry per type — HTTP, SQL, Shell — instead of HTTP GET / HTTP POST / SQLite; the method, connection or cwd is set in the block.
+- **TUI**: block settings (`Alt-,` / `gs`) on an HTTP block start with a `Method` selector — ←/→ (or Space) steps through GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS and Enter saves. In BLOCKS view the settings now apply to the selected block (not the DOC cursor's) and save into its draft like any other edit; in DOC they rewrite the fence, so the change is visible and saved.
+- **TUI**: the Params tab of an HTTP block's Request card in BLOCKS view is reachable and editable: Tab / Shift-Tab step Params → Headers → Body, and its rows work like Headers — Enter / `i` edits a key or value, `o` adds a row, `d` deletes (after asking), Space turns one off. The saved fence writes them as the URL's query.
+- **TUI**: block settings also hold the block's `Alias` (first field, every block type; letters, digits, `_`, `-`, unique in the note, blank removes it), and open on shell blocks with `Cwd`, `Timeout` and `Output` (auto / json / text). `ga` and its alias prompt are gone — rename a block from `gs` / `Alt-,`.
+- **TUI**: popups about a block — settings, run history, export picker, SQL completion, and the confirm before a shell run, a DB mutation or a row delete — open in the focused pane when the editor is split: in BLOCKS right under its block header, in DOC beside the block (they used to land at the editor's left edge or top). `Alt-,` in BLOCKS targets the selected block even when the pane was just split.
+- **TUI**: block settings also choose a DB block's `Connection` (from the vault's connections) and every block's `Display` (auto / input / split / output). `gd` and the `Ctrl-L` connection picker are gone; connections are still deleted from the connections page (`gC` / `Alt-P`).
+- The `httui-core` pin moves to v0.1.2, which adds the shell fence and executor.
+
+### Fixed
+
+- **TUI**: confirming a run asked from inside a BLOCKS field being edited (`r` in vim NORMAL, `Alt-R`) now runs it — `y` / Enter used to close the prompt and do nothing. Covers the shell run prompt and the DB unscoped UPDATE/DELETE prompt.
 
 ## [0.4.13] - 2026-11-30
 

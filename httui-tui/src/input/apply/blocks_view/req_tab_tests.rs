@@ -75,7 +75,7 @@ async fn re_entering_the_request_band_lands_on_the_remembered_tab() {
         "band motion re-entry lands on the remembered Body tab"
     );
     // Headers memory works the same way in reverse.
-    apply_blocks_view(&mut app, Action::BlocksPaneNextRegion);
+    apply_blocks_view(&mut app, Action::BlocksPanePrevRegion);
     assert_eq!(app.active_pane().unwrap().block_region, 1);
     apply_blocks_view(&mut app, Action::BlocksPaneJumpRegion(1));
     apply_blocks_view(&mut app, Action::BlocksPaneJumpRegion(2));
