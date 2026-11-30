@@ -84,15 +84,10 @@ pub fn blocks_key_hints(app: &App) -> Vec<(String, &'static str)> {
             EditSubMode::Insert => EDIT_VIM_INSERT,
         },
     };
-    let mut hints: Vec<(String, &'static str)> = table
+    table
         .iter()
         .map(|h| (key_text(app, if vim { h.vim } else { h.standard }), h.label))
-        .collect();
-    let on_http = crate::app::selected_block_segment(app).is_some_and(|(_, t)| t == "http");
-    if pane.block_edit.is_none() && on_http {
-        hints.insert(2.min(hints.len()), ("m".into(), "method"));
-    }
-    hints
+        .collect()
 }
 
 /// The BLOCKS run chord as displayed (`r` unless remapped).

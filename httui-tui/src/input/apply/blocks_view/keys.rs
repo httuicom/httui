@@ -300,10 +300,6 @@ pub(crate) fn resolve_nav_key(key: KeyEvent, vim: bool, in_headers: bool) -> Opt
         (KeyModifiers::NONE, KeyCode::Char(' ')) if in_headers => {
             Some(Action::BlocksHeaderToggleEnabled)
         }
-        (KeyModifiers::NONE, KeyCode::Char('m')) => Some(Action::BlocksCycleMethod(1)),
-        (KeyModifiers::NONE | KeyModifiers::SHIFT, KeyCode::Char('M')) => {
-            Some(Action::BlocksCycleMethod(-1))
-        }
         (m, KeyCode::Char('s')) if m == KeyModifiers::CONTROL => Some(Action::BlocksSaveDraft),
         (m, KeyCode::Char('t')) if m == KeyModifiers::ALT => Some(Action::BlocksResponseNextTab),
         (m, KeyCode::Char('T')) if m == (KeyModifiers::ALT | KeyModifiers::SHIFT) => {

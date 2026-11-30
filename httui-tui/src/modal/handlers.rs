@@ -153,17 +153,35 @@ pub(super) fn vault_clone_form_handle_key(
     outcome(classify(key, ctx, true), &actions)
 }
 
-/// Block settings (`gs`): Tab / arrows cycle fields, Enter saves all,
-/// Esc cancels; everything else edits the focused field.
-pub(super) fn db_settings_handle_key(key: KeyEvent, ctx: &super::ModalKeyCtx<'_>) -> ModalOutcome {
+/// Block settings (`gs` / `Alt+,`): Tab / arrows cycle fields, Enter
+/// saves all, Esc cancels; ←/→ / Space step a selector field (`h`/`l`
+/// too in vim); everything else edits the focused text field.
+pub(super) fn db_settings_handle_key(
+    on_choice: bool,
+    key: KeyEvent,
+    ctx: &super::ModalKeyCtx<'_>,
+) -> ModalOutcome {
     use super::form_keys::{classify, outcome, FormActions};
+    if on_choice && key.modifiers.is_empty() {
+        let vim = ctx.editor_mode == crate::config::EditorMode::Vim;
+        let step = match key.code {
+            KeyCode::Right | KeyCode::Char(' ') => Some(1),
+            KeyCode::Char('l') if vim => Some(1),
+            KeyCode::Left => Some(-1),
+            KeyCode::Char('h') if vim => Some(-1),
+            _ => None,
+        };
+        if let Some(delta) = step {
+            return ModalOutcome::Emit(Action::DbSettingsCycleChoice(delta));
+        }
+    }
     let actions = FormActions {
         submit: Action::ConfirmDbSettingsModal,
         cancel: Action::CloseDbSettingsModal,
         next: Some(Action::DbSettingsFocusNext),
         prev: Some(Action::DbSettingsFocusPrev),
     };
-    outcome(classify(key, ctx, true), &actions)
+    outcome(classify(key, ctx, !on_choice), &actions)
 }
 
 /// Connection form keys: form navigation via `form_keys`, the

@@ -301,8 +301,8 @@ pub struct BlockHistoryState {
 /// vec, parses each `input` per `kind`, and writes the result back
 /// into `block.params[key]` (or removes the key when blank).
 ///
-/// V1 only carries one kind (positive integer); a select / boolean
-/// kind would slot in as a new enum variant the same way.
+/// A field is a positive integer unless it has `choices`: then it is a
+/// selector stepped with ←/→ / Space, its value one of the choices.
 #[derive(Debug)]
 pub struct SettingsField {
     pub label: &'static str,
@@ -310,6 +310,7 @@ pub struct SettingsField {
     /// (or removes when the input is empty after trimming).
     pub key: &'static str,
     pub input: crate::vim::lineedit::LineEdit,
+    pub choices: &'static [&'static str],
 }
 
 /// Multi-input settings modal state. Generic across block types —
@@ -392,6 +393,13 @@ impl DbSettingsState {
     pub fn focused_input_mut(&mut self) -> &mut crate::vim::lineedit::LineEdit {
         let idx = self.focus.min(self.fields.len().saturating_sub(1));
         &mut self.fields[idx].input
+    }
+
+    /// The focused field is a selector, not a text input.
+    pub fn focused_is_choice(&self) -> bool {
+        self.fields
+            .get(self.focus)
+            .is_some_and(|f| !f.choices.is_empty())
     }
 
     /// Cycle focus to the next field, wrapping at the end. No-op
@@ -543,6 +551,7 @@ mod tests {
             label,
             key,
             input: LineEdit::from_str(val),
+            choices: &[],
         }
     }
 

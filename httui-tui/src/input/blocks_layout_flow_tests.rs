@@ -230,25 +230,32 @@ async fn a_db_result_summary_sits_on_the_result_tab_row() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn m_steps_the_http_method_and_the_status_bar_hints_it() {
+async fn block_settings_change_the_method_in_blocks_view() {
     let (mut app, _d, _v) = app_in_blocks(Config::default()).await;
-    let header = |app: &mut App| screen_rows(app)[row_of(&screen_rows(app), "create")].clone();
+    let header = |app: &mut App| {
+        let rows = screen_rows(app);
+        rows[row_of(&rows, "create")].clone()
+    };
     assert!(header(&mut app).contains("POST"));
-    assert!(screen_rows(&mut app).join("\n").contains("m method"));
     dispatch(
         &mut app,
-        KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE),
+        KeyEvent::new(KeyCode::Char(','), KeyModifiers::ALT),
     );
+    assert!(matches!(
+        app.modal,
+        Some(crate::modal::Modal::DbSettings(_))
+    ));
+    let rows = screen_rows(&mut app).join("\n");
+    assert!(
+        rows.contains("Method") && rows.contains("◂ POST ▸"),
+        "{rows}"
+    );
+    for code in [KeyCode::Right, KeyCode::Char(' '), KeyCode::Left] {
+        dispatch(&mut app, KeyEvent::new(code, KeyModifiers::NONE));
+    }
+    dispatch(&mut app, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert!(app.modal.is_none());
     assert!(header(&mut app).contains("PUT"), "{}", header(&mut app));
     let draft = app.active_pane().unwrap().block_draft.as_ref().unwrap();
     assert_eq!(draft.block.params["method"], "PUT");
-    dispatch(
-        &mut app,
-        KeyEvent::new(KeyCode::Char('M'), KeyModifiers::SHIFT),
-    );
-    dispatch(
-        &mut app,
-        KeyEvent::new(KeyCode::Char('M'), KeyModifiers::NONE),
-    );
-    assert!(header(&mut app).contains("GET"), "{}", header(&mut app));
 }

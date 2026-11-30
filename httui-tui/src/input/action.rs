@@ -168,6 +168,8 @@ pub enum Action {
     ConfirmDbSettingsModal,
     DbSettingsFocusNext,
     DbSettingsFocusPrev,
+    /// ←/→ / Space on a selector field of the block settings modal.
+    DbSettingsCycleChoice(i32),
     OpenBlockHistory,
     CloseBlockHistory,
     /// Clamps at the ends (no wrap — matches the connection picker's feel).
@@ -411,8 +413,6 @@ pub enum Action {
     /// A disabled row serializes with a `# ` prefix and is skipped on
     /// dispatch. Hydrates the draft on first use.
     BlocksHeaderToggleEnabled,
-    /// `m` / `M` in BLOCKS NAV: next / previous HTTP method.
-    BlocksCycleMethod(i32),
     /// EDIT INSERT on a single-line HTTP cell (header key/value or URL):
     /// `Enter`/`Tab` commit the current buffer and advance to the next field
     /// (key→value, value→next row's key, last-row value→insert+new row).

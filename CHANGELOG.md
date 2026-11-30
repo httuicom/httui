@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The first run of each command in a session asks before running it; a shell block never runs on its own as another block's dependency. Commands get no terminal or stdin, so interactive programs (vim, ssh prompts) don't work.
   - The sidebar names these blocks `SH`.
 - **TUI**: `n` on a file or block in the BLOCKS sidebar asks for the block type, in a picker beside the cursor, and opens the new block in the pane; it lands right after the block under the cursor, or at the end of the file. The block picker (also `/` and `gN` in DOC) lists one entry per type — HTTP, SQL, Shell — instead of HTTP GET / HTTP POST / SQLite; the method, connection or cwd is set in the block.
-- **TUI**: in BLOCKS view `m` / `M` steps an HTTP block's method (GET → POST → PUT → PATCH → DELETE → HEAD → OPTIONS); the status bar hints it. A run uses the new method right away; `Ctrl-S` saves it.
+- **TUI**: block settings (`Alt-,` / `gs`) on an HTTP block start with a `Method` selector — ←/→ (or Space) steps through GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS and Enter saves. In BLOCKS view the settings now apply to the selected block (not the DOC cursor's) and save into its draft like any other edit; in DOC they rewrite the fence, so the change is visible and saved.
 - The `httui-core` pin moves to the commit that adds the shell fence and executor (to be released as v0.1.2).
 
 ## [0.4.12] - 2026-11-30

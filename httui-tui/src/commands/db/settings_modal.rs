@@ -1,23 +1,19 @@
-//! Block settings modal (limit/timeout per DB/HTTP block).
+//! Block settings modal: method + timeout for HTTP blocks, limit +
+//! timeout for DB blocks. In BLOCKS view it targets the selected block
+//! and saves into the pane's draft like every BLOCKS edit; in DOC view
+//! it rewrites the fence in the note.
 
 use crate::app::form_input;
 use crate::app::{App, EditSubMode, StatusKind};
 use crate::buffer::Cursor;
 
-/// `gs` on a DB or HTTP block — open the settings modal prefilled
-/// with the current values. Block-type aware:
-///   - DB: limit + timeout fields, focus starts on Limit
-///   - HTTP: timeout only (no row-cap concept), focus on Timeout
-///
-/// Tab cycles fields (no-op on single-field HTTP modal), Enter saves
-/// all, Esc cancels. Non-DB / non-HTTP blocks surface a status hint
-/// and bail.
+const HTTP_METHODS: &[&str] = &["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
+
+/// `gs` / `Alt+,` on a DB or HTTP block — open the settings modal
+/// prefilled with the current values. Tab cycles fields, Enter saves
+/// all, Esc cancels. Other blocks surface a status hint and bail.
 pub fn open_db_settings_modal(app: &mut App) -> Result<(), String> {
-    let segment_idx = match app.document().map(|d| d.cursor()) {
-        Some(Cursor::InBlock { segment_idx, .. })
-        | Some(Cursor::InBlockResult { segment_idx, .. }) => segment_idx,
-        _ => return Err("place the cursor on a block first".into()),
-    };
+    let segment_idx = settings_target(app).ok_or("place the cursor on a block first")?;
     let block = match app
         .document()
         .and_then(|d| d.segments().get(segment_idx).cloned())
@@ -38,6 +34,20 @@ pub fn open_db_settings_modal(app: &mut App) -> Result<(), String> {
     // code change. All values are stringified u64 (positive
     // integer) — empty input means "clear the field".
     let mut fields: Vec<crate::app::SettingsField> = Vec::new();
+    if block.is_http() {
+        let method = block
+            .params
+            .get("method")
+            .and_then(|v| v.as_str())
+            .unwrap_or("GET")
+            .to_ascii_uppercase();
+        fields.push(crate::app::SettingsField {
+            label: "Method",
+            key: "method",
+            input: crate::vim::lineedit::LineEdit::from_str(method),
+            choices: HTTP_METHODS,
+        });
+    }
     if block.is_db() {
         let limit_str = block
             .params
@@ -49,6 +59,7 @@ pub fn open_db_settings_modal(app: &mut App) -> Result<(), String> {
             label: "Limit (rows, blank = no cap)",
             key: "limit",
             input: crate::vim::lineedit::LineEdit::from_str(limit_str),
+            choices: &[],
         });
     }
     let timeout_str = block
@@ -61,6 +72,7 @@ pub fn open_db_settings_modal(app: &mut App) -> Result<(), String> {
         label: "Timeout (ms, blank = default)",
         key: "timeout_ms",
         input: crate::vim::lineedit::LineEdit::from_str(timeout_str),
+        choices: &[],
     });
 
     let mut state = crate::app::DbSettingsState {
@@ -80,6 +92,40 @@ pub fn close_db_settings_modal(app: &mut App) {
         app.modal = None;
     }
     app.vim.enter_normal();
+}
+
+/// The block the modal edits: the one selected in a BLOCKS pane, else
+/// the one under the DOC cursor.
+fn settings_target(app: &App) -> Option<usize> {
+    if matches!(app.view(), crate::app::AppView::Blocks) {
+        return crate::app::selected_block_segment(app).map(|(idx, _)| idx);
+    }
+    match app.document()?.cursor() {
+        Cursor::InBlock { segment_idx, .. } | Cursor::InBlockResult { segment_idx, .. } => {
+            Some(segment_idx)
+        }
+        _ => None,
+    }
+}
+
+/// Step the focused selector field through its choices, wrapping.
+pub fn db_settings_cycle_choice(app: &mut App, delta: i32) {
+    let Some(state) = app.db_settings_mut() else {
+        return;
+    };
+    let Some(field) = state.fields.get_mut(state.focus) else {
+        return;
+    };
+    if field.choices.is_empty() {
+        return;
+    }
+    let n = field.choices.len() as i32;
+    let at = field
+        .choices
+        .iter()
+        .position(|c| *c == field.input.as_str())
+        .map_or(0, |i| (i as i32 + delta).rem_euclid(n));
+    field.input = crate::vim::lineedit::LineEdit::from_str(field.choices[at as usize]);
 }
 
 pub fn db_settings_focus_step(app: &mut App, delta: i32) {
@@ -121,11 +167,16 @@ pub fn confirm_db_settings_modal(app: &mut App) {
 
     // Validate every field. Each field is `(key, parsed_value)` —
     // the writeback step inserts when `Some`, removes when `None`.
-    let mut writes: Vec<(&'static str, Option<u64>)> = Vec::with_capacity(state.fields.len());
+    let mut writes: Vec<(&'static str, Option<serde_json::Value>)> =
+        Vec::with_capacity(state.fields.len());
     for field in &state.fields {
         let raw = field.input.as_str().trim().to_string();
+        if !field.choices.is_empty() {
+            writes.push((field.key, Some(serde_json::Value::String(raw))));
+            continue;
+        }
         match parse_optional_u64(&raw) {
-            Ok(v) => writes.push((field.key, v)),
+            Ok(v) => writes.push((field.key, v.map(|n| serde_json::Value::Number(n.into())))),
             Err(e) => {
                 // Use the field label (already user-friendly) as the
                 // prefix so errors are unambiguous in multi-field
@@ -148,29 +199,18 @@ pub fn confirm_db_settings_modal(app: &mut App) {
     }
     app.vim.enter_normal();
 
-    if let Some(doc) = app.tabs.active_document_mut() {
-        doc.snapshot();
-        if let Some(block) = doc.block_at_mut(segment_idx) {
-            if let Some(obj) = block.params.as_object_mut() {
-                for (key, value) in &writes {
-                    match value {
-                        Some(n) => {
-                            obj.insert((*key).to_string(), serde_json::Value::Number((*n).into()));
-                        }
-                        None => {
-                            obj.remove(*key);
-                        }
-                    }
-                }
-            }
-        }
+    if matches!(app.view(), crate::app::AppView::Blocks) {
+        save_to_draft(app, &writes);
+    } else {
+        save_to_note(app, segment_idx, &writes);
     }
 
     // Status summary — one chunk per field, comma-joined.
     let chunks: Vec<String> = writes
         .iter()
         .map(|(key, value)| match value {
-            Some(n) => format!("{key} {n}"),
+            Some(serde_json::Value::String(s)) => format!("{key} {s}"),
+            Some(v) => format!("{key} {v}"),
             None => format!("{key} cleared"),
         })
         .collect();
@@ -180,6 +220,70 @@ pub fn confirm_db_settings_modal(app: &mut App) {
         format!("settings saved · {}", chunks.join(" · "))
     };
     app.set_status(StatusKind::Info, summary);
+}
+
+fn apply_writes(
+    params: &mut serde_json::Value,
+    writes: &[(&'static str, Option<serde_json::Value>)],
+) {
+    let Some(obj) = params.as_object_mut() else {
+        return;
+    };
+    for (key, value) in writes {
+        match value {
+            Some(v) => {
+                obj.insert((*key).to_string(), v.clone());
+            }
+            None => {
+                obj.remove(*key);
+            }
+        }
+    }
+}
+
+/// BLOCKS view: into the selected block's draft (`Ctrl-S` saves it), and
+/// mirrored onto the pane document so a run uses it right away.
+fn save_to_draft(app: &mut App, writes: &[(&'static str, Option<serde_json::Value>)]) {
+    use crate::input::apply::blocks_view::{hydrate_draft, sync_draft_to_doc_in_memory};
+    if app.active_pane().is_some_and(|p| p.block_draft.is_none()) && !hydrate_draft(app) {
+        return;
+    }
+    if let Some(draft) = app.active_pane_mut().and_then(|p| p.block_draft.as_mut()) {
+        apply_writes(&mut draft.block.params, writes);
+    }
+    sync_draft_to_doc_in_memory(app);
+}
+
+/// DOC view: rewrite the fence from the new params so the text under
+/// the cursor matches, and mark the note for saving.
+fn save_to_note(
+    app: &mut App,
+    segment_idx: usize,
+    writes: &[(&'static str, Option<serde_json::Value>)],
+) {
+    let Some(doc) = app.tabs.active_document_mut() else {
+        return;
+    };
+    doc.snapshot();
+    let Some(block) = doc.block_at_mut(segment_idx) else {
+        return;
+    };
+    apply_writes(&mut block.params, writes);
+    block.raw = ropey::Rope::from_str(&block.to_fence_markdown());
+    let raw_len = block.raw.len_chars();
+    if let Cursor::InBlock {
+        segment_idx: s,
+        offset,
+    } = doc.cursor()
+    {
+        if s == segment_idx && offset > raw_len {
+            doc.set_cursor(Cursor::InBlock {
+                segment_idx: s,
+                offset: raw_len,
+            });
+        }
+    }
+    doc.mark_dirty();
 }
 
 /// Empty input ⇒ `Ok(None)` so the caller can clear the field;
@@ -298,7 +402,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn open_http_block_seeds_only_timeout_field() {
+    async fn an_http_block_gets_a_method_selector_then_the_timeout() {
         let md = "```http alias=a timeout=3000\nGET /x\n```\n";
         let (mut app, _d, _v) = app_with_doc(md).await;
         place_cursor_in_first_block(&mut app);
@@ -306,8 +410,55 @@ mod tests {
         let Some(Modal::DbSettings(state)) = app.modal.as_ref() else {
             panic!()
         };
-        assert_eq!(state.fields.len(), 1);
-        assert_eq!(state.fields[0].key, "timeout_ms");
+        let keys: Vec<_> = state.fields.iter().map(|f| f.key).collect();
+        assert_eq!(keys, vec!["method", "timeout_ms"]);
+        assert_eq!(state.fields[0].input.as_str(), "GET");
+        assert!(state.focused_is_choice());
+        assert!(state.input.is_none(), "no text editor on a selector");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn stepping_the_method_and_saving_rewrites_the_fence_in_doc() {
+        let md = "```http alias=a timeout=3000\nGET /x\n```\n";
+        let (mut app, _d, _v) = app_with_doc(md).await;
+        place_cursor_in_first_block(&mut app);
+        open_db_settings_modal(&mut app).unwrap();
+        db_settings_cycle_choice(&mut app, -1);
+        db_settings_cycle_choice(&mut app, 2);
+        confirm_db_settings_modal(&mut app);
+        assert!(app.modal.is_none());
+        let doc = app.document().unwrap();
+        assert!(doc.is_dirty(), "the note is saved by autosave");
+        let b = doc
+            .segments()
+            .iter()
+            .find_map(|s| match s {
+                crate::buffer::Segment::Block(b) => Some(b),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(b.params["method"], "POST");
+        assert!(b.raw.to_string().contains("\nPOST /x"), "{}", b.raw);
+        assert!(app
+            .status_message
+            .as_ref()
+            .unwrap()
+            .text
+            .contains("method POST"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn cycling_ignores_text_fields_and_a_closed_modal() {
+        let md = "```db-sqlite alias=q limit=5\nSELECT 1;\n```\n";
+        let (mut app, _d, _v) = app_with_doc(md).await;
+        db_settings_cycle_choice(&mut app, 1);
+        place_cursor_in_first_block(&mut app);
+        open_db_settings_modal(&mut app).unwrap();
+        db_settings_cycle_choice(&mut app, 1);
+        let Some(Modal::DbSettings(state)) = app.modal.as_ref() else {
+            panic!()
+        };
+        assert_eq!(state.fields[0].input.as_str(), "5");
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -349,11 +500,13 @@ mod tests {
                     label: "Limit",
                     key: "limit",
                     input: crate::vim::lineedit::LineEdit::new(),
+                    choices: &[],
                 },
                 SettingsField {
                     label: "Timeout",
                     key: "timeout_ms",
                     input: crate::vim::lineedit::LineEdit::new(),
+                    choices: &[],
                 },
             ],
             focus: 0,

@@ -84,6 +84,9 @@ pub(crate) fn apply_misc(app: &mut App, action: Action, recording: bool) {
         Action::ConfirmDbSettingsModal => crate::commands::db::confirm_db_settings_modal(app),
         Action::DbSettingsFocusNext => crate::commands::db::db_settings_focus_step(app, 1),
         Action::DbSettingsFocusPrev => crate::commands::db::db_settings_focus_step(app, -1),
+        Action::DbSettingsCycleChoice(delta) => {
+            crate::commands::db::db_settings_cycle_choice(app, delta)
+        }
         Action::OpenBlockHistory => {
             if let Err(msg) = crate::commands::http::open_block_history(app) {
                 app.set_status(StatusKind::Error, msg);

@@ -74,7 +74,7 @@ impl FormFields for VaultMissingSecretsState {
 
 impl FormFields for DbSettingsState {
     fn focused_line(&mut self) -> Option<&mut LineEdit> {
-        if self.fields.is_empty() {
+        if self.fields.is_empty() || self.focused_is_choice() {
             return None;
         }
         Some(self.focused_input_mut())

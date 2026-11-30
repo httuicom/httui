@@ -273,7 +273,7 @@ impl Modal {
             Modal::VaultCreateForm(_) => vault_create_form_handle_key(key, ctx),
             Modal::VaultCloneForm(_) => vault_clone_form_handle_key(key, ctx),
             Modal::VaultMissingSecrets(s) => vault_missing_secrets_handle_key(s.editing, key, ctx),
-            Modal::DbSettings(_) => db_settings_handle_key(key, ctx),
+            Modal::DbSettings(s) => db_settings_handle_key(s.focused_is_choice(), key, ctx),
             _ => self.handle_key(key),
         }
     }

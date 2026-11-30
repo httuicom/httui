@@ -456,6 +456,7 @@ async fn db_settings_modal_paints() {
             label: "Limit",
             key: "limit",
             input: crate::vim::lineedit::LineEdit::from_str("100"),
+            choices: &[],
         }],
         focus: 0,
         input: Some(crate::app::TextInput::new(
