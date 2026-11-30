@@ -152,6 +152,9 @@ pub(super) fn render_header(
     }
     frame.render_widget(Paragraph::new(Line::from(spans)), inner);
 
+    if is_http {
+        nav_anchor(pane, focused, (url_start_x, inner.y), ctx);
+    }
     if let Some(edit) = url_edit {
         let (_row, col) = edit_cursor_row_col(edit);
         let pan = url_edit_pan(edit, url_field_w);

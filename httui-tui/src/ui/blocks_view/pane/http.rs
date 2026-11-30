@@ -76,6 +76,7 @@ pub(super) fn render_http_regions(
                     frame,
                     parts[1],
                     region == crate::app::HTTP_PARAMS_REGION,
+                    pane_focused,
                     KvList::Params,
                     &parsed.params,
                     &parsed.marks,
@@ -94,14 +95,16 @@ pub(super) fn render_http_regions(
                     pane,
                     visual_overlay,
                 );
-                if let Some(cell) = body_caret {
-                    *ctx.popup_cursor_cell = Some(cell);
+                match body_caret {
+                    Some(cell) => *ctx.popup_cursor_cell = Some(cell),
+                    None => nav_anchor(pane, req_focused, (parts[1].x, parts[1].y), ctx),
                 }
             } else {
                 render_kv_region(
                     frame,
                     parts[1],
                     region == 1,
+                    pane_focused,
                     KvList::Headers,
                     &parsed.headers,
                     &parsed.marks,
@@ -259,6 +262,7 @@ fn render_kv_region(
     frame: &mut Frame,
     inner: Rect,
     focused: bool,
+    pane_focused: bool,
     list: KvList,
     rows: &[(String, String, bool)],
     marks: &FieldMarks,
@@ -286,6 +290,7 @@ fn render_kv_region(
             lines.push(add_row_hint(list));
         }
         frame.render_widget(Paragraph::new(lines), inner);
+        nav_anchor(pane, pane_focused && focused, (inner.x, inner.y), ctx);
         return;
     }
     let key_w: u16 = rows
@@ -405,6 +410,20 @@ fn render_kv_region(
         lines.push(add_row_hint(list));
     }
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+    if cursor_row < rows.len() {
+        let x = if cursor_col == 0 {
+            inner.x + leading
+        } else {
+            inner.x + leading + key_w + 2
+        };
+        let y = inner.y.saturating_add(cursor_row as u16);
+        nav_anchor(
+            pane,
+            pane_focused && y < inner.y + inner.height,
+            (x, y),
+            ctx,
+        );
+    }
     // Place the terminal caret at the edited field's cursor column,
     // accounting for the leading padding and the key column width.
     if let Some((edit, (row, col))) = pane.block_edit.as_ref().zip(edit_cell) {

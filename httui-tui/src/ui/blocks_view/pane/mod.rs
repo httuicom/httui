@@ -281,6 +281,21 @@ fn field_style(focused: bool) -> Style {
     }
 }
 
+/// Publish `cell` (the focused field's first cell) for popups about that
+/// field — the hover — while nothing is being edited, so they open under
+/// the field instead of over it. An open edit publishes its caret instead,
+/// and only the focused pane publishes: the slot is shared by every pane.
+pub(super) fn nav_anchor(
+    pane: &Pane,
+    focused: bool,
+    cell: (u16, u16),
+    ctx: &mut BlocksRenderCtx<'_>,
+) {
+    if focused && pane.block_edit.is_none() {
+        *ctx.popup_cursor_cell = Some(cell);
+    }
+}
+
 /// Render a multi-line value (HTTP body, DB query, shell command)
 /// borderless into `inner`, colored by the server's marks for `field`.
 /// In EDIT it paints the buffer and places the caret.

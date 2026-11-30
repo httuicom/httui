@@ -56,8 +56,9 @@ pub(super) fn render_shell_regions(
                 pane,
                 visual_overlay,
             );
-            if let Some(cell) = caret {
-                *ctx.popup_cursor_cell = Some(cell);
+            match caret {
+                Some(cell) => *ctx.popup_cursor_cell = Some(cell),
+                None => nav_anchor(pane, command_focused, (parts[1].x, parts[1].y), ctx),
             }
         }
     }

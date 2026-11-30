@@ -208,6 +208,35 @@ async fn hover_on_a_focused_field_asks_about_its_first_ref() {
         .await;
     let screen = screen(&mut h.app);
     assert!(screen.contains("hover"), "{screen}");
+    assert_opens_below(&screen, "{{login.body.id}}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hover_on_a_focused_header_opens_under_its_row() {
+    let note = "```http alias=login\nPOST https://x.test/login\n```\n\n\
+```http alias=me\nGET https://x.test/users\nX-Ref: {{login.body.id}}\n```\n";
+    let mut h = ready_on(note, "me", 1).await;
+    let uri = blocks_uri(&h.uri("note.md"));
+    press(&mut h.app, KeyCode::Char('k'), KeyModifiers::ALT);
+    asked(&h, "textDocument/hover", &uri, 6, 9).await;
+    h.pump_until(|app| matches!(app.modal, Some(Modal::Hover(_))))
+        .await;
+    assert_opens_below(&screen(&mut h.app), "{{login.body.id}}");
+}
+
+/// The hover popup leaves the focused field's text readable and opens
+/// on a later row.
+fn assert_opens_below(screen: &str, field_text: &str) {
+    let rows: Vec<&str> = screen.lines().collect();
+    let field = rows
+        .iter()
+        .position(|r| r.contains(field_text))
+        .unwrap_or_else(|| panic!("field text covered:\n{screen}"));
+    let border = rows
+        .iter()
+        .position(|r| r.contains(" hover "))
+        .unwrap_or_else(|| panic!("no hover popup:\n{screen}"));
+    assert!(border > field, "popup over the field:\n{screen}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

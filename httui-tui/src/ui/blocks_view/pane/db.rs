@@ -45,8 +45,9 @@ pub(super) fn render_db_regions(
                 pane,
                 visual_overlay,
             );
-            if let Some(cell) = query_caret {
-                *ctx.popup_cursor_cell = Some(cell);
+            match query_caret {
+                Some(cell) => *ctx.popup_cursor_cell = Some(cell),
+                None => nav_anchor(pane, query_focused, (parts[1].x, parts[1].y), ctx),
             }
         }
     }
