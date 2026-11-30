@@ -228,3 +228,27 @@ async fn a_db_result_summary_sits_on_the_result_tab_row() {
     let tabs = &rows[row_of(&rows, "Messages")];
     assert!(tabs.contains("● 2 rows · 7ms"), "{tabs}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn m_steps_the_http_method_and_the_status_bar_hints_it() {
+    let (mut app, _d, _v) = app_in_blocks(Config::default()).await;
+    let header = |app: &mut App| screen_rows(app)[row_of(&screen_rows(app), "create")].clone();
+    assert!(header(&mut app).contains("POST"));
+    assert!(screen_rows(&mut app).join("\n").contains("m method"));
+    dispatch(
+        &mut app,
+        KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE),
+    );
+    assert!(header(&mut app).contains("PUT"), "{}", header(&mut app));
+    let draft = app.active_pane().unwrap().block_draft.as_ref().unwrap();
+    assert_eq!(draft.block.params["method"], "PUT");
+    dispatch(
+        &mut app,
+        KeyEvent::new(KeyCode::Char('M'), KeyModifiers::SHIFT),
+    );
+    dispatch(
+        &mut app,
+        KeyEvent::new(KeyCode::Char('M'), KeyModifiers::NONE),
+    );
+    assert!(header(&mut app).contains("GET"), "{}", header(&mut app));
+}

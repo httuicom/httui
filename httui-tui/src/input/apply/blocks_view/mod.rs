@@ -8,6 +8,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 mod draft;
 mod edit;
 mod keys;
+mod method;
 mod nav;
 mod new_block;
 mod switch;
@@ -16,6 +17,7 @@ mod tree;
 pub(crate) use self::draft::*;
 pub(crate) use self::edit::*;
 pub(crate) use self::keys::*;
+pub(crate) use self::method::cycle_method;
 pub(crate) use self::nav::*;
 pub(crate) use self::new_block::*;
 pub(crate) use self::switch::open_other_view;
@@ -54,6 +56,7 @@ pub(crate) fn apply_blocks_view(app: &mut App, action: Action) {
         Action::BlocksHeaderInsertRow => insert_header_row(app),
         Action::BlocksHeaderDeleteRow => delete_header_row(app),
         Action::BlocksHeaderToggleEnabled => toggle_header_enabled(app),
+        Action::BlocksCycleMethod(delta) => cycle_method(app, delta),
         Action::BlocksHeaderDeleteConfirm => apply_header_delete_confirm(app),
         Action::BlocksHeaderDeleteCancel => {
             app.modal = None;

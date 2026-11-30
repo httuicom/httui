@@ -24,7 +24,9 @@ pub fn width() -> u16 {
 
 /// `dirty_files` holds vault-relative paths of files that have at least
 /// one block in draft (committed-but-unsaved in some pane). Matching
-/// file rows get a `●` dot. Empty outside BLOCKS view.
+/// file rows get a `●` dot. Empty outside BLOCKS view. Returns the
+/// selected row's screen rect (sidebar width), so a popup opened from
+/// the sidebar can sit beside it.
 pub fn render(
     frame: &mut Frame,
     area: Rect,
@@ -33,9 +35,9 @@ pub fn render(
     dirty_files: &HashSet<String>,
     run_dots: &std::collections::HashMap<(usize, usize), crate::app::RunDot>,
     panel: Option<&crate::ui::sidebar_panel::SidebarPanel<'_>>,
-) {
+) -> Option<Rect> {
     if area.width == 0 || area.height == 0 {
-        return;
+        return None;
     }
     // No box — a single right divider separates the sidebar from the
     // panes; it brightens to the accent when the sidebar holds focus.
@@ -50,7 +52,7 @@ pub fn render(
     let inner = block.inner(area);
     frame.render_widget(block, area);
     if inner.width == 0 || inner.height == 0 {
-        return;
+        return None;
     }
     // Top line: the quick-jump hint; the tree list fills the rest.
     let rows = ratatui::layout::Layout::default()
@@ -154,6 +156,13 @@ pub fn render(
         state.select(Some(tree.selected.min(tree.entries.len() - 1)));
     }
     frame.render_stateful_widget(list, list_area, &mut state);
+    let row = state.selected()?.checked_sub(state.offset())? as u16;
+    (row < list_area.height).then(|| Rect {
+        x: area.x,
+        y: list_area.y + row,
+        width: area.width,
+        height: 1,
+    })
 }
 
 /// The block's kind as shown everywhere in BLOCKS view: its HTTP method
@@ -262,7 +271,7 @@ mod tests {
                 &HashSet::new(),
                 &Default::default(),
                 None,
-            )
+            );
         })
         .unwrap();
         let text = buffer_text(&t);
@@ -286,7 +295,7 @@ mod tests {
                 &HashSet::new(),
                 &Default::default(),
                 None,
-            )
+            );
         })
         .unwrap();
         assert!(buffer_text(&t).contains("Jump"));
@@ -306,7 +315,7 @@ mod tests {
                 &HashSet::new(),
                 &Default::default(),
                 None,
-            )
+            );
         })
         .unwrap();
         assert!(buffer_text(&t).contains("▸"), "collapsed icon missing");
@@ -325,7 +334,7 @@ mod tests {
                 &HashSet::new(),
                 &Default::default(),
                 None,
-            )
+            );
         })
         .unwrap();
         assert!(buffer_text(&t).contains("Jump"));
@@ -346,7 +355,7 @@ mod tests {
                     &HashSet::new(),
                     &Default::default(),
                     None,
-                )
+                );
             })
             .unwrap();
             assert!(buffer_text(&t).contains("alpha.md"));
@@ -368,7 +377,7 @@ mod tests {
                 &HashSet::new(),
                 &Default::default(),
                 None,
-            )
+            );
         })
         .unwrap();
         assert!(buffer_text(&t).contains("beta.md"));
@@ -415,7 +424,7 @@ mod tests {
                 &HashSet::new(),
                 &Default::default(),
                 None,
-            )
+            );
         })
         .unwrap();
         let text = buffer_text(&t);
@@ -435,7 +444,7 @@ mod tests {
                 &HashSet::new(),
                 &Default::default(),
                 None,
-            )
+            );
         })
         .unwrap();
         let text = buffer_text(&t);
@@ -457,7 +466,7 @@ mod tests {
                 &HashSet::new(),
                 &dots,
                 None,
-            )
+            );
         })
         .unwrap();
         let buf = t.backend().buffer().clone();
@@ -487,7 +496,7 @@ mod tests {
                 &HashSet::new(),
                 &Default::default(),
                 Some(&panel),
-            )
+            );
         })
         .unwrap();
         buffer_text(&t)
@@ -501,6 +510,41 @@ mod tests {
         assert!(lines[8].starts_with("───"), "{text}");
         assert!(lines[9].contains("CONNECTIONS"), "{text}");
         assert!(lines[13].contains("no active environment"), "{text}");
+    }
+
+    #[test]
+    fn render_reports_the_selected_rows_rect() {
+        let mut t = term(30, 8);
+        let mut tree = fixture();
+        tree.selected = 2;
+        let mut row = None;
+        t.draw(|f| {
+            row = render(
+                f,
+                Rect::new(0, 0, 30, 8),
+                &tree,
+                true,
+                &HashSet::new(),
+                &Default::default(),
+                None,
+            )
+        })
+        .unwrap();
+        assert_eq!(row, Some(Rect::new(0, 3, 30, 1)), "jump hint is row 0");
+        let mut none = Some(Rect::default());
+        t.draw(|f| {
+            none = render(
+                f,
+                Rect::new(0, 0, 0, 0),
+                &tree,
+                true,
+                &HashSet::new(),
+                &Default::default(),
+                None,
+            )
+        })
+        .unwrap();
+        assert_eq!(none, None);
     }
 
     #[test]
@@ -530,7 +574,7 @@ mod tests {
                 &dirty,
                 &Default::default(),
                 None,
-            )
+            );
         })
         .unwrap();
         assert!(buffer_text(&t).contains("●"), "dirty dot missing");
@@ -549,7 +593,7 @@ mod tests {
                 &HashSet::new(),
                 &Default::default(),
                 None,
-            )
+            );
         })
         .unwrap();
         assert!(!buffer_text(&t).contains("●"), "unexpected dirty dot");

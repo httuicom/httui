@@ -14,6 +14,7 @@ pub(super) fn render_modals(
     app: &mut App,
     editor_area: Rect,
     popup_cursor_cell: Option<(u16, u16)>,
+    tree_cursor: Option<Rect>,
 ) {
     // Modal is independent of mode — it stays painted while the
     // user is in `Mode::DbRowDetail` *and* while a transient mode
@@ -207,11 +208,11 @@ pub(super) fn render_modals(
         ref_preview::render(frame, editor_area, state, popup_cursor_cell);
     }
 
-    // Block-template picker — opened by `gN`. Centered popup with
-    // a fixed list of fence templates; confirm splices the picked
-    // template into the prose at the cursor and re-parses.
+    // Block-template picker: centered for `gN` / `/` in DOC; opened
+    // with `n` from the BLOCKS sidebar it sits beside the cursor row.
     if let Some(crate::modal::Modal::BlockTemplatePicker(state)) = app.modal.as_ref() {
-        block_template_picker::render(frame, editor_area, state);
+        let beside = tree_cursor.filter(|_| state.target.is_some());
+        block_template_picker::render(frame, editor_area, state, beside);
     }
 
     // Tab picker — opened by `gb`. Lists every open tab by its

@@ -353,6 +353,7 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
         | Action::BlocksHeaderInsertRow
         | Action::BlocksHeaderDeleteRow
         | Action::BlocksHeaderToggleEnabled
+        | Action::BlocksCycleMethod(_)
         | Action::BlocksHeaderDeleteConfirm
         | Action::BlocksHeaderDeleteCancel
         | Action::BlocksFieldAdvanceNext
