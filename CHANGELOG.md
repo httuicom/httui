@@ -7,7 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Post-0.4.10 work lands here.
+### Fixed
+
+- **TUI**: Settings can be opened from BLOCKS view. There the cursor always sits on a block, so `Alt+,` only opened the block's settings; pressing it again in the block settings now opens httui's Settings, and the block settings footer shows the key (`Alt-, httui settings`, or your remap).
 
 ## [0.4.10] - 2026-11-29
 

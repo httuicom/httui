@@ -262,6 +262,15 @@ fn handle_running_query_catch(app: &mut App, key: KeyEvent) -> KeyOutcome {
 /// down the stack via `Forward`. Net result: no key ever leaks past a
 /// modal except where the modal explicitly delegates.
 fn handle_modal(app: &mut App, key: KeyEvent) -> KeyOutcome {
+    // The settings chord inside the block settings modal moves on to the
+    // app Settings page; in BLOCKS view the cursor always sits on a
+    // block, so the chord alone never gets there.
+    if matches!(app.modal, Some(crate::modal::Modal::DbSettings(_)))
+        && crate::input::keymap::lookup(&app.standard_keymap, key)
+            == Some(crate::input::action::Action::OpenSettings)
+    {
+        return KeyOutcome::Effect(crate::input::action::Action::OpenAppSettings);
+    }
     let editor_mode = app.config.editor.mode;
     let outcome = match app.modal.as_mut() {
         Some(m) => {

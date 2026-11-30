@@ -35,6 +35,9 @@ pub mod replay;
 pub mod result_set;
 /// Settings page handlers (open/close/section/cursor/rebind/theme).
 mod settings_editor;
+/// Settings chord pressed from a block, then again in its settings.
+#[cfg(test)]
+mod settings_from_block_tests;
 pub mod settings_page;
 /// Settings page applier tests — async fixture mirrors `envs_page_tests`.
 #[cfg(test)]

@@ -127,9 +127,15 @@ pub(super) fn render_modals(
     // the block; falls back below or centered when no headroom.
     if let Some(state) = app.db_settings() {
         let anchor = anchor::compute_block_anchor(app, editor_area, state.segment_idx);
-        if let Some(caret) =
-            db_settings_modal::render(frame, editor_area, state, anchor, field_overlay)
-        {
+        let settings_key = super::blocks_hints::bound_key(app, "open_settings");
+        if let Some(caret) = db_settings_modal::render(
+            frame,
+            editor_area,
+            state,
+            anchor,
+            field_overlay,
+            &settings_key,
+        ) {
             frame.set_cursor_position(caret);
         }
     }

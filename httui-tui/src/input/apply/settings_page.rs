@@ -123,6 +123,12 @@ pub(crate) fn current_chord(app: &App, row: KeymapRowSpec) -> String {
 pub(crate) fn apply_settings_page(app: &mut App, action: Action) {
     match action {
         Action::OpenSettings => dispatch_open_settings(app),
+        Action::OpenAppSettings => {
+            crate::commands::db::close_db_settings_modal(app);
+            if let Err(msg) = open_settings_page(app) {
+                app.set_status(StatusKind::Error, msg);
+            }
+        }
         Action::CloseSettingsPage => close_settings_page(app),
         Action::SettingsNextSection => with_page(app, |s| {
             s.section = s.section.next();
