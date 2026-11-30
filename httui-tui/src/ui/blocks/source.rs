@@ -180,7 +180,7 @@ pub(crate) fn mapped_ranges<'a>(
 /// `uri`; empty when nothing it sent still maps onto `doc`.
 pub(crate) fn doc_marks(doc: &Document, uri: &str, lsp: &LspHost) -> DocMarks {
     let mut out = DocMarks::new();
-    if lsp.results().semantic_tokens.get(uri).is_none() && lsp.diagnostics().get(uri).is_none() {
+    if !lsp.results().semantic_tokens.contains_key(uri) && lsp.diagnostics().get(uri).is_none() {
         return out;
     }
     let current = doc.source_text();
