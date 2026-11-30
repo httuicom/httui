@@ -350,11 +350,8 @@ pub struct LastRunAnchor {
     pub alias: Option<String>,
 }
 
-/// One row in the block-template picker. Static / hand-curated —
-/// the desktop's slash-command list (`src/lib/codemirror/cm-slash-commands.ts`)
-/// has the canonical set; we ship a trimmed V1 with the three most
-/// common templates. `text` is the fence to splice into the prose
-/// segment; `Document::reparse_prose_at` then promotes it to a
+/// One row in the block-template picker: a block type. `text` is the
+/// fence to splice in; `Document::reparse_prose_at` then promotes it to a
 /// `Segment::Block` so the user sees the rendered block immediately.
 #[derive(Debug, Clone, Copy)]
 pub struct BlockTemplate {
@@ -363,26 +360,19 @@ pub struct BlockTemplate {
 }
 
 impl BlockTemplate {
-    /// V1 template set. Order is "expected frequency" — HTTP GET
-    /// first, then HTTP POST (with JSON body skeleton), then a
-    /// SQLite query starter. Postgres / MySQL templates can land
-    /// later; users with those drivers usually copy from an
-    /// existing block anyway.
+    /// One template per block type; the method, the connection and the
+    /// cwd are changed inside the block.
     pub const ALL: &'static [BlockTemplate] = &[
         BlockTemplate {
-            label: "HTTP GET",
+            label: "HTTP",
             text: "```http alias=req1\nGET https://example.com\n```\n",
         },
         BlockTemplate {
-            label: "HTTP POST (JSON)",
-            text: "```http alias=req1\nPOST https://example.com\nContent-Type: application/json\n\n{}\n```\n",
+            label: "SQL",
+            text: "```db alias=db1\nSELECT 1;\n```\n",
         },
         BlockTemplate {
-            label: "SQLite Query",
-            text: "```db-sqlite alias=db1\nSELECT 1;\n```\n",
-        },
-        BlockTemplate {
-            label: "Shell command",
+            label: "Shell",
             text: "```shell alias=cmd1 cwd=.\necho hello\n```\n",
         },
     ];
@@ -406,17 +396,22 @@ impl BlockTemplate {
     }
 }
 
-/// Open instance of the block-template picker (`gN`). The picker
-/// lives over the editor, centered (no anchor — the templates aren't
-/// tied to a source block). `selected` indexes into `BlockTemplate::ALL`.
+/// Open instance of the block-template picker (`gN`, `/`, or `n` in the
+/// BLOCKS sidebar), centered over the editor. `selected` indexes into
+/// `BlockTemplate::ALL`; `target` is set when the block goes into a file
+/// from the sidebar instead of at the DOC cursor.
 #[derive(Debug)]
 pub struct BlockTemplatePickerState {
     pub selected: usize,
+    pub target: Option<super::BlockInsertTarget>,
 }
 
 impl BlockTemplatePickerState {
     pub fn new() -> Self {
-        Self { selected: 0 }
+        Self {
+            selected: 0,
+            target: None,
+        }
     }
 }
 
@@ -605,20 +600,16 @@ mod tests {
         assert!(get
             .text_with_unique_alias(["req1", "db1", "req3"])
             .starts_with("```http alias=req2\n"));
-        let db = BlockTemplate::ALL[2];
+        let db = BlockTemplate::ALL[1];
         assert!(db
             .text_with_unique_alias(["db1", "db2"])
-            .starts_with("```db-sqlite alias=db3\n"));
+            .starts_with("```db alias=db3\n"));
     }
 
     #[test]
-    fn block_template_all_ships_the_v1_set_in_frequency_order() {
-        let all = BlockTemplate::ALL;
-        assert_eq!(all.len(), 4);
-        assert_eq!(all[0].label, "HTTP GET");
-        assert_eq!(all[1].label, "HTTP POST (JSON)");
-        assert_eq!(all[2].label, "SQLite Query");
-        assert_eq!(all[3].label, "Shell command");
+    fn block_templates_are_one_per_block_type() {
+        let labels: Vec<&str> = BlockTemplate::ALL.iter().map(|t| t.label).collect();
+        assert_eq!(labels, vec!["HTTP", "SQL", "Shell"]);
     }
 
     #[test]
@@ -634,24 +625,25 @@ mod tests {
         }
         // Spot-check the fence kinds.
         assert!(BlockTemplate::ALL[0].text.starts_with("```http"));
-        assert!(BlockTemplate::ALL[2].text.starts_with("```db-sqlite"));
-        assert!(BlockTemplate::ALL[3].text.starts_with("```shell"));
+        assert!(BlockTemplate::ALL[1].text.starts_with("```db "));
+        assert!(BlockTemplate::ALL[2].text.starts_with("```shell"));
     }
 
     #[test]
     fn block_template_is_copy_and_debug() {
         let t = BlockTemplate::ALL[0];
         let copied = t; // Copy — `t` stays usable below.
-        assert_eq!(copied.label, "HTTP GET");
+        assert_eq!(copied.label, "HTTP");
         assert_eq!(t.text, copied.text);
         // Debug is derived — keep it covered.
-        assert!(format!("{t:?}").contains("HTTP GET"));
+        assert!(format!("{t:?}").contains("HTTP"));
     }
 
     #[test]
     fn block_template_picker_state_new_starts_at_zero() {
         let s = BlockTemplatePickerState::new();
         assert_eq!(s.selected, 0);
+        assert!(s.target.is_none());
     }
 
     #[test]

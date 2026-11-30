@@ -270,6 +270,15 @@ impl BlocksWorkspace {
     }
 }
 
+/// Where a block created from the BLOCKS sidebar goes: right after the
+/// block starting at `after_block` (its first line), or at the end of
+/// the file when `None`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlockInsertTarget {
+    pub rel_path: String,
+    pub after_block: Option<usize>,
+}
+
 pub fn region_count_for(block_type: &str) -> usize {
     if block_type == "http" {
         4

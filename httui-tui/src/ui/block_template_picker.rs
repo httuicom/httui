@@ -26,7 +26,13 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &BlockTemplatePickerS
 
     crate::ui::modal_frame::fill_panel(frame, popup);
 
-    let title = format!(" New block · {}/{} ", state.selected + 1, templates.len());
+    let title = match state.target.as_ref() {
+        Some(t) => {
+            let file = t.rel_path.rsplit('/').next().unwrap_or(&t.rel_path);
+            format!(" New block in {file} ")
+        }
+        None => format!(" New block · {}/{} ", state.selected + 1, templates.len()),
+    };
     let outer = crate::ui::modal_frame::modal_block(title);
     let inner = outer.inner(popup);
     frame.render_widget(outer, popup);

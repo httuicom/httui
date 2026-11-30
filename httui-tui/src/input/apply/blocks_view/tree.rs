@@ -1,56 +1,5 @@
 use super::*;
 
-/// Append a new HTTP block to the file the sidebar cursor is on.
-/// Reads the file, parses, builds a canonical empty HTTP block,
-/// writes back, refreshes the index. Auto-aliases as `untitled1`,
-/// `untitled2`, … to avoid colliding with existing aliases.
-pub(crate) fn tree_new_block(app: &mut App) {
-    let Some(node) = app.tree.current().cloned() else {
-        return;
-    };
-    // Cursor on a block row → resolve the parent `.md` via the
-    // workspace index. Cursor on a `.md` row → use it directly.
-    let rel_path = if let Some(meta) = node.block.as_ref() {
-        let ws = app.blocks_workspace.as_ref();
-        let file = ws.and_then(|w| w.index.files.get(meta.file_idx));
-        match file {
-            Some(f) => f.path.to_string_lossy().to_string(),
-            None => return,
-        }
-    } else if node.is_dir || !node.path.ends_with(".md") {
-        return;
-    } else {
-        node.path.clone()
-    };
-    let vault = app.vault_path.to_string_lossy().to_string();
-    let Ok(text) = httui_core::fs::read_note(&vault, rel_path.as_str()) else {
-        app.set_status(StatusKind::Error, "could not read file");
-        return;
-    };
-    let parsed = httui_core::blocks::parse_blocks(&text);
-    let used_aliases: std::collections::HashSet<String> =
-        parsed.iter().filter_map(|p| p.alias.clone()).collect();
-    let mut idx = parsed.len() + 1;
-    let alias = loop {
-        let candidate = format!("untitled{idx}");
-        if !used_aliases.contains(&candidate) {
-            break candidate;
-        }
-        idx += 1;
-    };
-    let appended = if text.ends_with('\n') {
-        format!("{text}\n```http alias={alias}\nGET https://example.com\n```\n")
-    } else {
-        format!("{text}\n\n```http alias={alias}\nGET https://example.com\n```\n")
-    };
-    if let Err(e) = httui_core::fs::write_note(&vault, rel_path.as_str(), &appended) {
-        app.set_status(StatusKind::Error, format!("write failed: {e}"));
-        return;
-    }
-    refresh_blocks_index_and_tree(app);
-    app.set_status(StatusKind::Info, format!("new block: {alias}"));
-}
-
 /// Open the destructive-confirm prompt for the focused block. Same
 /// shape as the file-delete prompt — Enter on `y`/`Y` runs the
 /// actual removal via [`tree_delete_block_confirmed`].

@@ -293,3 +293,53 @@ async fn the_blocks_pane_shows_command_and_output_and_edits_the_command() {
     assert!(text.contains("Stderr 1"), "{text}");
     assert!(text.contains("exit 0"), "{text}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn n_in_the_sidebar_picks_a_type_and_opens_the_new_block() {
+    let (mut app, _rx, _d, vault) = app_on(NOTE).await;
+    let idx = block_indices(&app)[0];
+    cursor_on(&mut app, idx);
+    for c in "go".chars() {
+        dispatch(&mut app, key(KeyCode::Char(c), KeyModifiers::NONE));
+    }
+    app.tree.expanded.insert("ops.md".into());
+    let vault_path = app.vault_path.clone();
+    app.tree.refresh(&vault_path);
+    let row = app
+        .tree
+        .entries
+        .iter()
+        .position(|n| n.block.as_ref().is_some_and(|m| m.label == "hi"))
+        .expect("hi row");
+    app.tree.selected = row;
+    app.vim.mode = crate::vim::mode::Mode::Tree;
+
+    crate::input::apply::blocks_view::apply_blocks_view(
+        &mut app,
+        crate::input::action::Action::BlocksTreeNewBlock,
+    );
+    let Some(crate::modal::Modal::BlockTemplatePicker(state)) = app.modal.as_mut() else {
+        panic!("picker expected, got {:?}", app.modal);
+    };
+    assert_eq!(state.target.as_ref().unwrap().rel_path, "ops.md");
+    state.selected = 2;
+    assert!(screen(&mut app, 120, 30).contains("New block in ops.md"));
+    crate::input::apply::pickers::apply_confirm_block_template_picker(&mut app);
+
+    let text = std::fs::read_to_string(vault.path().join("ops.md")).unwrap();
+    let blocks = httui_core::blocks::parse_blocks(&text);
+    let aliases: Vec<_> = blocks.iter().filter_map(|b| b.alias.as_deref()).collect();
+    assert_eq!(aliases, vec!["hi", "cmd1", "bare"], "right after `hi`");
+    assert_eq!(blocks[1].params["cwd"], ".");
+    let pane = app.active_pane().unwrap();
+    let sel = pane.block_selected.expect("new block open in the pane");
+    let ws = app.blocks_workspace.as_ref().unwrap();
+    let opened = &ws.index.files[sel.file_idx].blocks[sel.block_idx];
+    assert_eq!(opened.alias.as_deref(), Some("cmd1"));
+    assert!(app
+        .status_message
+        .as_ref()
+        .unwrap()
+        .text
+        .contains("new Shell block: cmd1"));
+}

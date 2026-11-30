@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Output streams in live under `Output` (JSON formatted and colored when stdout is JSON, otherwise the text with its terminal colors), `Stderr` and `Raw` tabs, with `exit 0 · 1400ms` (or the failure, timeout or cancel) beside them; `.` / Ctrl-C cancels the whole process group.
   - `{{refs}}` reach the command as environment variables, never as text pasted into it, so a value with `;` or `$(...)` is never executed; secret values are masked in the output.
   - The first run of each command in a session asks before running it; a shell block never runs on its own as another block's dependency. Commands get no terminal or stdin, so interactive programs (vim, ssh prompts) don't work.
-  - The new block template offers "Shell command"; the sidebar names these blocks `SH`.
+  - The sidebar names these blocks `SH`.
+- **TUI**: `n` on a file or block in the BLOCKS sidebar asks for the block type and opens the new block in the pane; it lands right after the block under the cursor, or at the end of the file. The block picker (also `/` and `gN` in DOC) lists one entry per type — HTTP, SQL, Shell — instead of HTTP GET / HTTP POST / SQLite; the method, connection or cwd is set in the block.
 - The `httui-core` pin moves to the commit that adds the shell fence and executor (to be released as v0.1.2).
 
 ## [0.4.12] - 2026-11-30

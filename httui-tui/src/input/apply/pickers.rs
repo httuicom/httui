@@ -310,6 +310,10 @@ pub(crate) fn apply_confirm_block_template_picker(app: &mut App) {
     let Some(tpl) = crate::app::BlockTemplate::ALL.get(state.selected).copied() else {
         return;
     };
+    if let Some(target) = state.target.as_ref() {
+        crate::input::apply::blocks_view::insert_template_from_tree(app, target, tpl);
+        return;
+    }
     let cursor = match app.document().map(|d| d.cursor()) {
         Some(c) => c,
         None => return,

@@ -9,6 +9,7 @@ mod draft;
 mod edit;
 mod keys;
 mod nav;
+mod new_block;
 mod switch;
 mod tree;
 
@@ -16,6 +17,7 @@ pub(crate) use self::draft::*;
 pub(crate) use self::edit::*;
 pub(crate) use self::keys::*;
 pub(crate) use self::nav::*;
+pub(crate) use self::new_block::*;
 pub(crate) use self::switch::open_other_view;
 pub(crate) use self::tree::*;
 
@@ -65,7 +67,7 @@ pub(crate) fn apply_blocks_view(app: &mut App, action: Action) {
         Action::BlocksResponsePrevTab => {
             shift_response_subtab(app, -1);
         }
-        Action::BlocksTreeNewBlock => tree_new_block(app),
+        Action::BlocksTreeNewBlock => tree_open_template_picker(app),
         Action::BlocksTreeReorderUp => tree_reorder_block(app, -1),
         Action::BlocksTreeReorderDown => tree_reorder_block(app, 1),
         Action::BlocksTreeDeleteBlock => tree_delete_block(app),
@@ -1329,6 +1331,14 @@ mod tests {
         ));
     }
 
+    /// `n` in the sidebar, then `Enter` on the first template (HTTP).
+    fn create_block_from_tree(app: &mut App) {
+        apply_blocks_view(app, Action::BlocksTreeNewBlock);
+        if matches!(app.modal, Some(Modal::BlockTemplatePicker(_))) {
+            crate::input::apply::pickers::apply_confirm_block_template_picker(app);
+        }
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn tree_new_block_appends_and_reorder_swaps() {
         let (mut app, _d, v) = app_with_mixed_blocks().await;
@@ -1341,7 +1351,7 @@ mod tests {
             .position(|n| n.path.ends_with("api.md") && n.block.is_none())
             .expect("api.md row");
         app.tree.selected = fidx;
-        apply_blocks_view(&mut app, Action::BlocksTreeNewBlock);
+        create_block_from_tree(&mut app);
         let api = httui_core::fs::read_note(&v.path().to_string_lossy(), "api.md").unwrap();
         assert_eq!(httui_core::blocks::parse_blocks(&api).len(), 2);
 
@@ -1430,7 +1440,7 @@ mod tests {
             .position(|n| n.block.is_some() && n.path.ends_with("data.md"))
             .expect("data.md block row");
         app.tree.selected = bidx;
-        apply_blocks_view(&mut app, Action::BlocksTreeNewBlock);
+        create_block_from_tree(&mut app);
         let data = httui_core::fs::read_note(&v.path().to_string_lossy(), "data.md").unwrap();
         assert_eq!(httui_core::blocks::parse_blocks(&data).len(), 3);
         // Delete on a block row opens the confirm prompt (no removal yet).
@@ -1553,7 +1563,7 @@ mod tests {
                 .position(|n| n.path.ends_with("api.md") && n.block.is_none())
                 .expect("api.md row");
             app.tree.selected = i;
-            apply_blocks_view(&mut app, Action::BlocksTreeNewBlock);
+            create_block_from_tree(&mut app);
         }
         let api = httui_core::fs::read_note(&v.path().to_string_lossy(), "api.md").unwrap();
         assert_eq!(httui_core::blocks::parse_blocks(&api).len(), 3);
@@ -1602,7 +1612,7 @@ mod tests {
             .position(|n| n.path.ends_with("x.md") && n.block.is_none())
             .expect("x.md row");
         app.tree.selected = fi;
-        apply_blocks_view(&mut app, Action::BlocksTreeNewBlock);
+        create_block_from_tree(&mut app);
         let t = httui_core::fs::read_note(&vault.path().to_string_lossy(), "x.md").unwrap();
         assert_eq!(httui_core::blocks::parse_blocks(&t).len(), 2);
 
@@ -1610,7 +1620,7 @@ mod tests {
         // new-block and reorder handlers must bail with a status, not panic.
         std::fs::remove_file(vault.path().join("x.md")).unwrap();
         std::fs::create_dir(vault.path().join("x.md")).unwrap();
-        apply_blocks_view(&mut app, Action::BlocksTreeNewBlock);
+        create_block_from_tree(&mut app);
         app.tree.expanded.insert("x.md".to_string());
         let vp = app.vault_path.clone();
         app.tree.refresh(&vp);
@@ -1618,7 +1628,7 @@ mod tests {
             app.tree.selected = bi;
             apply_blocks_view(&mut app, Action::BlocksTreeReorderDown);
             app.tree.selected = bi;
-            apply_blocks_view(&mut app, Action::BlocksTreeNewBlock);
+            create_block_from_tree(&mut app);
         }
     }
 
@@ -1626,12 +1636,12 @@ mod tests {
     async fn tree_alias_collision_and_adjacent_reorder() {
         let data = TempDir::new().unwrap();
         let vault = TempDir::new().unwrap();
-        // `untitled3` already taken (collides with the len+1 candidate),
+        // `req1` already taken, so the new block must skip to `req2`,
         // and the two blocks are adjacent (no prose between fences).
         write(
             vault.path(),
             "y.md",
-            "```http alias=untitled3\nGET /1\n```\n```http alias=x\nGET /2\n```\n",
+            "```http alias=req1\nGET /1\n```\n```http alias=x\nGET /2\n```\n",
         );
         let pool = init_db(data.path()).await.unwrap();
         let mut app = App::new(
@@ -1649,14 +1659,14 @@ mod tests {
             .position(|n| n.path.ends_with("y.md") && n.block.is_none())
             .expect("y.md row");
         app.tree.selected = fi;
-        apply_blocks_view(&mut app, Action::BlocksTreeNewBlock);
+        create_block_from_tree(&mut app);
         let t = httui_core::fs::read_note(&vault.path().to_string_lossy(), "y.md").unwrap();
         let aliases: Vec<_> = httui_core::blocks::parse_blocks(&t)
             .iter()
             .filter_map(|p| p.alias.clone())
             .collect();
         assert!(
-            aliases.iter().any(|a| a == "untitled4"),
+            aliases.iter().any(|a| a == "req2"),
             "dedup skipped the collision: {aliases:?}"
         );
 
