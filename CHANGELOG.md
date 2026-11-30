@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Post-0.4.10 work lands here.
+
+## [0.4.10] - 2026-11-29
+
 ### Added
 
 - **TUI**: the sidebar ends with the vault's connections and the active environment's variables, like the desktop sidebar: up to three of each with the total count; connections show their driver as a colored code (`PG`, `MY`, `SL`) and a red `PROD` when the name says so, variables show their key colored like a `{{ref}}` and their value (secrets masked); under headers that show the key opening each page for editing (`Alt-P` connections, `Alt-I` variables, or your remap). It shows beside DOC and BLOCKS panes and steps aside when the sidebar is too short.
