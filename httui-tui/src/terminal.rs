@@ -1,5 +1,5 @@
 // coverage:exclude file — 100% terminal I/O (raw mode, alt screen,
-// mouse capture, kitty keyboard-protocol push/pop). Untestable
+// mouse capture, kitty keyboard-protocol push/pop, window title). Untestable
 // without a PTY harness; no domain logic lives here. Debt logged
 // 2026-05-21 in docs-llm/tui-v2/io-coverage-debt.md (tui-V03).
 use crossterm::{
@@ -14,7 +14,7 @@ use crossterm::{
     },
 };
 use ratatui::{backend::CrosstermBackend, Terminal};
-use std::io::{self, Stdout};
+use std::io::{self, Stdout, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::error::{TuiError, TuiResult};
@@ -25,6 +25,26 @@ pub type Tui = Terminal<CrosstermBackend<Stdout>>;
 /// teardown (and the panic hook) pop exactly once. `swap(false)` makes
 /// the pop idempotent — teardown then the panic hook is harmless.
 static KITTY_PUSHED: AtomicBool = AtomicBool::new(false);
+
+/// Same once-only guard as [`KITTY_PUSHED`], for the window title.
+static TITLE_SET: AtomicBool = AtomicBool::new(false);
+
+/// Saves the caller's window title on the XTWINOPS title stack, then
+/// sets ours.
+const TITLE_ENTER: &[u8] = b"\x1b[22;2t\x1b]2;httui\x07";
+
+/// Clears the title before popping the stack. Terminals without the
+/// title stack (Rex) ignore the pop, so the clear is what drops them
+/// back to their default label; terminals with it restore the saved
+/// title on the pop.
+const TITLE_LEAVE: &[u8] = b"\x1b]2;\x07\x1b[23;2t";
+
+fn leave_title(out: &mut impl Write) {
+    if TITLE_SET.swap(false, Ordering::SeqCst) {
+        let _ = out.write_all(TITLE_LEAVE);
+        let _ = out.flush();
+    }
+}
 
 /// Switch the terminal into alt screen + raw mode, optionally enabling
 /// mouse capture. Returns a [`Terminal`] handle ready for drawing.
@@ -39,6 +59,13 @@ pub fn setup(mouse: bool) -> TuiResult<Tui> {
             .map_err(|e| TuiError::Terminal(format!("enter alt screen: {e}")))?;
     }
     let _ = execute!(stdout, EnableBracketedPaste);
+    if stdout
+        .write_all(TITLE_ENTER)
+        .and_then(|()| stdout.flush())
+        .is_ok()
+    {
+        TITLE_SET.store(true, Ordering::SeqCst);
+    }
     // Kitty keyboard protocol — when the terminal supports it, lets it
     // disambiguate `Ctrl+Shift+<key>` from `Ctrl+<key>`. Guarded by
     // the support probe: pushing it unconditionally regressed a
@@ -75,6 +102,7 @@ pub fn teardown(terminal: &mut Tui) -> TuiResult<()> {
         LeaveAlternateScreen,
         DisableMouseCapture
     );
+    leave_title(terminal.backend_mut());
     let _ = terminal.show_cursor();
     Ok(())
 }
@@ -89,6 +117,7 @@ pub fn restore_raw_stdout() {
     let _ = execute!(io::stdout(), DisableBracketedPaste);
     let _ = disable_raw_mode();
     let _ = execute!(io::stdout(), LeaveAlternateScreen, DisableMouseCapture);
+    leave_title(&mut io::stdout());
 }
 
 /// Install a panic hook that restores the terminal *before* the default
