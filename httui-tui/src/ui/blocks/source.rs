@@ -18,7 +18,7 @@ use ropey::Rope;
 
 use crate::buffer::block::body_line_count;
 use crate::buffer::{Document, Segment};
-use crate::lsp::{LineIndex, LspHost, Position};
+use crate::lsp::{LineIndex, LspHost, Position, SemanticToken, Severity};
 
 use super::token_style::{diagnostic_style, token_style};
 
@@ -38,7 +38,7 @@ struct Mark {
 }
 
 impl BlockMarks {
-    fn push(&mut self, line: usize, start: usize, end: usize, style: Style) {
+    pub(crate) fn push(&mut self, line: usize, start: usize, end: usize, style: Style) {
         if self.lines.len() <= line {
             self.lines.resize_with(line + 1, Vec::new);
         }
@@ -57,6 +57,18 @@ pub(crate) fn source_line(
     text: &str,
     base: Style,
 ) -> Line<'static> {
+    source_line_from(marks, line, 0, text, base)
+}
+
+/// [`source_line`] for `text` starting `skip` chars into the line, as
+/// a field windowed to its width paints it.
+pub(crate) fn source_line_from(
+    marks: Option<&BlockMarks>,
+    line: usize,
+    skip: usize,
+    text: &str,
+    base: Style,
+) -> Line<'static> {
     let line_marks = marks
         .and_then(|m| m.lines.get(line))
         .map_or(&[][..], Vec::as_slice);
@@ -66,7 +78,8 @@ pub(crate) fn source_line(
     let chars: Vec<char> = text.chars().collect();
     let mut styles = vec![base; chars.len()];
     for m in line_marks {
-        for s in styles.iter_mut().take(m.end).skip(m.start) {
+        let (start, end) = (m.start.saturating_sub(skip), m.end.saturating_sub(skip));
+        for s in styles.iter_mut().take(end).skip(start) {
             *s = s.patch(m.style);
         }
     }
@@ -105,51 +118,75 @@ pub(crate) fn closer_line(raw: &Rope) -> Option<usize> {
     (raw.len_lines() > idx).then_some(idx)
 }
 
-/// Marks for every block of `doc` from what the server last sent for
-/// `uri`; empty when nothing it sent still maps onto `doc`.
-pub(crate) fn doc_marks(doc: &Document, uri: &str, lsp: &LspHost) -> DocMarks {
-    let mut out = DocMarks::new();
-    let tokens = lsp.results().semantic_tokens.get(uri);
-    let diagnostics = lsp.diagnostics().get(uri);
-    if tokens.is_none() && diagnostics.is_none() {
-        return out;
+/// What a mapped range comes from.
+pub(crate) enum MarkKind<'a> {
+    Token(&'a SemanticToken),
+    Diagnostic(Severity),
+}
+
+impl MarkKind<'_> {
+    /// The style over `text`, the source the range covers.
+    pub(crate) fn style(&self, text: &str) -> Style {
+        match self {
+            MarkKind::Token(t) => token_style(&t.token_type, &t.modifiers, text),
+            MarkKind::Diagnostic(severity) => diagnostic_style(*severity),
+        }
     }
-    let current = doc.source_text();
-    let blocks = block_spans(doc);
-    if let Some(stamped) = tokens {
+}
+
+/// The char ranges of `current` that the tokens and diagnostics the
+/// server last sent for `uri` still describe: tokens first, then
+/// diagnostics, most severe last so its color wins where they overlap.
+/// An empty diagnostic range still covers the char it sits on.
+pub(crate) fn mapped_ranges<'a>(
+    lsp: &'a LspHost,
+    uri: &str,
+    current: &str,
+) -> Vec<(usize, usize, MarkKind<'a>)> {
+    let mut out = Vec::new();
+    if let Some(stamped) = lsp.results().semantic_tokens.get(uri) {
         if let Some(map) = lsp
             .text_at(uri, stamped.version)
-            .map(|old| Remap::new(old, &current))
+            .map(|old| Remap::new(old, current))
         {
             for t in &stamped.value {
                 let start = Position::new(t.line, t.start);
                 let end = Position::new(t.line, t.start.saturating_add(t.length));
-                if let Some(range) = map.range(start, end) {
-                    place(&blocks, range, &mut out, |text| {
-                        token_style(&t.token_type, &t.modifiers, text)
-                    });
+                if let Some((a, b)) = map.range(start, end) {
+                    out.push((a, b, MarkKind::Token(t)));
                 }
             }
         }
     }
-    if let Some(published) = diagnostics {
+    if let Some(published) = lsp.diagnostics().get(uri) {
         if let Some(map) = published
             .version
             .and_then(|v| lsp.text_at(uri, v))
-            .map(|old| Remap::new(old, &current))
+            .map(|old| Remap::new(old, current))
         {
             let mut items: Vec<_> = published.items.iter().collect();
-            // Most severe last, so its color wins where ranges overlap.
             items.sort_by_key(|d| std::cmp::Reverse(d.severity));
             for d in items {
                 if let Some((a, b)) = map.range(d.range.start, d.range.end) {
-                    // An empty range still marks the char it sits on.
-                    place(&blocks, (a, b.max(a + 1)), &mut out, |_| {
-                        diagnostic_style(d.severity)
-                    });
+                    out.push((a, b.max(a + 1), MarkKind::Diagnostic(d.severity)));
                 }
             }
         }
+    }
+    out
+}
+
+/// Marks for every block of `doc` from what the server last sent for
+/// `uri`; empty when nothing it sent still maps onto `doc`.
+pub(crate) fn doc_marks(doc: &Document, uri: &str, lsp: &LspHost) -> DocMarks {
+    let mut out = DocMarks::new();
+    if lsp.results().semantic_tokens.get(uri).is_none() && lsp.diagnostics().get(uri).is_none() {
+        return out;
+    }
+    let current = doc.source_text();
+    let blocks = block_spans(doc);
+    for (a, b, kind) in mapped_ranges(lsp, uri, &current) {
+        place(&blocks, (a, b), &mut out, |text| kind.style(text));
     }
     out
 }
@@ -213,7 +250,7 @@ fn place(
 }
 
 /// Maps char ranges of an older text onto the current one.
-struct Remap<'a> {
+pub(crate) struct Remap<'a> {
     old: &'a LineIndex,
     /// Chars both texts start with.
     prefix: usize,
@@ -224,7 +261,7 @@ struct Remap<'a> {
 }
 
 impl<'a> Remap<'a> {
-    fn new(old: &'a LineIndex, current: &str) -> Self {
+    pub(crate) fn new(old: &'a LineIndex, current: &str) -> Self {
         let before = old.text();
         let old_len = before.chars().count();
         if before == current {
@@ -258,7 +295,7 @@ impl<'a> Remap<'a> {
 
     /// The current char range of the old range `start..end`, when that
     /// text is unchanged.
-    fn range(&self, start: Position, end: Position) -> Option<(usize, usize)> {
+    pub(crate) fn range(&self, start: Position, end: Position) -> Option<(usize, usize)> {
         let (a, b) = (self.old.offset_of(start), self.old.offset_of(end));
         let moved = |n: usize| n.checked_add_signed(self.shift);
         if b <= self.prefix {

@@ -1,5 +1,6 @@
-//! DOC-view completion. Candidates come from `httui-lsp`; the popup
-//! keeps the ones matching the word at the cursor, best first.
+//! Completion from `httui-lsp`, in DOC block bodies and BLOCKS fields
+//! alike (see [`crate::lsp::cursor_target`]). The popup keeps the
+//! candidates matching the word at the cursor, best first.
 //!
 //! A keystroke that can change what completes sends a request for the
 //! cursor. Its reply opens or refreshes the popup only when it answers
@@ -7,9 +8,8 @@
 //! Meanwhile an open popup re-filters the items it already has, so the
 //! prefix it shows (and accepting deletes) always matches the text.
 
-use crate::app::{App, AppView, StatusKind};
-use crate::buffer::block::{raw_section_at, RawSection};
-use crate::buffer::{Cursor, Segment};
+use super::spot::{spot_at_cursor, Spot};
+use crate::app::{App, StatusKind};
 use crate::lsp::{cursor_target, Position, Ticket};
 use crate::sql_completion::{self, CompletionItem};
 
@@ -28,20 +28,6 @@ struct Pending {
     position: Position,
 }
 
-/// The word being completed in the focused block's body.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Spot {
-    segment_idx: usize,
-    /// Body line of the cursor.
-    line: usize,
-    /// Body column where the word starts.
-    anchor: usize,
-    prefix: String,
-    /// The text before the word asks for completion with nothing typed
-    /// yet: an open `{{`, a ref path's `.`, SQL's `table.`.
-    triggered: bool,
-}
-
 /// Re-evaluate completion after an edit (`manual`: an explicit trigger,
 /// which also asks with nothing typed). Outside a completable spot the
 /// popup closes.
@@ -49,8 +35,9 @@ pub(super) fn rebuild(app: &mut App, manual: bool) {
     let Some(spot) = spot_at_cursor(app) else {
         return close(app);
     };
-    if let Some(connection) = db_connection(app, spot.segment_idx) {
-        app.ensure_schema_loaded(&connection);
+    if let Some(raw) = spot.connection.as_deref() {
+        let id = crate::commands::db::resolve_connection_id_sync(raw, &app.connection_names);
+        app.ensure_schema_loaded(&id);
     }
     if spot.prefix.is_empty() && !spot.triggered && !manual {
         return close(app);
@@ -98,79 +85,12 @@ pub(crate) fn on_completion_reply(app: &mut App) {
     put_popup(app, &spot, items);
 }
 
-/// Ask again for an open DOC popup, e.g. once a schema the server
-/// reads has landed.
+/// Ask again for an open popup, e.g. once a schema the server reads
+/// has landed.
 pub(crate) fn refresh_open_popup(app: &mut App) {
     if app.completion_popup().is_some() && spot_at_cursor(app).is_some() {
         rebuild(app, true);
     }
-}
-
-fn spot_at_cursor(app: &App) -> Option<Spot> {
-    let pane = app.active_pane()?;
-    if !matches!(pane.view, AppView::Doc) {
-        return None;
-    }
-    let doc = pane.document.as_ref()?;
-    let Cursor::InBlock {
-        segment_idx,
-        offset,
-    } = doc.cursor()
-    else {
-        return None;
-    };
-    let Some(Segment::Block(block)) = doc.segments().get(segment_idx) else {
-        return None;
-    };
-    let sql = block.is_db();
-    if !(sql || block.is_http() || block.is_shell()) {
-        return None;
-    }
-    let RawSection::Body { line, col } = raw_section_at(&block.raw, offset) else {
-        return None;
-    };
-    let head: String = block.raw.line(line + 1).chars().take(col).collect();
-    if let Some(r) = sql_completion::detect_ref_context(&head, 0, col) {
-        return Some(Spot {
-            segment_idx,
-            line,
-            anchor: r.anchor_offset,
-            prefix: r.prefix,
-            triggered: true,
-        });
-    }
-    if !sql {
-        return None;
-    }
-    let (anchor, prefix) =
-        sql_completion::prefix_at_cursor(&head, 0, col).unwrap_or((col, String::new()));
-    Some(Spot {
-        segment_idx,
-        line,
-        anchor,
-        triggered: prefix.is_empty() && head.ends_with('.'),
-        prefix,
-    })
-}
-
-/// The connection a db block names, as the schema cache keys it.
-fn db_connection(app: &App, segment_idx: usize) -> Option<String> {
-    let doc = app.active_pane()?.document.as_ref()?;
-    let Some(Segment::Block(block)) = doc.segments().get(segment_idx) else {
-        return None;
-    };
-    if !block.is_db() {
-        return None;
-    }
-    let raw = block
-        .params
-        .get("connection")
-        .or_else(|| block.params.get("connection_id"))
-        .and_then(|v| v.as_str())?;
-    Some(crate::commands::db::resolve_connection_id_sync(
-        raw,
-        &app.connection_names,
-    ))
 }
 
 /// Narrow an open popup to `spot`'s prefix while the request for it is

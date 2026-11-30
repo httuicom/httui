@@ -2,6 +2,8 @@ use std::path::PathBuf;
 
 use httui_core::blocks::parser::ParsedBlock;
 
+use super::EditField;
+
 /// The two key/value tables of an HTTP request, stored as arrays of
 /// `{key, value, enabled?}` under `params` / `headers`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -178,6 +180,36 @@ impl BlockDraft {
     pub fn command(&self) -> &str {
         self.string("command")
     }
+
+    /// The value of the slot `field` points at; empty when it (or its
+    /// table row) doesn't exist yet.
+    pub fn field(&self, field: &EditField) -> &str {
+        match field {
+            EditField::HttpUrl => self.url(),
+            EditField::HttpBody => self.body(),
+            EditField::DbQuery => self.query(),
+            EditField::ShellCommand => self.command(),
+            f => f
+                .kv_cell()
+                .map_or("", |(list, row, col)| self.kv_at(list, row, col)),
+        }
+    }
+
+    /// Store `value` in the slot `field` points at, growing its table
+    /// to fit a cell past the last row.
+    pub fn set_field(&mut self, field: &EditField, value: String) {
+        match field {
+            EditField::HttpUrl => self.set_url(value),
+            EditField::HttpBody => self.set_body(value),
+            EditField::DbQuery => self.set_query(value),
+            EditField::ShellCommand => self.set_command(value),
+            f => {
+                if let Some((list, row, col)) = f.kv_cell() {
+                    self.set_kv(list, row, col, value);
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -224,6 +256,29 @@ mod tests {
         assert_eq!(d.kv_count(KvList::Params), 1);
         assert_eq!(KvList::Params.noun(), "param");
         assert_eq!(KvList::Headers.noun(), "header");
+    }
+
+    #[test]
+    fn every_edit_field_reads_and_writes_its_slot() {
+        let mut d = http_draft("GET https://x.test");
+        let fields = [
+            EditField::HttpUrl,
+            EditField::HttpBody,
+            EditField::DbQuery,
+            EditField::ShellCommand,
+            EditField::HttpParamKey(0),
+            EditField::HttpParamValue(0),
+            EditField::HttpHeaderKey(1),
+            EditField::HttpHeaderValue(1),
+        ];
+        for (i, f) in fields.iter().enumerate() {
+            d.set_field(f, format!("v{i}"));
+        }
+        for (i, f) in fields.iter().enumerate() {
+            assert_eq!(d.field(f), format!("v{i}"), "{f:?}");
+        }
+        assert_eq!(d.kv_count(KvList::Headers), 2, "the table grew to the cell");
+        assert_eq!(d.field(&EditField::HttpHeaderKey(0)), "");
     }
 
     #[test]

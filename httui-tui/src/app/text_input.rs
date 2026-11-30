@@ -56,15 +56,19 @@ impl TextInput {
             .collect()
     }
 
-    /// `(row, char col)` of the caret inside the field text.
-    pub fn cursor_row_col(&self) -> (usize, usize) {
-        let offset = match self.doc.cursor() {
+    /// Char offset of the caret inside the field text.
+    pub fn cursor_offset(&self) -> usize {
+        match self.doc.cursor() {
             Cursor::InProse { offset, .. } | Cursor::InBlock { offset, .. } => offset,
             Cursor::InBlockResult { .. } => 0,
-        };
+        }
+    }
+
+    /// `(row, char col)` of the caret inside the field text.
+    pub fn cursor_row_col(&self) -> (usize, usize) {
         let mut row = 0usize;
         let mut col = 0usize;
-        for ch in self.current_text().chars().take(offset) {
+        for ch in self.current_text().chars().take(self.cursor_offset()) {
             if ch == '\n' {
                 row += 1;
                 col = 0;
@@ -110,5 +114,6 @@ mod tests {
             offset: 4,
         });
         assert_eq!(t.cursor_row_col(), (1, 1));
+        assert_eq!(t.cursor_offset(), 4);
     }
 }

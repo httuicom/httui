@@ -171,15 +171,9 @@ pub(super) fn render_modals(
         help::render(frame, editor_area, app.config.editor.mode);
     }
 
-    // BLOCKS ref preview — opened by `K` (vim) / `Alt+K` (std) on a
-    // `{{ref}}` in the field being edited. Anchors at the caret cell
-    // the field publishes, one row below the ref.
-    if let Some(crate::modal::Modal::RefPreview(state)) = app.modal.as_ref() {
-        ref_preview::render(frame, editor_area, state, popup_cursor_cell);
-    }
-
-    // DOC hover from the language server, under the caret inside the
-    // focused pane.
+    // Hover from the language server, under the caret inside the
+    // focused pane (a BLOCKS field publishes its caret cell while it's
+    // open; otherwise the popup sits under the block header).
     if let Some(crate::modal::Modal::Hover(popup)) = app.modal.as_ref() {
         let (area, anchor) = block_popup_area(app, editor_area, focused_pane, popup.segment_idx);
         let caret = match focused_pane {

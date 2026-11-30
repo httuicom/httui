@@ -25,6 +25,8 @@ pub(super) struct ParsedView {
     /// Active statement of a multi-statement DB result.
     pub result_idx: usize,
     pub raw: String,
+    /// What the language server says about the fields.
+    pub marks: super::FieldMarks,
 }
 
 impl ParsedView {
@@ -42,6 +44,7 @@ impl ParsedView {
             cached_json: None,
             result_idx: 0,
             raw: String::new(),
+            marks: Default::default(),
         }
     }
 }
@@ -198,6 +201,7 @@ fn parsed_to_view(p: &httui_core::blocks::parser::ParsedBlock, raw: String) -> P
         cached_json: None,
         result_idx: 0,
         raw,
+        marks: Default::default(),
     }
 }
 

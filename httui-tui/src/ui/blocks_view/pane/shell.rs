@@ -49,13 +49,11 @@ pub(super) fn render_shell_regions(
             let caret = render_multiline_region(
                 frame,
                 parts[1],
-                &block.block_type,
-                region == 1,
+                EditField::ShellCommand,
+                &parsed.marks,
                 &parsed.body,
                 "(empty command)",
                 pane,
-                pane_focused,
-                |f| matches!(f, EditField::ShellCommand),
                 visual_overlay,
             );
             if let Some(cell) = caret {

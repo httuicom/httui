@@ -11,10 +11,9 @@ use super::fake_server::HOVER_MARKDOWN;
 use super::harness::{app_over, Harness};
 use super::hover::HoverWait;
 use super::*;
-use crate::app::{App, AppView, StatusKind};
+use crate::app::{App, StatusKind};
 use crate::buffer::{Cursor, Segment};
 use crate::config::EditorMode;
-use crate::input::action::Action;
 use crate::input::scope::dispatch;
 use crate::modal::Modal;
 
@@ -305,18 +304,4 @@ async fn a_server_that_isnt_ready_gets_no_request_and_says_why() {
         )
     );
     assert!(app.modal.is_none());
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn blocks_view_keeps_its_own_preview_and_asks_nothing() {
-    let mut h = ready("note.md", EditorMode::Standard).await;
-    cursor_in_ref(&mut h);
-    h.app.set_view(AppView::Blocks);
-    crate::input::dispatch::apply_action(&mut h.app, Action::ShowRefPreview, false);
-    let Some(Modal::RefPreview(state)) = &h.app.modal else {
-        panic!("expected the BLOCKS preview, got {:?}", h.app.modal);
-    };
-    assert_eq!(state.name, "req1.response.body");
-    assert!(h.app.lsp.hover_wait.is_none());
-    assert!(h.server.received_method("textDocument/hover").is_empty());
 }

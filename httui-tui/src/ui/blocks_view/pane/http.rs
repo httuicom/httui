@@ -7,7 +7,6 @@ pub(super) fn render_http_regions(
     area: Rect,
     region: usize,
     parsed: &ParsedView,
-    block_type: &str,
     pane: &Pane,
     pane_focused: bool,
     visual_overlay: Option<crate::ui::VisualOverlay>,
@@ -79,6 +78,7 @@ pub(super) fn render_http_regions(
                     region == crate::app::HTTP_PARAMS_REGION,
                     KvList::Params,
                     &parsed.params,
+                    &parsed.marks,
                     pane,
                     visual_overlay,
                     ctx,
@@ -87,13 +87,11 @@ pub(super) fn render_http_regions(
                 let body_caret = render_multiline_region(
                     frame,
                     parts[1],
-                    block_type,
-                    region == 2,
+                    EditField::HttpBody,
+                    &parsed.marks,
                     &parsed.body,
                     "(no body)",
                     pane,
-                    pane_focused,
-                    |f| matches!(f, EditField::HttpBody),
                     visual_overlay,
                 );
                 if let Some(cell) = body_caret {
@@ -106,6 +104,7 @@ pub(super) fn render_http_regions(
                     region == 1,
                     KvList::Headers,
                     &parsed.headers,
+                    &parsed.marks,
                     pane,
                     visual_overlay,
                     ctx,
@@ -262,6 +261,7 @@ fn render_kv_region(
     focused: bool,
     list: KvList,
     rows: &[(String, String, bool)],
+    marks: &FieldMarks,
     pane: &Pane,
     visual_overlay: Option<crate::ui::VisualOverlay>,
     ctx: &mut BlocksRenderCtx<'_>,
@@ -319,28 +319,28 @@ fn render_kv_region(
         })
         .unwrap_or(0);
     let mut lines: Vec<Line<'static>> = Vec::with_capacity(rows.len());
+    let edit_text = pane
+        .block_edit
+        .as_ref()
+        .map(|e| e.current_text())
+        .unwrap_or_default();
     for (i, (k, v, enabled)) in rows.iter().enumerate() {
-        let mut key_text = k.clone();
-        let mut value_text = v.clone();
-        if let Some((row, col)) = edit_row_col {
-            if row == i {
-                let buf = pane
-                    .block_edit
-                    .as_ref()
-                    .map(|e| e.current_text())
-                    .unwrap_or_default();
-                // Window the edited cell to its width so the caret pan
-                // and the painted text stay in lock-step (Wrap ignores
-                // Paragraph::scroll, so the slice happens here).
-                let buf = crate::buffer::viewport2d::window_slice(&buf, edit_pan, cell_width(col))
-                    .to_string();
-                if col == 0 {
-                    key_text = buf;
-                } else {
-                    value_text = buf;
-                }
+        // `(chars skipped, text shown)` per cell. The edited cell is
+        // windowed to its width so the caret pan and the painted text
+        // stay in lock-step (Wrap ignores Paragraph::scroll, so the
+        // slice happens here).
+        let mut key_text = (0, k.as_str());
+        let mut value_text = (0, v.as_str());
+        if let Some((_, col)) = edit_row_col.filter(|(row, _)| *row == i) {
+            let shown = windowed(&edit_text, edit_pan, cell_width(col));
+            if col == 0 {
+                key_text = shown;
+            } else {
+                value_text = shown;
             }
         }
+        let key_field = crate::app::EditField::kv(list, i, 0);
+        let value_field = crate::app::EditField::kv(list, i, 1);
         let key_focused = cursor_row == i && cursor_col == 0;
         let value_focused = cursor_row == i && cursor_col == 1;
         // Disabled rows read muted + struck through so they signal "won't be
@@ -368,38 +368,36 @@ fn render_kv_region(
         let key_style = lift(dim(field_style(key_focused)), key_focused);
         let value_style = lift(dim(field_style(value_focused)), value_focused);
         let marker = if *enabled { "[x] " } else { "[ ] " };
-        let padded_key = format!("{key_text:<width$}", width = key_w as usize);
-        let mut row_spans = vec![
-            Span::styled(marker, Style::default().fg(crate::ui::palette::muted())),
-            Span::styled(padded_key, key_style),
-            Span::raw("  "),
-        ];
-        // The cell under edit shows the raw buffer (caret tracked below);
-        // enabled idle cells chip `{{ref}}` like the DOC view; disabled cells
-        // stay plain so the muted/strike reads uniformly. An empty focused
-        // value cell pads to a visible width so the lifted bg actually shows.
-        const EMPTY_VALUE_PAD: usize = 16;
-        if edit_row_col == Some((i, 1)) {
-            let display = if value_text.is_empty() {
-                " ".repeat(EMPTY_VALUE_PAD)
+        let mut row_spans = vec![Span::styled(
+            marker,
+            Style::default().fg(crate::ui::palette::muted()),
+        )];
+        // Enabled cells take the server's marks over their style, the
+        // cell under edit included; disabled cells stay plain so the
+        // muted/strike reads uniformly.
+        let cell = |field: &crate::app::EditField, (skip, text): (usize, &str), style| {
+            if *enabled {
+                marks.line(field, 0, skip, text, style).spans
             } else {
-                value_text
-            };
-            row_spans.push(Span::styled(display, value_style));
-        } else if *enabled {
-            if value_focused && value_text.is_empty() {
-                row_spans.push(Span::styled(" ".repeat(EMPTY_VALUE_PAD), value_style));
-            } else {
-                let mut spans = refs_spans(&value_text, value_focused);
-                if value_focused {
-                    for s in &mut spans {
-                        s.style = s.style.bg(active_bg);
-                    }
-                }
-                row_spans.extend(spans);
+                vec![Span::styled(text.to_string(), style)]
             }
+        };
+        let key_chars = key_text.1.chars().count();
+        row_spans.extend(cell(&key_field, key_text, key_style));
+        row_spans.push(Span::styled(
+            " ".repeat((key_w as usize).saturating_sub(key_chars)),
+            key_style,
+        ));
+        row_spans.push(Span::raw("  "));
+        // An empty focused or edited value cell pads to a visible width
+        // so the lifted bg actually shows.
+        const EMPTY_VALUE_PAD: usize = 16;
+        let padded = value_text.1.is_empty()
+            && (edit_row_col == Some((i, 1)) || (value_focused && *enabled));
+        if padded {
+            row_spans.push(Span::styled(" ".repeat(EMPTY_VALUE_PAD), value_style));
         } else {
-            row_spans.push(Span::styled(value_text, value_style));
+            row_spans.extend(cell(&value_field, value_text, value_style));
         }
         lines.push(Line::from(row_spans));
     }

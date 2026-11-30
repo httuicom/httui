@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 use super::host::LspHost;
 use super::position::Position;
-use super::protocol::{self, CompletionItem, Hover, SemanticToken};
+use super::protocol::{self, CompletionItem, Hover, Location, SemanticToken};
 use super::{LspEvent, Reply, RequestKind, Ticket};
 use crate::event::AppEvent;
 
@@ -34,6 +34,9 @@ pub struct LspResults {
     pub hover: Option<Stamped<Option<Hover>>>,
     /// Keyed by URI.
     pub semantic_tokens: HashMap<String, Stamped<Vec<SemanticToken>>>,
+    /// Ranges of the references to a BLOCKS block's alias in its own
+    /// document, keyed by that document's URI.
+    pub references: HashMap<String, Stamped<Vec<super::Range>>>,
 }
 
 impl LspResults {
@@ -45,6 +48,7 @@ impl LspResults {
             self.hover = None;
         }
         self.semantic_tokens.remove(uri);
+        self.references.remove(uri);
     }
 }
 
@@ -102,6 +106,13 @@ impl LspHost {
         )
     }
 
+    /// `textDocument/references` at `pos`; one request in flight per
+    /// document.
+    pub fn references(&mut self, uri: &str, pos: Position) -> Option<Ticket> {
+        let params = protocol::reference_params(uri, pos);
+        self.request(RequestKind::References, uri, params)
+    }
+
     pub fn refresh_handle(&self) -> RefreshHandle {
         RefreshHandle {
             client: self.ready_client().cloned(),
@@ -131,6 +142,29 @@ impl LspHost {
         for (uri, version) in stale {
             if self.semantic_tokens_full(&uri).is_some() {
                 self.tokens_asked.insert(uri, version);
+            }
+        }
+    }
+
+    /// Ask for the references to the alias of every BLOCKS document
+    /// whose current version has not been asked about yet. Once per
+    /// tick, like tokens.
+    pub(crate) fn request_stale_references(&mut self) {
+        if !self.is_ready() {
+            return;
+        }
+        let stale: Vec<(String, i32, Position)> = self
+            .reference_anchors
+            .iter()
+            .filter_map(|(uri, at)| {
+                let doc = self.docs.get(uri)?;
+                let fresh = self.references_asked.get(uri) == Some(&doc.version);
+                (!fresh).then(|| (uri.clone(), doc.version, doc.index.position_of(*at)))
+            })
+            .collect();
+        for (uri, version, pos) in stale {
+            if self.references(&uri, pos).is_some() {
+                self.references_asked.insert(uri, version);
             }
         }
     }
@@ -187,7 +221,9 @@ impl LspHost {
             self.inflight.remove(&slot);
         }
         let usable = match kind {
-            RequestKind::SemanticTokens => self.text_at(&uri, version).is_some(),
+            RequestKind::SemanticTokens | RequestKind::References => {
+                self.text_at(&uri, version).is_some()
+            }
             RequestKind::Completion | RequestKind::Hover => {
                 self.docs.get(&uri).map(|d| d.version) == Some(version)
             }
@@ -220,6 +256,16 @@ impl LspHost {
                     .semantic_tokens
                     .insert(uri.clone(), stamp.wrap(tokens));
             }
+            RequestKind::References => {
+                let ranges = protocol::parse_locations(value)
+                    .into_iter()
+                    .filter(|l: &Location| l.uri == uri)
+                    .map(|l| l.range)
+                    .collect();
+                self.results
+                    .references
+                    .insert(uri.clone(), stamp.wrap(ranges));
+            }
         }
     }
 
@@ -251,14 +297,15 @@ fn method(kind: RequestKind) -> &'static str {
         RequestKind::Completion => "textDocument/completion",
         RequestKind::Hover => "textDocument/hover",
         RequestKind::SemanticTokens => "textDocument/semanticTokens/full",
+        RequestKind::References => "textDocument/references",
     }
 }
 
 /// Completion and hover are about the cursor, so one request of each is
-/// enough app-wide; tokens are per document.
+/// enough app-wide; tokens and references are per document.
 fn slot_uri(kind: RequestKind, uri: &str) -> String {
     match kind {
-        RequestKind::SemanticTokens => uri.to_string(),
+        RequestKind::SemanticTokens | RequestKind::References => uri.to_string(),
         RequestKind::Completion | RequestKind::Hover => String::new(),
     }
 }
@@ -285,11 +332,13 @@ mod tests {
                 ("a".to_string(), stamped("a", Vec::new())),
                 ("b".to_string(), stamped("b", Vec::new())),
             ]),
+            references: HashMap::from([("a".to_string(), stamped("a", Vec::new()))]),
         };
         r.forget("a");
         assert!(r.completion.is_none());
         assert!(r.hover.is_some());
         assert!(!r.semantic_tokens.contains_key("a"));
+        assert!(r.references.is_empty());
         assert!(r.semantic_tokens.contains_key("b"));
         r.forget("b");
         assert!(r.hover.is_none());
@@ -301,6 +350,10 @@ mod tests {
         assert_eq!(host.completion("u", Position::new(0, 0)), None);
         assert_eq!(host.hover("u", Position::new(0, 0)), None);
         assert_eq!(host.semantic_tokens_full("u"), None);
+        assert_eq!(host.references("u", Position::new(0, 0)), None);
+        host.reference_anchors.insert("u".into(), 0);
+        host.request_stale_references();
+        assert!(host.references_asked.is_empty());
         // An empty handle is a silent no-op.
         host.refresh_handle().notify();
     }
@@ -308,6 +361,8 @@ mod tests {
     #[test]
     fn methods_and_slots_per_kind() {
         assert_eq!(method(RequestKind::Hover), "textDocument/hover");
+        assert_eq!(method(RequestKind::References), "textDocument/references");
+        assert_eq!(slot_uri(RequestKind::References, "u"), "u");
         assert_eq!(slot_uri(RequestKind::Completion, "u"), "");
         assert_eq!(slot_uri(RequestKind::SemanticTokens, "u"), "u");
     }

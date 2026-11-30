@@ -1,17 +1,15 @@
 //! The completion popup: what opens it, the keys it claims and what
-//! accepting types. DOC-view candidates come from `httui-lsp`
-//! (`doc_lsp`); BLOCKS-view edit fields, whose text isn't part of the
-//! synced note, still build their own (`blocks_edit`). Also home of the
-//! DB run-confirm appliers, which share the action group.
+//! accepting types. Candidates come from `httui-lsp` (`lsp_popup`), for
+//! DOC block bodies and BLOCKS fields alike. Also home of the DB
+//! run-confirm appliers, which share the action group.
 
 use crate::app::{App, StatusKind};
 use crate::input::action::Action;
 
-mod blocks_edit;
-mod doc_lsp;
-use blocks_edit::{blocks_edit_completion_active, rebuild_completion_popup_blocks_edit};
-pub use doc_lsp::LspCompletion;
-pub(crate) use doc_lsp::{on_completion_reply, refresh_open_popup};
+mod lsp_popup;
+mod spot;
+pub use lsp_popup::LspCompletion;
+pub(crate) use lsp_popup::{on_completion_reply, refresh_open_popup};
 
 /// Map a key event to a `CompletionPopup*` action, or `None` if the
 /// key isn't one the popup wants to claim. Caller (the dispatcher)
@@ -49,14 +47,8 @@ pub(crate) fn force_open_completion_popup(app: &mut App) {
 }
 
 /// Shared body of both triggers; `allow_empty_prefix` is the manual one.
-/// A BLOCKS-view EDIT buffer redirects the document to the field's
-/// sub-doc, so it takes its own path.
 pub(crate) fn rebuild_completion_popup(app: &mut App, allow_empty_prefix: bool) {
-    if blocks_edit_completion_active(app) {
-        rebuild_completion_popup_blocks_edit(app, allow_empty_prefix);
-    } else {
-        doc_lsp::rebuild(app, allow_empty_prefix);
-    }
+    lsp_popup::rebuild(app, allow_empty_prefix);
 }
 
 /// `y` (or `Enter`) inside the run-confirm modal — close the

@@ -77,6 +77,7 @@ fn walk(
                     pane,
                     is_focused,
                     &mut ctx.blocks,
+                    ctx.lsp,
                 ),
                 AppView::Doc => render_doc_leaf(frame, area, pane, is_focused, ctx),
             }

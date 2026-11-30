@@ -8,23 +8,30 @@
 //!   [`AppEvent::Lsp`](crate::event::AppEvent::Lsp) and is folded in by
 //!   [`handle_event`].
 //! - [`sync_documents`] mirrors every note shown in a pane as one LSP
-//!   document (full sync), once per main-loop iteration.
+//!   document (full sync), once per main-loop iteration, plus, for each
+//!   file a BLOCKS pane shows a block of, the note as that pane shows
+//!   it, under its own URI ([`blocks`], [`blocks_doc`]).
 //! - Positions: a buffer [`Cursor`](crate::buffer::Cursor) maps to a
-//!   char offset in [`Document::source_text`](crate::buffer::Document::source_text)
-//!   and from there to an LSP [`Position`] through the synced
-//!   document's [`LineIndex`] (see [`cursor_target`]).
+//!   char offset in [`Document::source_text`](crate::buffer::Document::source_text),
+//!   a BLOCKS field caret to one in its pane's document, and from there
+//!   to an LSP [`Position`] through the synced document's
+//!   [`LineIndex`] (see [`cursor_target`]).
 //! - Requests ([`LspHost::completion`], [`LspHost::hover`],
-//!   [`LspHost::semantic_tokens_full`]) are stamped with the document
-//!   version and land in [`LspHost::results`]. Completion and hover
-//!   replies for an older version are dropped; token replies are kept
-//!   while [`LspHost::text_at`] still holds the text they describe.
+//!   [`LspHost::semantic_tokens_full`], [`LspHost::references`]) are
+//!   stamped with the document version and land in
+//!   [`LspHost::results`]. Completion and hover replies for an older
+//!   version are dropped; token and reference replies are kept while
+//!   [`LspHost::text_at`] still holds the text they describe.
 //!   Tokens are asked for on the tick after a document changes and
-//!   after `httui/refresh`.
+//!   after `httui/refresh`; the references to a BLOCKS block's alias
+//!   on the tick after its document changes.
 
 // The request API and the decoded replies exist for the editor features
 // built on this client; the ones without a caller yet still compile.
 #![allow(dead_code)]
 
+pub mod blocks;
+pub mod blocks_doc;
 mod cursor;
 pub mod diagnostics;
 mod host;
@@ -37,6 +44,8 @@ mod seed;
 mod sync;
 pub mod uri;
 
+#[cfg(all(test, unix))]
+mod blocks_tests;
 #[cfg(all(test, unix))]
 mod completion_flow_tests;
 #[cfg(all(test, unix))]
@@ -65,7 +74,7 @@ pub use hover::{show_hover, HoverPopup};
 #[allow(unused_imports)]
 pub use position::{LineIndex, Position, Range};
 #[allow(unused_imports)]
-pub use protocol::{CompletionItem, Hover, Legend, SemanticToken};
+pub use protocol::{CompletionItem, Hover, Legend, Location, SemanticToken};
 #[allow(unused_imports)]
 pub use requests::{refresh_after, LspResults, RefreshHandle, Stamped};
 #[allow(unused_imports)]
@@ -79,6 +88,7 @@ pub enum RequestKind {
     Completion,
     Hover,
     SemanticTokens,
+    References,
 }
 
 /// Language-server traffic routed through the main loop. `generation`
@@ -168,6 +178,7 @@ pub fn on_tick(app: &mut App) {
     let effect = app.lsp.on_tick();
     apply(app, effect);
     app.lsp.request_stale_tokens();
+    app.lsp.request_stale_references();
 }
 
 fn apply(app: &mut App, effect: Effect) {

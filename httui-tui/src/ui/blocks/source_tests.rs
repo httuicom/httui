@@ -209,3 +209,23 @@ fn an_unmarked_line_is_one_span_in_the_base_style() {
     m.push(0, 0, 1, Style::default().fg(Color::Blue));
     assert!(source_line(Some(&m), 0, "", base).spans.is_empty());
 }
+
+#[test]
+fn a_windowed_line_shifts_its_marks() {
+    let mut m = BlockMarks::default();
+    m.push(0, 3, 5, Style::default().fg(Color::Blue));
+    let l = source_line_from(Some(&m), 0, 2, "cdefg", Style::default());
+    let runs: Vec<_> = l
+        .spans
+        .iter()
+        .map(|s| (s.content.to_string(), s.style.fg))
+        .collect();
+    assert_eq!(
+        runs,
+        [
+            ("c".to_string(), None),
+            ("de".to_string(), Some(Color::Blue)),
+            ("fg".to_string(), None)
+        ]
+    );
+}

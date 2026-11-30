@@ -126,6 +126,10 @@ pub struct LspHost {
     pub(super) hover_wait: Option<HoverWait>,
     /// Per document, the version whose tokens were last asked for.
     pub(super) tokens_asked: HashMap<String, i32>,
+    /// Per BLOCKS document, the char offset of its block's alias in the
+    /// synced text, and the version references were last asked for.
+    pub(super) reference_anchors: HashMap<String, usize>,
+    pub(super) references_asked: HashMap<String, i32>,
     /// Bumped by every `httui/refresh` sent; `refreshes_seen` is the
     /// count the token requests last caught up with.
     pub(super) refreshes: Arc<AtomicU64>,
@@ -152,6 +156,8 @@ impl Default for LspHost {
             inflight: HashMap::new(),
             hover_wait: None,
             tokens_asked: HashMap::new(),
+            reference_anchors: HashMap::new(),
+            references_asked: HashMap::new(),
             refreshes: Arc::new(AtomicU64::new(0)),
             refreshes_seen: 0,
             crashes: 0,
@@ -392,6 +398,8 @@ impl LspHost {
         self.diagnostics.clear();
         self.results = LspResults::default();
         self.tokens_asked.clear();
+        self.reference_anchors.clear();
+        self.references_asked.clear();
         for (_, (_, task)) in self.inflight.drain() {
             task.abort();
         }

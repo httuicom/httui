@@ -11,8 +11,6 @@
 //!   shared infrastructure (transient status, query-cancel, the SQL
 //!   completion popup) keeps working, then `standard::resolve` decodes
 //!   the key and `apply_action` runs it.
-//!
-//! Introduced by tui-V1 / fase 2 p5.
 
 use crossterm::event::KeyEvent;
 
@@ -87,13 +85,15 @@ pub(crate) fn route_standard(app: &mut App, key: KeyEvent) {
     // BLOCKS-NAV chords (`r` / `.`) bind to dedicated actions
     // (`BlocksRunFocused`, `BlocksCancelRun`) so they appear in
     // Settings → Keymaps without shadowing standard typing in DOC.
-    // Outside BLOCKS view we drop them here so the keystroke falls
-    // back to the printable-char fallback (`r` types `r`, `.` types `.`).
+    // Wherever the user is typing instead (DOC, a form, an open BLOCKS
+    // field) we drop them here so the keystroke falls back to the
+    // printable-char fallback (`r` types `r`, `.` types `.`).
     // The rewritten keystroke takes the regular path below so it joins
     // the undo group and refreshes completion like any typed char.
-    let action = if matches!(action, Action::BlocksRunFocused | Action::BlocksCancelRun)
-        && (in_form || !matches!(app.view(), crate::app::AppView::Blocks))
-    {
+    let typing = in_form
+        || !matches!(app.view(), crate::app::AppView::Blocks)
+        || app.active_pane().is_some_and(|p| p.block_edit.is_some());
+    let action = if matches!(action, Action::BlocksRunFocused | Action::BlocksCancelRun) && typing {
         match crate::input::keynorm::typed_char(key) {
             Some(c) => Action::InsertChar(c),
             None => return,
@@ -138,7 +138,7 @@ pub(crate) fn route_standard(app: &mut App, key: KeyEvent) {
         action
     };
 
-    // Undo-group snapshot policy (tui-V1 / fase 4 p2). Runs once per
+    // Undo-group snapshot policy. Runs once per
     // keystroke BEFORE any dispatch so the snapshot captures the
     // pre-edit document; it covers every path below (incl. the
     // anchor-collapse branch). It only ever resets the group for
@@ -149,7 +149,7 @@ pub(crate) fn route_standard(app: &mut App, key: KeyEvent) {
     // Standard-mode selection / clipboard family is handled by the
     // dedicated (fully-covered) `standard_sel` module, with a real
     // clipboard injected here. The vim path never reaches this — it
-    // never decodes into these `Action`s — so Cenário 2 is untouched.
+    // never decodes into these `Action`s — so vim stays untouched.
     let action_for_refresh = action;
     match action {
         Action::SelectExtend(_)
@@ -453,8 +453,8 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn standard_ctrl_s_resets_undo_group_so_post_save_undoes_alone() {
-        // tui-V1 / fase 4 p3 — harden Ctrl+S: WriteFile is a
-        // non-textual action, so `maybe_snapshot` resets edit_group.
+        // WriteFile is a non-textual action, so `maybe_snapshot`
+        // resets edit_group.
         // Type, save, type again → one Ctrl+Z undoes ONLY the
         // post-save run (the save split the undo group); the file is
         // saved (dirty cleared) in between.
@@ -494,7 +494,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn standard_shift_arrow_starts_a_selection() {
-        // fase 3 p2: first Shift+arrow seeds the anchor at the
+        // The first Shift+arrow seeds the anchor at the
         // pre-move caret and advances the caret (moving end).
         let (mut app, _d, _v) = app_with_note(EditorMode::Standard).await;
         let before = app.document().unwrap().cursor();
@@ -534,8 +534,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn standard_plain_arrow_without_selection_is_unchanged() {
-        // No anchor → behaves exactly like before fase 3 (no-op on
-        // the anchor, normal move).
+        // No anchor → a plain move (no-op on the anchor).
         let (mut app, _d, _v) = app_with_note(EditorMode::Standard).await;
         let before = app.document().unwrap().cursor();
         route(&mut app, key(KeyCode::Right));
@@ -558,7 +557,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn standard_esc_cancels_a_running_query() {
-        // fase 3 p3: query-cancel moved off Ctrl+C onto Esc.
+        // Standard cancels a running query with Esc, not Ctrl+C.
         let (mut app, _d, _v) = app_with_note(EditorMode::Standard).await;
         let rq = fake_running_query();
         let token = rq.cancel.clone();
@@ -656,7 +655,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn standard_ctrl_v_routes_to_paste_without_panicking() {
-        // fase 3 p4: Ctrl+V decodes to PasteSystem and reaches the
+        // Ctrl+V decodes to PasteSystem and reaches the
         // standard_sel paste path. Through `route` the real clipboard
         // is used (headless CI → empty/err → no-op). Deterministic
         // invariant: routing works, nothing panics, the doc is only
@@ -681,7 +680,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn standard_undo_rewinds_a_whole_typed_word_not_one_char() {
-        // Cenário 1 passo 6: typing "abc" then Ctrl+Z must restore the
+        // Typing "abc" then Ctrl+Z must restore the
         // ORIGINAL doc (one undo group for the whole run), not peel a
         // single char.
         let (mut app, _d, _v) = app_with_note(EditorMode::Standard).await;
@@ -750,10 +749,9 @@ mod tests {
     async fn standard_redo_restores_via_ctrl_y() {
         // Type → undo → redo round-trip. The fixture seeds "abc\n", so
         // type a string that is NOT a substring of the seed to tell
-        // typed-vs-undone apart. Redo is `Ctrl+Y` — the old
-        // `Ctrl+Shift+Z` alias was dropped in tui-V03: a chord matcher
-        // ignores Shift on letter keys, so `ctrl+shift+z` is
-        // indistinguishable from `ctrl+z` (undo).
+        // typed-vs-undone apart. Redo is `Ctrl+Y`, not `Ctrl+Shift+Z`:
+        // a chord matcher ignores Shift on letter keys, so
+        // `ctrl+shift+z` is indistinguishable from `ctrl+z` (undo).
         let (mut app, _d, _v) = app_with_note(EditorMode::Standard).await;
         let original = app.document().unwrap().to_markdown();
         type_str(&mut app, "ZZZ");
@@ -848,8 +846,7 @@ mod tests {
     // tests; here we only exercise the route helper's wiring and its
     // malformed-config fallback. `app_with_note` builds the app from
     // `Config::default()`, so the toggle key is `alt+m` in every test
-    // below — the runtime default since tui-V03 keymap fase 4 (the
-    // earlier `f2` was rejected on UX grounds).
+    // below — the runtime default (F-keys aren't default chords).
 
     #[test]
     fn is_toggle_chord_matches_the_configured_chord() {

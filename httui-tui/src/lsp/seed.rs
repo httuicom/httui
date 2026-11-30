@@ -3,6 +3,7 @@
 
 use super::diagnostics::Diagnostic;
 use super::host::LspHost;
+use super::position::Range;
 use super::protocol::SemanticToken;
 use super::requests::Stamped;
 
@@ -23,6 +24,17 @@ impl LspHost {
         self.results
             .semantic_tokens
             .insert(uri.to_string(), stamped);
+    }
+
+    /// Reference ranges the server sent for `uri` at `version`.
+    pub(crate) fn seed_references(&mut self, uri: &str, version: i32, ranges: Vec<Range>) {
+        let stamped = Stamped {
+            ticket: 0,
+            uri: uri.to_string(),
+            version,
+            value: ranges,
+        };
+        self.results.references.insert(uri.to_string(), stamped);
     }
 
     /// Diagnostics the server published for `uri` at `version`.

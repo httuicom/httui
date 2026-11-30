@@ -82,7 +82,7 @@ pub(crate) fn commit_edit(app: &mut App) {
     let Some(draft) = pane.block_draft.as_mut() else {
         return;
     };
-    write_field(draft, &edit.field, edit.current_text());
+    draft.set_field(&edit.field, edit.current_text());
     // Restore vim NORMAL on the (now hidden) field so the next Enter
     // doesn't land in stale Insert state.
     app.vim.enter_normal();
@@ -230,7 +230,7 @@ pub(crate) fn sync_edit_to_doc_in_memory(app: &mut App) {
     let Some(draft) = app.active_pane_mut().and_then(|p| p.block_draft.as_mut()) else {
         return;
     };
-    write_field(draft, &field, text);
+    draft.set_field(&field, text);
     // Mirror into pane.document so apply_run_block sees the new
     // text — it reads the segment's params directly. The block's `raw`
     // rope stays stale (no re-serialize mid-edit) but the executor
@@ -255,21 +255,6 @@ pub(crate) fn sync_edit_to_doc_in_memory(app: &mut App) {
     if let Some(b) = doc.block_at_mut(idx) {
         if let Some(obj) = b.params.as_object_mut() {
             obj.insert(field_key.to_string(), value);
-        }
-    }
-}
-
-/// Store `value` in the draft slot `field` points at.
-fn write_field(draft: &mut BlockDraft, field: &EditField, value: String) {
-    match field {
-        EditField::HttpUrl => draft.set_url(value),
-        EditField::HttpBody => draft.set_body(value),
-        EditField::DbQuery => draft.set_query(value),
-        EditField::ShellCommand => draft.set_command(value),
-        f => {
-            if let Some((list, row, col)) = f.kv_cell() {
-                draft.set_kv(list, row, col, value);
-            }
         }
     }
 }
@@ -342,19 +327,8 @@ pub(crate) fn field_for_focus(app: &App) -> Option<EditField> {
 /// yet (every caller hydrates first, but the empty default keeps the
 /// function total).
 pub(crate) fn current_field_value(app: &App, field: &EditField) -> Option<String> {
-    let pane = app.active_pane()?;
-    let draft = pane.block_draft.as_ref()?;
-    let out = match field {
-        EditField::HttpUrl => draft.url().to_string(),
-        EditField::HttpBody => draft.body().to_string(),
-        EditField::DbQuery => draft.query().to_string(),
-        EditField::ShellCommand => draft.command().to_string(),
-        f => {
-            let (list, row, col) = f.kv_cell()?;
-            draft.kv_at(list, row, col).to_string()
-        }
-    };
-    Some(out)
+    let draft = app.active_pane()?.block_draft.as_ref()?;
+    Some(draft.field(field).to_string())
 }
 
 /// First-edit lazy: build a `BlockDraft` from the on-disk parse of

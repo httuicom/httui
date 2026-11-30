@@ -1,11 +1,11 @@
-//! Ref hover in DOC view: `K` / `Alt+K` asks the server about the
-//! cursor, and the reply opens the popup only while it still describes
-//! what is under the cursor.
+//! Hover: `K` / `Alt+K` asks the server about what the focused pane
+//! points at (see [`cursor_target`]), and the reply opens the popup only
+//! while it still describes that spot.
 
 use super::host::LspStatus;
 use super::position::Position;
 use super::{cursor_target, request_hover, Ticket};
-use crate::app::{App, StatusKind};
+use crate::app::{App, AppView, StatusKind};
 use crate::buffer::Cursor;
 use crate::modal::Modal;
 
@@ -23,8 +23,9 @@ pub struct HoverWait {
 pub struct HoverPopup {
     /// Markdown as the server sent it.
     pub markdown: String,
-    /// Segment under the cursor; the popup falls back to anchoring on it
-    /// when the caret cell is off screen.
+    /// Segment under a DOC cursor; the popup falls back to anchoring on
+    /// it when the caret cell is off screen. BLOCKS anchors on the block
+    /// header instead, so it's 0 there.
     pub segment_idx: usize,
 }
 
@@ -95,7 +96,11 @@ pub(super) fn on_reply(app: &mut App, ticket: Ticket, error: Option<String>) {
 }
 
 fn cursor_segment(app: &App) -> Option<usize> {
-    match app.active_pane()?.document.as_ref()?.cursor() {
+    let pane = app.active_pane()?;
+    if pane.view == AppView::Blocks {
+        return Some(0);
+    }
+    match pane.document.as_ref()?.cursor() {
         Cursor::InProse { segment_idx, .. } | Cursor::InBlock { segment_idx, .. } => {
             Some(segment_idx)
         }

@@ -1,15 +1,15 @@
-//! Cross-block usage footer for BLOCKS view.
-//!
-//! For each captured ref the focused block exposes (alias + dot path),
-//! shows where other blocks in the vault consume it. Shape per line:
+//! "Used by" footer of a BLOCKS card: where the focused block's alias
+//! is referenced, from `textDocument/references` at that alias in the
+//! pane's document (see [`crate::lsp::blocks`]). A block can only
+//! reference blocks above it in the same note, so the consumers are
+//! lines of that note. Shape per line:
 //!
 //! ```text
-//! ↓ {path} = {short_value} used by {file:line} · {file:line} · +N more
+//! ↓ {path} = {short_value} used by L{line} · L{line} · +N more
 //! ```
 //!
-//! The footer is rendered as N lines (one per ref path, capped). When
-//! no consumer is found, `compute_footer_lines` returns an empty vec
-//! and the caller drops the layout slot — empty rail never paints.
+//! One line per ref path, capped. Without consumers (or before the
+//! server answered) there are no lines and the caller drops the slot.
 
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
@@ -19,10 +19,11 @@ use ratatui::{
     Frame,
 };
 use std::collections::BTreeMap;
-use std::path::Path;
 
 use super::view::ParsedView;
-use crate::app::{BlockMeta, FileBlocks};
+use crate::lsp::blocks_doc::BlocksDoc;
+use crate::lsp::LspHost;
+use crate::ui::blocks::source::Remap;
 
 pub(super) struct UsageLine {
     /// Sub-path on the captured value (e.g. `body.id`). Empty when
@@ -31,54 +32,46 @@ pub(super) struct UsageLine {
     /// Short scalar from the cached result; `None` if the block hasn't
     /// run yet or the path can't be resolved.
     pub value: Option<String>,
-    /// Consumers as `basename:line`. Caller-capped.
-    pub consumers: Vec<String>,
+    /// 1-based note lines of the consumers, ascending.
+    pub consumers: Vec<usize>,
 }
 
 const MAX_PATHS: usize = 3;
 const MAX_CONSUMERS: usize = 3;
 const VALUE_MAX_CHARS: usize = 32;
 
+/// The footer for the pane document `source` (URI and document), from
+/// the references the server last sent for it.
 pub(super) fn compute_footer_lines(
-    vault: &Path,
-    file: &FileBlocks,
-    block: &BlockMeta,
+    source: Option<&(String, BlocksDoc)>,
+    lsp: &LspHost,
     parsed: &ParsedView,
 ) -> Vec<UsageLine> {
-    let alias = match block.alias.as_deref() {
-        Some(a) if !a.trim().is_empty() => a.trim(),
-        _ => return Vec::new(),
+    let Some((uri, doc)) = source else {
+        return Vec::new();
     };
-    let entries = match httui_core::var_uses::grep_var_uses(&vault.to_string_lossy(), alias) {
-        Ok(e) => e,
-        Err(_) => return Vec::new(),
+    let Some(stamped) = lsp.results().references.get(uri) else {
+        return Vec::new();
     };
-
-    let own_file = file.path.to_string_lossy().replace('\\', "/");
-    let _ = block.line_start;
-
-    let mut grouped: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for entry in entries {
-        // Filter own file entirely — same-file refs are rarely useful
-        // and the V1 line-range filter would need a re-parse to know
-        // the block's end line.
-        if entry.file_path == own_file {
+    let Some(old) = lsp.text_at(uri, stamped.version) else {
+        return Vec::new();
+    };
+    let map = Remap::new(old, &doc.text);
+    let mut grouped: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for range in &stamped.value {
+        let Some((start, end)) = map.range(range.start, range.end) else {
             continue;
-        }
-        let paths = extract_ref_paths(&entry.snippet, alias);
-        if paths.is_empty() {
-            continue;
-        }
-        let consumer = format!("{}:{}", short_path(&entry.file_path), entry.line);
-        for p in paths {
-            grouped.entry(p).or_default().push(consumer.clone());
-        }
+        };
+        let (line, path) = consumer(&doc.text, start, end);
+        grouped
+            .entry(path)
+            .or_default()
+            .push(doc.disk_line(line) + 1);
     }
-
     let mut out: Vec<UsageLine> = grouped
         .into_iter()
         .map(|(path, mut consumers)| {
-            consumers.sort();
+            consumers.sort_unstable();
             consumers.dedup();
             UsageLine {
                 value: resolve_value(parsed.cached_json.as_ref(), &path),
@@ -89,6 +82,25 @@ pub(super) fn compute_footer_lines(
         .collect();
     out.truncate(MAX_PATHS);
     out
+}
+
+/// Line of the reference whose alias token spans chars `start..end` of
+/// `text`, and the path written after the alias (`body.id` in
+/// `{{alias.body.id}}`, empty for `{{alias}}`).
+fn consumer(text: &str, start: usize, end: usize) -> (usize, String) {
+    let byte = |n: usize| text.char_indices().nth(n).map_or(text.len(), |(i, _)| i);
+    let line = text[..byte(start)].matches('\n').count();
+    let rest = &text[byte(end)..];
+    let path = match rest.strip_prefix('.') {
+        Some(tail) => {
+            let stop = tail
+                .find(|c: char| c == '}' || c == '\n' || c.is_whitespace())
+                .unwrap_or(tail.len());
+            tail[..stop].to_string()
+        }
+        None => String::new(),
+    };
+    (line, path)
 }
 
 pub(super) fn render_block_usage_footer(frame: &mut Frame, area: Rect, lines: &[UsageLine]) {
@@ -125,8 +137,13 @@ pub(super) fn render_block_usage_footer(frame: &mut Frame, area: Rect, lines: &[
                 Style::default().fg(crate::ui::palette::muted()),
             ));
         }
-        let shown_count = ul.consumers.len().min(MAX_CONSUMERS);
-        let mut joined = ul.consumers[..shown_count].join(" · ");
+        let shown: Vec<String> = ul
+            .consumers
+            .iter()
+            .take(MAX_CONSUMERS)
+            .map(|line| format!("L{line}"))
+            .collect();
+        let mut joined = shown.join(" · ");
         if ul.consumers.len() > MAX_CONSUMERS {
             joined.push_str(&format!(" · +{} more", ul.consumers.len() - MAX_CONSUMERS));
         }
@@ -139,40 +156,14 @@ pub(super) fn render_block_usage_footer(frame: &mut Frame, area: Rect, lines: &[
     }
 }
 
-/// Scan a line for `{{alias}}` (path "") and `{{alias.<path>}}` and
-/// return the path component (or empty string for the plain form).
-fn extract_ref_paths(snippet: &str, alias: &str) -> Vec<String> {
-    let needle = format!("{{{{{alias}");
-    let mut paths = Vec::new();
-    let mut i = 0usize;
-    while i < snippet.len() {
-        let Some(rel) = snippet[i..].find(&needle) else {
-            break;
-        };
-        let after = i + rel + needle.len();
-        let rest = &snippet[after..];
-        if rest.starts_with("}}") {
-            paths.push(String::new());
-            i = after + 2;
-            continue;
-        }
-        if rest.starts_with('.') {
-            if let Some(end) = rest.find("}}") {
-                let path = &rest[1..end];
-                paths.push(path.to_string());
-                i = after + end + 2;
-                continue;
-            }
-        }
-        // Either a longer alias prefix (e.g. matching "API" inside
-        // "API_BASE") or an unterminated brace — skip past the prefix.
-        i = after;
-    }
-    paths
-}
-
+/// The value at `path` in the cached result. A leading `response`
+/// segment names the result itself, as refs write it.
 fn resolve_value(json: Option<&serde_json::Value>, path: &str) -> Option<String> {
     let mut cur = json?;
+    let path = path
+        .strip_prefix("response")
+        .filter(|rest| rest.is_empty() || rest.starts_with('.'))
+        .map_or(path, |rest| rest.trim_start_matches('.'));
     if !path.is_empty() {
         for seg in path.split('.') {
             cur = cur.get(seg)?;
@@ -195,239 +186,6 @@ fn short_value(v: &serde_json::Value) -> String {
     }
 }
 
-fn short_path(rel: &str) -> String {
-    rel.rsplit_once('/')
-        .map(|(_, b)| b.to_string())
-        .unwrap_or_else(|| rel.to_string())
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use ratatui::backend::TestBackend;
-    use ratatui::Terminal;
-    use serde_json::json;
-    use std::fs;
-    use std::path::PathBuf;
-
-    struct TempVault {
-        path: PathBuf,
-    }
-
-    impl TempVault {
-        fn new(label: &str) -> Self {
-            let path = std::env::temp_dir()
-                .join("httui-blocks-footer")
-                .join(format!("{label}-{}", std::process::id()));
-            let _ = fs::remove_dir_all(&path);
-            fs::create_dir_all(&path).unwrap();
-            Self { path }
-        }
-        fn write(&self, rel: &str, content: &str) {
-            let p = self.path.join(rel);
-            if let Some(parent) = p.parent() {
-                fs::create_dir_all(parent).unwrap();
-            }
-            fs::write(&p, content).unwrap();
-        }
-    }
-
-    impl Drop for TempVault {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.path);
-        }
-    }
-
-    fn block(alias: &str) -> BlockMeta {
-        BlockMeta {
-            block_type: "http".into(),
-            alias: Some(alias.into()),
-            line_start: 0,
-            method: None,
-        }
-    }
-
-    fn file(rel: &str) -> FileBlocks {
-        FileBlocks {
-            path: PathBuf::from(rel),
-            display: rel.into(),
-            blocks: Vec::new(),
-        }
-    }
-
-    fn parsed_with_json(json: Option<serde_json::Value>) -> ParsedView {
-        let mut v = ParsedView::empty();
-        v.cached_json = json;
-        v
-    }
-
-    #[test]
-    fn no_alias_yields_no_lines() {
-        let v = TempVault::new("no-alias");
-        v.write("a.md", "consumer: {{whatever.body}}");
-        let mut b = block("ignored");
-        b.alias = None;
-        let lines = compute_footer_lines(&v.path, &file("self.md"), &b, &ParsedView::empty());
-        assert!(lines.is_empty());
-    }
-
-    #[test]
-    fn no_consumers_yields_no_lines() {
-        let v = TempVault::new("none");
-        v.write("a.md", "totally unrelated content");
-        let lines = compute_footer_lines(
-            &v.path,
-            &file("self.md"),
-            &block("createUser"),
-            &ParsedView::empty(),
-        );
-        assert!(lines.is_empty());
-    }
-
-    #[test]
-    fn excludes_refs_inside_own_file() {
-        let v = TempVault::new("self");
-        v.write(
-            "self.md",
-            "{{createUser.body.id}}\nfiller\n{{createUser}}\n",
-        );
-        let lines = compute_footer_lines(
-            &v.path,
-            &file("self.md"),
-            &block("createUser"),
-            &ParsedView::empty(),
-        );
-        assert!(lines.is_empty());
-    }
-
-    #[test]
-    fn groups_consumers_by_ref_path() {
-        let v = TempVault::new("group");
-        v.write(
-            "audit.md",
-            "INSERT INTO log SELECT {{createUser.body.id}}\n",
-        );
-        v.write(
-            "route.md",
-            "PATCH /users/{{createUser.body.id}}\nDELETE /sess/{{createUser.body.session_id}}\n",
-        );
-        let lines = compute_footer_lines(
-            &v.path,
-            &file("self.md"),
-            &block("createUser"),
-            &parsed_with_json(Some(json!({
-                "body": {"id": "usr_abc123", "session_id": "ses_xyz"}
-            }))),
-        );
-        assert_eq!(lines.len(), 2);
-        let by_path: BTreeMap<&str, &UsageLine> =
-            lines.iter().map(|u| (u.path.as_str(), u)).collect();
-        let id = by_path.get("body.id").expect("body.id line");
-        assert_eq!(id.consumers.len(), 2);
-        assert!(id.consumers.iter().any(|c| c.starts_with("audit.md:")));
-        assert!(id.consumers.iter().any(|c| c.starts_with("route.md:")));
-        assert_eq!(id.value.as_deref(), Some("usr_abc123"));
-        let sid = by_path.get("body.session_id").expect("session_id line");
-        assert_eq!(sid.value.as_deref(), Some("ses_xyz"));
-    }
-
-    #[test]
-    fn caps_paths_at_three() {
-        let v = TempVault::new("cap-paths");
-        v.write("u.md", "{{a.p1}} {{a.p2}}\n{{a.p3}}\n{{a.p4}}\n{{a.p5}}\n");
-        let lines =
-            compute_footer_lines(&v.path, &file("self.md"), &block("a"), &ParsedView::empty());
-        assert_eq!(lines.len(), MAX_PATHS);
-    }
-
-    #[test]
-    fn extract_ref_paths_handles_plain_and_dotted() {
-        let paths = extract_ref_paths("x {{api}} y {{api.body.id}} z {{api.body}}", "api");
-        assert_eq!(paths, vec!["", "body.id", "body"]);
-    }
-
-    #[test]
-    fn extract_ref_paths_skips_longer_alias_prefix() {
-        // {{API_BASE}} is NOT a use of `{{API}}` — extractor must not
-        // capture it as path "_BASE".
-        let paths = extract_ref_paths("{{API_BASE}}/users {{API.body}}", "API");
-        assert_eq!(paths, vec!["body".to_string()]);
-    }
-
-    #[test]
-    fn resolve_value_navigates_dot_path() {
-        let json = json!({"body": {"id": "abc", "n": 7}});
-        assert_eq!(resolve_value(Some(&json), "body.id"), Some("abc".into()));
-        assert_eq!(resolve_value(Some(&json), "body.n"), Some("7".into()));
-        assert_eq!(resolve_value(Some(&json), "missing"), None);
-        assert_eq!(resolve_value(None, "body"), None);
-    }
-
-    #[test]
-    fn resolve_value_truncates_long_strings() {
-        let long = "x".repeat(VALUE_MAX_CHARS + 20);
-        let json = json!({"v": long});
-        let v = resolve_value(Some(&json), "v").unwrap();
-        assert!(v.ends_with('…'));
-        assert_eq!(v.chars().count(), VALUE_MAX_CHARS + 1);
-    }
-
-    #[test]
-    fn short_path_strips_directory_prefix() {
-        assert_eq!(short_path("dir/sub/note.md"), "note.md");
-        assert_eq!(short_path("note.md"), "note.md");
-    }
-
-    fn render(lines: &[UsageLine], w: u16, h: u16) -> String {
-        let backend = TestBackend::new(w, h);
-        let mut terminal = Terminal::new(backend).unwrap();
-        terminal
-            .draw(|f| {
-                render_block_usage_footer(f, Rect::new(0, 0, w, h), lines);
-            })
-            .unwrap();
-        let buf = terminal.backend().buffer().clone();
-        (0..h)
-            .map(|y| {
-                let line: String = (0..w)
-                    .map(|x| buf.cell((x, y)).unwrap().symbol().to_string())
-                    .collect();
-                line.trim_end().to_string()
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
-
-    #[test]
-    fn renders_arrow_path_value_and_consumers() {
-        let lines = vec![UsageLine {
-            path: "body.id".into(),
-            value: Some("usr_abc123".into()),
-            consumers: vec!["audit.md:5".into(), "route.md:12".into()],
-        }];
-        let text = render(&lines, 80, 1);
-        assert!(text.contains("↓"));
-        assert!(text.contains("body.id"));
-        assert!(text.contains("usr_abc123"));
-        assert!(text.contains("used by"));
-        assert!(text.contains("audit.md:5"));
-        assert!(text.contains("route.md:12"));
-    }
-
-    #[test]
-    fn renders_plus_more_when_consumers_exceed_cap() {
-        let lines = vec![UsageLine {
-            path: "id".into(),
-            value: None,
-            consumers: (1..=5).map(|i| format!("f{i}.md:1")).collect(),
-        }];
-        let text = render(&lines, 80, 1);
-        assert!(text.contains("+2 more"));
-    }
-
-    #[test]
-    fn empty_lines_paints_nothing() {
-        let text = render(&[], 40, 1);
-        assert_eq!(text.trim(), "");
-    }
-}
+#[path = "footer_tests.rs"]
+mod tests;

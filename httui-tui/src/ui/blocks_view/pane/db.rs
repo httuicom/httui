@@ -38,13 +38,11 @@ pub(super) fn render_db_regions(
             let query_caret = render_multiline_region(
                 frame,
                 parts[1],
-                block_type,
-                region == 1,
+                EditField::DbQuery,
+                &parsed.marks,
                 &parsed.body,
                 "(empty query)",
                 pane,
-                pane_focused,
-                |f| matches!(f, EditField::DbQuery),
                 visual_overlay,
             );
             if let Some(cell) = query_caret {

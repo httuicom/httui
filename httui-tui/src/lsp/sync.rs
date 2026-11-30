@@ -1,6 +1,6 @@
 //! Mirror the notes shown in panes as LSP documents.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 
 use super::host::{LspHost, OpenDoc, TEXT_HISTORY};
@@ -43,15 +43,26 @@ fn pane_documents(app: &App) -> Vec<(String, &Document)> {
 /// newly shown note, `didChange` (full text) for an edited one,
 /// `didClose` for one no pane holds anymore. Called once per main-loop
 /// iteration, so a burst of edits handled together costs one change.
+///
+/// BLOCKS panes add the documents of the blocks they show (see
+/// [`super::blocks`]), each with the offset of its alias, where the
+/// "used by" footer asks for references.
 pub fn sync_documents(app: &mut App) {
     if !app.lsp.is_ready() {
         return;
     }
-    let desired: Vec<(String, String)> = pane_documents(app)
+    let blocks = super::blocks::documents(app);
+    let anchors: HashMap<String, usize> = blocks
+        .iter()
+        .filter_map(|(uri, doc)| doc.alias.map(|at| (uri.clone(), at)))
+        .collect();
+    let mut desired: Vec<(String, String)> = pane_documents(app)
         .into_iter()
         .map(|(uri, doc)| (uri, doc.source_text()))
         .collect();
+    desired.extend(blocks.into_iter().map(|(uri, doc)| (uri, doc.text)));
     app.lsp.apply_sync(desired);
+    app.lsp.reference_anchors = anchors;
 }
 
 impl LspHost {
@@ -90,6 +101,7 @@ impl LspHost {
         for uri in closed {
             self.docs.remove(&uri);
             self.tokens_asked.remove(&uri);
+            self.references_asked.remove(&uri);
             self.diagnostics.remove(&uri);
             self.forget_results(&uri);
             let _ = client.notify("textDocument/didClose", protocol::did_close(&uri));

@@ -82,6 +82,7 @@ pub fn initialize_params(root_uri: Option<&str>) -> Value {
                     "dynamicRegistration": false,
                     "contentFormat": ["markdown", "plaintext"]
                 },
+                "references": { "dynamicRegistration": false },
                 "publishDiagnostics": {
                     "relatedInformation": false,
                     "versionSupport": true
@@ -121,6 +122,15 @@ pub fn did_close(uri: &str) -> Value {
 
 pub fn text_document_position(uri: &str, pos: Position) -> Value {
     json!({ "textDocument": { "uri": uri }, "position": pos })
+}
+
+/// `textDocument/references` at `pos`, the declaration left out.
+pub fn reference_params(uri: &str, pos: Position) -> Value {
+    json!({
+        "textDocument": { "uri": uri },
+        "position": pos,
+        "context": { "includeDeclaration": false }
+    })
 }
 
 pub fn text_document(uri: &str) -> Value {
@@ -227,6 +237,23 @@ fn marked_text(contents: Value) -> String {
             _ => String::new(),
         },
         _ => String::new(),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Location {
+    pub uri: String,
+    pub range: Range,
+}
+
+/// A `Location[]` or `null`; malformed entries are skipped.
+pub fn parse_locations(result: Value) -> Vec<Location> {
+    match result {
+        Value::Array(items) => items
+            .into_iter()
+            .filter_map(|v| serde_json::from_value(v).ok())
+            .collect(),
+        _ => Vec::new(),
     }
 }
 

@@ -259,8 +259,8 @@ pub(super) fn connections_page_handle_key(key: KeyEvent) -> ModalOutcome {
 }
 
 pub(super) fn environment_picker_handle_key(key: KeyEvent) -> ModalOutcome {
-    // V4 P6: numeric shortcuts 1-9 ativam env diretamente (modal —
-    // sem conflito com vim count-prefix).
+    // Digits 1-9 activate an env directly: the picker is modal, so they
+    // never compete with a vim count prefix.
     if let Some(idx) = digit_1_9(key) {
         return ModalOutcome::Emit(Action::ActivateEnvByIndex(idx));
     }
@@ -272,8 +272,6 @@ pub(super) fn environment_picker_handle_key(key: KeyEvent) -> ModalOutcome {
         ListPickerKey::Other => ModalOutcome::Continue,
     }
 }
-
-// V4 P6: digit_1_9 vive em `modal/util.rs`.
 
 pub(super) fn block_template_picker_handle_key(key: KeyEvent) -> ModalOutcome {
     match list_picker_key(key) {
@@ -355,7 +353,7 @@ pub(super) fn help_handle_key(key: KeyEvent) -> ModalOutcome {
 /// (Esc / `q` / Ctrl+C), everything else dismisses AND forwards so a
 /// motion like `j` closes the popup AND moves the cursor in the
 /// same tap — matches IDE tooltip behaviour.
-pub(super) fn ref_preview_handle_key(key: KeyEvent) -> ModalOutcome {
+pub(super) fn hover_handle_key(key: KeyEvent) -> ModalOutcome {
     let KeyEvent {
         code, modifiers, ..
     } = key;
@@ -366,8 +364,6 @@ pub(super) fn ref_preview_handle_key(key: KeyEvent) -> ModalOutcome {
         _ => ModalOutcome::CloseAndForward,
     }
 }
-
-// V4 P2-P4 handlers ----------
 
 pub(super) fn envs_page_handle_key(focus: EnvsPaneFocus, key: KeyEvent) -> ModalOutcome {
     let KeyEvent {
@@ -421,16 +417,15 @@ pub(super) fn envs_page_handle_key(focus: EnvsPaneFocus, key: KeyEvent) -> Modal
                 Action::OpenVarDeleteConfirm
             })
         }
-        // V4 P5: `c` na env-focused page → clone env form. No-op em
-        // vars focus (clone é por-env, não por-var).
+        // `c` with the envs list focused opens the clone form; it's a
+        // no-op on the vars list (cloning is per env, not per var).
         (KeyModifiers::NONE, KeyCode::Char('c')) if focus == EnvsPaneFocus::Envs => {
             ModalOutcome::Emit(Action::OpenEnvCloneForm)
         }
         _ => {
-            // V4 P6: 1-9 ativam env por índice em qualquer foco.
-            // Em Vars-focus o número não compete com input de char
-            // porque a página em si não captura texto livre — só o
-            // VarForm modal (esse usa handler próprio).
+            // Digits 1-9 activate an env by index from either list:
+            // the page itself takes no free text (only the VarForm
+            // modal does, through its own handler).
             let _ = focus;
             if let Some(idx) = digit_1_9(key) {
                 return ModalOutcome::Emit(Action::ActivateEnvByIndex(idx));

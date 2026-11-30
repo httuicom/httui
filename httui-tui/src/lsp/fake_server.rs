@@ -14,6 +14,8 @@
 //!   leaves filtering by the typed word to the client)
 //! - hover → [`HOVER_MARKDOWN`], or `null` for a URI holding `nohover`
 //! - semanticTokens/full → a fixed reply
+//! - references → one location in the asked document, over
+//!   [`REFERENCE_RANGE`]
 //! - `shutdown` → null; `exit` → exit 0
 //!
 //! Mode `crash` exits 2 before reading anything. Payloads stay ASCII:
@@ -30,6 +32,8 @@ use tempfile::TempDir;
 pub(super) const REF_ITEMS: &str = r#"[{"label":"req1","kind":6,"detail":"block alias - http"},{"label":"API_TOKEN","kind":21,"detail":"environment variable"}]"#;
 /// SQL keywords, a function, tables, a column and a schema.
 pub(super) const SQL_ITEMS: &str = r#"[{"label":"SELECT","kind":14},{"label":"SET","kind":14},{"label":"COUNT","kind":3},{"label":"settings","kind":7,"detail":"public"},{"label":"user_settings","kind":7},{"label":"reset_tokens","kind":7},{"label":"users","kind":7},{"label":"email","kind":5,"detail":"text"},{"label":"public","kind":9}]"#;
+/// `(line, start, end)` of the one reference the fake reports.
+pub(super) const REFERENCE_RANGE: (u32, u32, u32) = (8, 27, 32);
 /// Typed fields of an alias's result, as after `{{alias.`.
 pub(super) const FIELD_ITEMS: &str = r#"[{"label":"status","kind":5,"detail":"number"},{"label":"body","kind":5,"detail":"object"},{"label":"headers","kind":5,"detail":"object"}]"#;
 
@@ -81,6 +85,8 @@ while IFS= read -r line; do
           esac ;;
         textDocument/semanticTokens/full)
           send '{"jsonrpc":"2.0","id":'"$id"',"result":{"data":[0,0,3,0,1]}}' ;;
+        textDocument/references)
+          send '{"jsonrpc":"2.0","id":'"$id"',"result":[{"uri":"'"$uri"'","range":{"start":{"line":8,"character":27},"end":{"line":8,"character":32}}}]}' ;;
         shutdown)
           send '{"jsonrpc":"2.0","id":'"$id"',"result":null}' ;;
         exit) exit 0 ;;
