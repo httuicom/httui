@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Post-0.4.9 work lands here.
+
+## [0.4.9] - 2026-11-29
+
 ### Changed
 
 - **TUI**: modal footers list their keys like the BLOCKS status bar (key, then a muted label), from one table of modal keys, instead of bright colored chips; lists and pages show `Esc/q close`.
