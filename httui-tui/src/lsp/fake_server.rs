@@ -8,11 +8,16 @@
 //!   one error over line 0, chars 0..4, whose message is `v<version>`.
 //!   A change whose text holds `__die__` makes it exit 3 instead; text
 //!   holding `__ask__` first sends a `workspace/configuration` request.
-//! - completion / semanticTokens/full → fixed replies
+//! - completion → the items in [`REF_ITEMS`], or [`SQL_ITEMS`] /
+//!   [`FIELD_ITEMS`] while the last synced text holds `__sql__` /
+//!   `__fields__`, whatever the position (like the real server, it
+//!   leaves filtering by the typed word to the client)
 //! - hover → [`HOVER_MARKDOWN`], or `null` for a URI holding `nohover`
+//! - semanticTokens/full → a fixed reply
 //! - `shutdown` → null; `exit` → exit 0
 //!
-//! Mode `crash` exits 2 before reading anything.
+//! Mode `crash` exits 2 before reading anything. Payloads stay ASCII:
+//! the script frames them with `${#body}`, a character count.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -21,10 +26,18 @@ use httui_core::lsp::{LspCommand, StderrMode};
 use serde_json::Value;
 use tempfile::TempDir;
 
+/// Block aliases and environment variables, as after `{{`.
+pub(super) const REF_ITEMS: &str = r#"[{"label":"req1","kind":6,"detail":"block alias - http"},{"label":"API_TOKEN","kind":21,"detail":"environment variable"}]"#;
+/// SQL keywords, a function, tables, a column and a schema.
+pub(super) const SQL_ITEMS: &str = r#"[{"label":"SELECT","kind":14},{"label":"SET","kind":14},{"label":"COUNT","kind":3},{"label":"settings","kind":7,"detail":"public"},{"label":"user_settings","kind":7},{"label":"reset_tokens","kind":7},{"label":"users","kind":7},{"label":"email","kind":5,"detail":"text"},{"label":"public","kind":9}]"#;
+/// Typed fields of an alias's result, as after `{{alias.`.
+pub(super) const FIELD_ITEMS: &str = r#"[{"label":"status","kind":5,"detail":"number"},{"label":"body","kind":5,"detail":"object"},{"label":"headers","kind":5,"detail":"object"}]"#;
+
 const SCRIPT: &str = r##"
 log="$1"; mode="$2"
 send() { printf 'Content-Length: %s\r\n\r\n%s' "${#1}" "$1"; }
 if [ "$mode" = crash ]; then echo 'fatal: crashed on start' >&2; exit 2; fi
+items="$REF_ITEMS"
 len=0
 while IFS= read -r line; do
   line=$(printf '%s' "$line" | tr -d '\r')
@@ -46,6 +59,11 @@ while IFS= read -r line; do
           fi ;;
         textDocument/didOpen|textDocument/didChange)
           case "$body" in
+            *__sql__*) items="$SQL_ITEMS" ;;
+            *__fields__*) items="$FIELD_ITEMS" ;;
+            *) items="$REF_ITEMS" ;;
+          esac
+          case "$body" in
             *__die__*)
               if [ "$method" = textDocument/didChange ]; then
                 echo 'fatal: died on request' >&2; exit 3
@@ -55,7 +73,7 @@ while IFS= read -r line; do
           esac
           send '{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"'"$uri"'","diagnostics":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":4}},"severity":1,"source":"httui","message":"v'"$version"'"}]}}' ;;
         textDocument/completion)
-          send '{"jsonrpc":"2.0","id":'"$id"',"result":[{"label":"req1","kind":6,"detail":"block alias"}]}' ;;
+          send '{"jsonrpc":"2.0","id":'"$id"',"result":'"$items"'}' ;;
         textDocument/hover)
           case "$uri" in
             *nohover*) send '{"jsonrpc":"2.0","id":'"$id"',"result":null}' ;;
@@ -107,6 +125,9 @@ impl FakeServer {
     pub(super) fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let script = SCRIPT.replace("__HOVER__", &ascii_json(HOVER_MARKDOWN));
+        let script = format!(
+            "REF_ITEMS='{REF_ITEMS}'\nSQL_ITEMS='{SQL_ITEMS}'\nFIELD_ITEMS='{FIELD_ITEMS}'\n{script}"
+        );
         std::fs::write(dir.path().join("fake-lsp.sh"), script).unwrap();
         Self { dir }
     }

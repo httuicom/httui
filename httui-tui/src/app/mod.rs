@@ -108,10 +108,11 @@ pub struct App {
     /// off-screen). Updated by the renderer in `ui::blocks`.
     pub result_viewport_top: std::collections::HashMap<usize, u16>,
     /// In-memory introspection cache, fed by background tasks
-    /// spawned from `ensure_schema_loaded`. Keyed by `connection_id`.
-    /// The SQL completion engine (b) reads from here
-    /// synchronously and falls back to "loading…" when the entry is
-    /// absent. See `crate::schema` for the cache + dedup model.
+    /// spawned from `ensure_schema_loaded` (which also persist it to
+    /// the `schema_cache` table `httui-lsp` reads). Keyed by
+    /// `connection_id`. The BLOCKS edit-field completion reads from
+    /// here synchronously. See `crate::schema` for the cache + dedup
+    /// model.
     pub schema_cache: crate::schema::SchemaCache,
     /// Name of the currently-active environment, if any. Cached on
     /// startup (and after a future env switch) so the status bar can
@@ -194,6 +195,9 @@ pub struct App {
     /// The `httui-lsp` client: server lifecycle, synced documents,
     /// diagnostics and request replies. Off until `lsp::start`.
     pub lsp: crate::lsp::LspHost,
+    /// The DOC-view completion request in flight and the items the
+    /// open popup filters.
+    pub lsp_completion: crate::input::apply::completion::LspCompletion,
 }
 
 impl App {
@@ -263,6 +267,7 @@ impl App {
             sidebar_summary: SidebarSummary::default(),
             shell_trusted: std::collections::HashSet::new(),
             lsp: crate::lsp::LspHost::default(),
+            lsp_completion: Default::default(),
         };
         app.load_initial_document();
         app.refresh_active_env_name();

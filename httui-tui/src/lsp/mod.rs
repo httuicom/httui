@@ -33,13 +33,15 @@ mod sync;
 pub mod uri;
 
 #[cfg(all(test, unix))]
+mod completion_flow_tests;
+#[cfg(all(test, unix))]
 mod fake_server;
+#[cfg(all(test, unix))]
+mod harness;
 #[cfg(all(test, unix))]
 mod host_tests;
 #[cfg(all(test, unix))]
 mod hover_tests;
-#[cfg(all(test, unix))]
-mod test_harness;
 
 use httui_core::lsp::ServerEvent;
 use serde_json::Value;
@@ -132,7 +134,8 @@ pub fn start_with(
     apply(app, effect);
 }
 
-/// Fold an [`LspEvent`] into `app`.
+/// Fold an [`LspEvent`] into `app`. A hover reply may open the hover
+/// popup and a completion reply the completion popup.
 pub fn handle_event(app: &mut App, event: LspEvent) {
     let hover = match &event {
         LspEvent::Reply(r) if r.kind == RequestKind::Hover => {
@@ -140,10 +143,14 @@ pub fn handle_event(app: &mut App, event: LspEvent) {
         }
         _ => None,
     };
+    let completion = matches!(&event, LspEvent::Reply(r) if r.kind == RequestKind::Completion);
     let effect = app.lsp.handle(event);
     apply(app, effect);
     if let Some((ticket, error)) = hover {
         hover::on_reply(app, ticket, error);
+    }
+    if completion {
+        crate::input::apply::completion::on_completion_reply(app);
     }
 }
 

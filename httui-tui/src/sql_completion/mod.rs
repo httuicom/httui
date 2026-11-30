@@ -1,44 +1,41 @@
-//! SQL completion engine for the TUI.
+//! Completion popup rows and how they are chosen.
 //!
-//! a — the popup infra + the keyword/builtin sources that work
-//! without any schema knowledge. b adds the schema
-//! source (tables/columns) on top, and 04.7 adds the `{{refs}}`
-//! source. All three plug into the same `CompletionItem` shape and
-//! popup widget.
+//! - [`CompletionItem`] / [`CompletionKind`]: what the popup lists.
+//! - [`from_lsp`] + [`rank_items`]: DOC-view candidates come from
+//!   `httui-lsp`, which returns every candidate for the slot; the
+//!   popup keeps those matching the word at the cursor, best first
+//!   (`matching`).
+//! - [`prefix_at_cursor`] / [`detect_ref_context`]: the word being
+//!   completed, in SQL and inside an open `{{ref}}`.
+//! - [`Dialect`] / [`explain_wrap`]: the `EXPLAIN` form per dialect.
 //!
-//! Why do we hand-roll keyword lists when desktop reuses
-//! `@codemirror/lang-sql`? The TUI doesn't have a SQL grammar with a
-//! token table we can just expose. tree-sitter's SQL grammar exists
-//! in the project (cached in `ui::sql_highlight`) but its node-kinds
-//! don't match a stable keyword set. Hard-coding ~80 keywords plus
-//! per-dialect builtins is small, fast, and easy to extend.
-//!
-//! Keywords and builtins match by case-insensitive prefix. Schema names
-//! also match a word inside the name, any part of it, letters in order
-//! and near misses (see `matching`). Items sort best match first, then
-//! alphabetically by label, with category as the tie-breaker.
+//! The native candidate sources — the keyword and builtin lists
+//! (`keywords`), the schema candidates ([`complete`], [`detect_context`],
+//! [`extract_tables_in_scope`]) and the ref candidates
+//! ([`complete_refs`]) — only serve the BLOCKS-view edit fields, whose
+//! text isn't part of the note source the server sees.
 
 use crate::buffer::block::BlockNode;
 use crate::schema::SchemaTable;
 
 mod keywords;
+mod lsp_items;
 mod matching;
 mod refs;
 
 use self::keywords::*;
+pub use self::lsp_items::*;
 pub use self::refs::*;
 
-/// One row in the completion popup. The same shape is returned by
-/// every source (keywords, schema, refs) so the popup widget renders
-/// uniformly.
+/// One row in the completion popup, whatever produced it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompletionItem {
     /// What gets inserted when the user accepts.
     pub label: String,
     /// Category — drives the dim suffix in the popup.
     pub kind: CompletionKind,
-    /// Optional secondary string. b sets this to the column
-    /// type (e.g. `text`, `int4`); 04.7 to `cached`/`no-result`.
+    /// Shown instead of the kind when set: a column type, a schema
+    /// name, what a ref alias or field holds.
     pub detail: Option<String>,
 }
 
@@ -48,9 +45,11 @@ pub enum CompletionKind {
     Function,
     Table,
     Column,
-    /// Reserved for `{{ref}}` autocomplete.
-    #[allow(dead_code)]
+    /// A block alias, an environment variable or a ref path segment.
     Reference,
+    Schema,
+    /// A server item of a kind the popup has no category for.
+    Text,
 }
 
 impl CompletionKind {
@@ -61,6 +60,8 @@ impl CompletionKind {
             CompletionKind::Table => "table",
             CompletionKind::Column => "column",
             CompletionKind::Reference => "ref",
+            CompletionKind::Schema => "schema",
+            CompletionKind::Text => "text",
         }
     }
 }

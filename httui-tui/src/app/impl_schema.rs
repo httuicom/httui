@@ -55,6 +55,11 @@ impl App {
     /// Fold a `SchemaLoaded` event into `schema_cache`. Called from
     /// the main loop. Errors surface in the status bar but don't
     /// poison the cache so a retry can succeed.
+    ///
+    /// The loaded schema is already in the `schema_cache` table, so
+    /// `httui-lsp` is told to re-read it (its column type checks) and
+    /// an open DOC completion popup asks again (its table and column
+    /// candidates).
     pub fn on_schema_loaded(
         &mut self,
         connection_id: String,
@@ -65,6 +70,8 @@ impl App {
             Ok(entries) => {
                 let tables = crate::schema::group_entries(entries);
                 self.schema_cache.store(&connection_id, tables);
+                self.lsp.refresh_handle().notify();
+                crate::input::apply::completion::refresh_open_popup(self);
             }
             Err(msg) => {
                 self.set_status(

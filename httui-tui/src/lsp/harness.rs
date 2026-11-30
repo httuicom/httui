@@ -1,5 +1,5 @@
-//! An app wired to the fake server in `fake_server.rs`, driven the way
-//! `main_loop` drives it: fold `AppEvent::Lsp`, tick, sync.
+//! An `App` wired to the fake server in `fake_server.rs`, driven the
+//! way `main_loop` drives it: fold `AppEvent`s, tick, sync.
 
 use std::time::Duration;
 
@@ -15,6 +15,7 @@ use crate::config::Config;
 use crate::event::AppEvent;
 use crate::vault::ResolvedVault;
 
+/// An `App` over a fresh vault holding `files`, with its own database.
 pub(super) async fn app_over(files: &[(&str, &str)]) -> (App, TempDir, TempDir) {
     let data = TempDir::new().unwrap();
     let vault = TempDir::new().unwrap();
@@ -28,7 +29,7 @@ pub(super) async fn app_over(files: &[(&str, &str)]) -> (App, TempDir, TempDir) 
     (App::new(Config::default(), resolved, pool), data, vault)
 }
 
-fn fast_backoff(max_restarts: u32) -> Backoff {
+pub(super) fn fast_backoff(max_restarts: u32) -> Backoff {
     Backoff {
         initial: Duration::from_millis(10),
         max: Duration::from_millis(40),
@@ -73,9 +74,15 @@ impl Harness {
         h
     }
 
+    /// Fold what the main loop would; other events are dropped.
     pub(super) fn fold(&mut self, event: AppEvent) {
-        if let AppEvent::Lsp(event) = event {
-            handle_event(&mut self.app, event);
+        match event {
+            AppEvent::Lsp(event) => handle_event(&mut self.app, event),
+            AppEvent::SchemaLoaded {
+                connection_id,
+                result,
+            } => self.app.on_schema_loaded(connection_id, result),
+            _ => {}
         }
     }
 

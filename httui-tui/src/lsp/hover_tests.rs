@@ -8,8 +8,8 @@ use ratatui::{backend::TestBackend, Terminal};
 use serde_json::json;
 
 use super::fake_server::HOVER_MARKDOWN;
+use super::harness::{app_over, Harness};
 use super::hover::HoverWait;
-use super::test_harness::{app_over, Harness};
 use super::*;
 use crate::app::{App, AppView, StatusKind};
 use crate::buffer::{Cursor, Segment};

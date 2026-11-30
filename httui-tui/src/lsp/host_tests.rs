@@ -1,4 +1,5 @@
-//! The host against the fake server in `fake_server.rs`.
+//! The host against the fake server in `fake_server.rs`, through the
+//! shared [`Harness`].
 
 use std::time::Duration;
 
@@ -8,7 +9,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use super::fake_server::{HOVER_MARKDOWN, WAIT};
-use super::test_harness::{app_over, Harness};
+use super::harness::{app_over, Harness};
 use super::*;
 use crate::app::{App, AppView, StatusKind};
 use crate::buffer::{Cursor, Segment};
