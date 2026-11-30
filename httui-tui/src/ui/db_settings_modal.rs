@@ -1,5 +1,5 @@
-//! Compact popup for the DB block settings modal — limit + timeout
-//! in a single form. Triggered by the `gs` chord on a DB block.
+//! Compact popup for the block settings modal — alias plus the
+//! block type's own fields in a single form. Opened by `gs` / `Alt+,`.
 //! Tab/BackTab cycle the focused input; Enter saves both; Esc cancels.
 //!
 //! Visual: small bordered box, ~44 cols wide and 7 rows tall (top
@@ -181,8 +181,7 @@ fn render_field(
 }
 
 /// Find the byte offset that sits `n_chars` characters into `s` and
-/// split there. Same helper as `ui::fence_edit` — could be promoted
-/// to a shared utility once a third caller appears.
+/// split there.
 fn split_at_byte_offset_by_chars(s: &str, n_chars: usize) -> (&str, &str) {
     let byte = s
         .char_indices()

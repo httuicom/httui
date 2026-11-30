@@ -877,11 +877,6 @@ fn prompt_handle_key_dispatches_per_kind() {
     );
     assert!(matches!(outcome, ModalOutcome::Emit(_)));
     let outcome = prompt_handle_key(
-        PromptKind::FenceEditAlias { segment_idx: 0 },
-        k(KeyCode::Char('b'), KeyModifiers::NONE),
-    );
-    assert!(matches!(outcome, ModalOutcome::Emit(_)));
-    let outcome = prompt_handle_key(
         PromptKind::Search { forward: true },
         k(KeyCode::Char('c'), KeyModifiers::NONE),
     );

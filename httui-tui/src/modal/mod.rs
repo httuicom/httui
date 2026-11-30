@@ -165,13 +165,10 @@ pub enum Modal {
 }
 
 /// Tag for the open [`Modal::Prompt`]. Carries the per-kind context
-/// (e.g. which block a fence-edit targets, which direction a search
+/// (e.g. which direction a search
 /// runs) that survives until the prompt confirms or cancels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PromptKind {
-    /// `<C-a>` on a block → edit its alias used in `{{alias.path}}`
-    /// refs and shown in the block title.
-    FenceEditAlias { segment_idx: usize },
     /// `:` ex-command prompt. On Enter the buffer is fed through
     /// `vim::ex::run`; status bar paints `:<buf>`.
     Cmdline,

@@ -246,6 +246,7 @@ mod tests {
                 visual_overlay: None,
                 running: None,
                 popup_cursor_cell: &mut cell,
+                focused_header: &mut None,
                 layout: Default::default(),
                 run_key: "r".into(),
             };

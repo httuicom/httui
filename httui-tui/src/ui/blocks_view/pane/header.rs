@@ -32,7 +32,8 @@ pub(super) fn render_header(
 
     // Identity reads alias → method → target, all as text (no chips).
     let mut left: Vec<Span<'static>> = Vec::new();
-    if let Some(alias) = block.alias.as_deref().filter(|a| !a.is_empty()) {
+    let alias = parsed.alias.as_deref().or(block.alias.as_deref());
+    if let Some(alias) = alias.filter(|a| !a.is_empty()) {
         left.push(Span::styled(
             alias.to_string(),
             Style::default()

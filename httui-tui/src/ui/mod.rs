@@ -25,7 +25,6 @@ mod environment_picker;
 /// Clone-env form renderer (extracted from `envs_page`).
 mod envs_clone;
 mod envs_page;
-mod fence_edit;
 mod git_branch_picker;
 mod git_conflict_resolver;
 mod git_log_page;

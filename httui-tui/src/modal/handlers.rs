@@ -518,7 +518,6 @@ pub(super) fn confirm_prompt_handle_key(
 /// prompt's `PromptKind`.
 pub(super) fn prompt_handle_key(kind: PromptKind, key: KeyEvent) -> ModalOutcome {
     let action = match kind {
-        PromptKind::FenceEditAlias { .. } => crate::input::parser::lineedit::parse_fence_edit(key),
         PromptKind::Cmdline => crate::input::parser::lineedit::parse_cmdline(key),
         PromptKind::Search { .. } => crate::input::parser::lineedit::parse_search(key),
     };

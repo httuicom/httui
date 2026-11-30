@@ -272,10 +272,10 @@ fn write_field(draft: &mut BlockDraft, field: &EditField, value: String) {
 /// a save first (edit → run → decide-to-save). `cached_result` lives
 /// on a separate field, so it survives. No-op without a draft.
 pub(crate) fn sync_draft_to_doc_in_memory(app: &mut App) {
-    let Some(params) = app
+    let Some((params, alias)) = app
         .active_pane()
         .and_then(|p| p.block_draft.as_ref())
-        .map(|d| d.block.params.clone())
+        .map(|d| (d.block.params.clone(), d.block.alias.clone()))
     else {
         return;
     };
@@ -287,6 +287,7 @@ pub(crate) fn sync_draft_to_doc_in_memory(app: &mut App) {
     };
     if let Some(b) = doc.block_at_mut(idx) {
         b.params = params;
+        b.alias = alias;
     }
 }
 

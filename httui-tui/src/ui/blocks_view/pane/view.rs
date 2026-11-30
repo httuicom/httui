@@ -7,6 +7,8 @@ use crate::app::{BlockMeta, FileBlocks, RegionEdit};
 use crate::pane::Pane;
 
 pub(super) struct ParsedView {
+    /// The block's alias, from the draft when there is one.
+    pub alias: Option<String>,
     pub method: Option<String>,
     pub url: Option<String>,
     /// `(key, value, enabled)`. A disabled header (`# ` in the fence) carries
@@ -28,6 +30,7 @@ pub(super) struct ParsedView {
 impl ParsedView {
     pub(super) fn empty() -> Self {
         Self {
+            alias: None,
             method: None,
             url: None,
             headers: Vec::new(),
@@ -179,6 +182,7 @@ fn parsed_to_view(p: &httui_core::blocks::parser::ParsedBlock, raw: String) -> P
         .and_then(|v| v.as_str())
         .map(str::to_string);
     ParsedView {
+        alias: p.alias.clone().filter(|a| !a.is_empty()),
         method,
         url,
         headers,

@@ -44,7 +44,6 @@ async fn esc_in_every_parser_mode_reaches_its_parser_without_panicking() {
         Mode::VisualLine,
         Mode::DbRowDetail,
         Mode::HttpResponseDetail,
-        Mode::FenceEdit,
         Mode::ContentSearch,
         Mode::Git,
     ] {

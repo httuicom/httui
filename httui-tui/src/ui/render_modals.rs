@@ -15,7 +15,9 @@ pub(super) fn render_modals(
     editor_area: Rect,
     popup_cursor_cell: Option<(u16, u16)>,
     tree_cursor: Option<Rect>,
+    blocks_header: Option<Rect>,
 ) {
+    let blocks_header = blocks_header.filter(|_| app.view() == crate::app::AppView::Blocks);
     // Modal is independent of mode — it stays painted while the
     // user is in `Mode::DbRowDetail` *and* while a transient mode
     // (Visual, VisualLine) is active over the modal's body.
@@ -60,19 +62,8 @@ pub(super) fn render_modals(
     // Compute the focused block's screen rect so the popup can
     // anchor right above it (or below if there's no headroom).
     if let Some(crate::modal::Modal::ConnectionPicker(state)) = app.modal.as_ref() {
-        let anchor = anchor::compute_block_anchor(app, editor_area, state.segment_idx);
-        connection_picker::render(frame, editor_area, state, anchor);
-    }
-
-    // Inline fence-metadata edit popup (alias today; limit / timeout
-    // soon). Anchored above the block being edited so the user keeps
-    // visual context — the previous status-bar prompt felt detached
-    // from the action.
-    if let Some((crate::modal::PromptKind::FenceEditAlias { segment_idx }, le)) =
-        app.modal.as_ref().and_then(|m| m.as_prompt())
-    {
-        let anchor = anchor::compute_block_anchor(app, editor_area, segment_idx);
-        fence_edit::render(frame, editor_area, "alias", le, anchor);
+        let (area, anchor) = block_popup_area(app, editor_area, blocks_header, state.segment_idx);
+        connection_picker::render(frame, area, state, anchor);
     }
 
     // SQL completion popup — paints whenever its state is `Some`,
@@ -119,24 +110,19 @@ pub(super) fn render_modals(
     // rows. Same chrome as the connection picker; anchored above
     // the block when there's headroom.
     if let Some(crate::modal::Modal::DbExportPicker(state)) = app.modal.as_ref() {
-        let anchor = anchor::compute_block_anchor(app, editor_area, state.segment_idx);
-        db_export_picker::render(frame, editor_area, state, anchor);
+        let (area, anchor) = block_popup_area(app, editor_area, blocks_header, state.segment_idx);
+        db_export_picker::render(frame, area, state, anchor);
     }
 
     // Settings modal — opened by `gs` over a DB block. Two-input
     // form (limit + timeout) with Tab focus cycle. Anchored above
     // the block; falls back below or centered when no headroom.
     if let Some(state) = app.db_settings() {
-        let anchor = anchor::compute_block_anchor(app, editor_area, state.segment_idx);
+        let (area, anchor) = block_popup_area(app, editor_area, blocks_header, state.segment_idx);
         let settings_key = super::blocks_hints::bound_key(app, "open_settings");
-        if let Some(caret) = db_settings_modal::render(
-            frame,
-            editor_area,
-            state,
-            anchor,
-            field_overlay,
-            &settings_key,
-        ) {
+        if let Some(caret) =
+            db_settings_modal::render(frame, area, state, anchor, field_overlay, &settings_key)
+        {
             frame.set_cursor_position(caret);
         }
     }
@@ -145,8 +131,8 @@ pub(super) fn render_modals(
     // Read-only listing of the last N runs; same chrome as the
     // connection picker but wider (the timestamp column needs room).
     if let Some(crate::modal::Modal::BlockHistory(state)) = app.modal.as_ref() {
-        let anchor = anchor::compute_block_anchor(app, editor_area, state.segment_idx);
-        block_history::render(frame, editor_area, state, anchor);
+        let (area, anchor) = block_popup_area(app, editor_area, blocks_header, state.segment_idx);
+        block_history::render(frame, area, state, anchor);
     }
 
     // Environment picker — opened by `gE`. Centered popup (no
@@ -223,7 +209,7 @@ pub(super) fn render_modals(
         tab_picker::render(frame, editor_area, state, app.tabs.active);
     }
 
-    // Connections page — opened by `gC` / `Alt+P` (V3). Fullscreen
+    // Connections page — opened by `gC` / `Alt+P`. Fullscreen
     // master-detail; takes the whole editor area. Painted last so it
     // sits above every other surface — leaving via `Esc` restores
     // the editor underneath.
@@ -237,7 +223,7 @@ pub(super) fn render_modals(
         );
     }
 
-    // V3 P3: create-connection form modal. Painted on top of the
+    // Create-connection form modal. Painted on top of the
     // Connections page (which replaces itself when the form opens —
     // single-modal stack for now). Centered popup ~62x22. The
     // renderer returns the cursor position for the focused field
@@ -270,7 +256,7 @@ pub(super) fn render_modals(
         }
     }
 
-    // V4 P2-P4: envs/vars surfaces.
+    // Envs / vars surfaces.
     if let Some(crate::modal::Modal::EnvsPage(state)) = app.modal.as_ref() {
         envs_page::render(frame, editor_area, state);
     }
@@ -312,5 +298,37 @@ pub(super) fn render_modals(
     // Generic y/n confirm — painted last so it floats over anything else.
     if let Some(crate::modal::Modal::ConfirmPrompt(state)) = app.modal.as_ref() {
         confirm_prompt::render(frame, editor_area, state);
+    }
+}
+
+/// Where a popup about one block floats. In BLOCKS view: the focused
+/// pane's column from its block header down, anchored on the header so
+/// the popup opens right under it (above only when it doesn't fit).
+/// In DOC view: the editor, anchored on the block's rows.
+fn block_popup_area(
+    app: &App,
+    editor_area: Rect,
+    blocks_header: Option<Rect>,
+    segment_idx: usize,
+) -> (Rect, Option<BlockAnchor>) {
+    match blocks_header {
+        Some(h) => {
+            let bottom = editor_area.y.saturating_add(editor_area.height);
+            let area = Rect {
+                x: h.x,
+                y: h.y,
+                width: h.width,
+                height: bottom.saturating_sub(h.y),
+            };
+            let anchor = BlockAnchor {
+                screen_top: h.y,
+                height: 1,
+            };
+            (area, Some(anchor))
+        }
+        None => (
+            editor_area,
+            anchor::compute_block_anchor(app, editor_area, segment_idx),
+        ),
     }
 }

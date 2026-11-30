@@ -175,6 +175,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     let region_layout = crate::ui::blocks_view::RegionLayout::from_config(&app.config.blocks);
     let run_key = crate::ui::blocks_hints::run_key(app);
     let mut popup_cursor_cell: Option<(u16, u16)> = None;
+    let mut focused_header: Option<ratatui::layout::Rect> = None;
     let result_viewport_top = &mut app.result_viewport_top;
     if let Some(tab) = app.tabs.tabs.get_mut(active_idx) {
         let focused = tab.focused.clone();
@@ -201,6 +202,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
                     visual_overlay,
                     running: running_snap,
                     popup_cursor_cell: &mut popup_cursor_cell,
+                    focused_header: &mut focused_header,
                     layout: region_layout,
                     run_key,
                 },
@@ -321,6 +323,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         editor_area,
         popup_cursor_cell,
         tree_cursor,
+        focused_header,
     );
 }
 

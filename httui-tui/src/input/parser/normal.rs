@@ -205,15 +205,6 @@ pub fn parse_normal(state: &mut VimState, key: KeyEvent) -> Action {
             state.take_count();
             return Action::CycleDisplayMode;
         }
-        // `ga` — open the inline alias-edit popup over the focused
-        // block. Same count-drain rule as `gd`: counts are
-        // meaningless for a metadata edit. Picked over `<C-a>` so
-        // tmux users (whose default-alt prefix is `<C-a>`) don't
-        // have the chord intercepted before it reaches us.
-        if let KeyCode::Char('a') = code {
-            state.take_count();
-            return Action::OpenFenceEditAlias;
-        }
         // `gx` — open the export-format picker over the focused DB
         // block. `x` for "eXport" sidesteps `e` (word-end motion)
         // and `y` (yank chord prefix). Counts dropped same as

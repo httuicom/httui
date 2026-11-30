@@ -164,6 +164,9 @@ fn render_block(
     if multi_tab {
         tab_bar::render_tab_bar(frame, chunks[0], pane, pane_focused, ctx);
     }
+    if pane_focused {
+        *ctx.focused_header = Some(chunks[1]);
+    }
     let region = pane.block_region;
     header::render_header(
         frame,

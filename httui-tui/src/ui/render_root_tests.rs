@@ -376,22 +376,6 @@ async fn connection_picker_popup_paints_anchored() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn fence_edit_popup_paints() {
-    let src = "```db-postgres alias=q connection=c\nSELECT 1\n```\n";
-    let (mut app, _d, _v) = app_with_files(&[("a.md", src)]).await;
-    open_doc(&mut app, src);
-    app.modal = Some(crate::modal::Modal::Prompt(
-        crate::modal::PromptKind::FenceEditAlias { segment_idx: 0 },
-        crate::vim::lineedit::LineEdit::from_str("req1"),
-    ));
-    let (text, _c) = render(&mut app, 70, 14);
-    assert!(
-        text.contains("req1") || text.contains("alias"),
-        "got: {text:?}"
-    );
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn completion_popup_paints() {
     let src = "```db-postgres alias=q connection=c\nSELECT 1\n```\n";
     let (mut app, _d, _v) = app_with_files(&[("a.md", src)]).await;

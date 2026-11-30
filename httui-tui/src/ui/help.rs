@@ -144,10 +144,6 @@ const SECTIONS: &[Section] = &[
                 label: "jump to next / previous block",
             },
             Entry {
-                chord: "ga",
-                label: "edit block alias",
-            },
-            Entry {
                 chord: "gd",
                 label: "cycle display mode (input / split / output)",
             },
@@ -157,7 +153,7 @@ const SECTIONS: &[Section] = &[
             },
             Entry {
                 chord: "gs",
-                label: "open block settings (limit / timeout)",
+                label: "block settings (alias, method, limit, cwd, timeout…)",
             },
             Entry {
                 chord: "gx",

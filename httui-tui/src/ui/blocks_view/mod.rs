@@ -30,6 +30,9 @@ pub struct BlocksRenderCtx<'a> {
     /// the typing position (the DOC view's `compute_block_anchor`
     /// doesn't fit BLOCKS-view geometry).
     pub popup_cursor_cell: &'a mut Option<(u16, u16)>,
+    /// Filled with the focused pane's block header row, where popups
+    /// about that block (settings, history, pickers) anchor.
+    pub focused_header: &'a mut Option<Rect>,
     pub layout: RegionLayout,
     /// The run chord as the user sees it (`r`, or their remap), for the
     /// "press … to run" empty states.

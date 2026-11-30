@@ -285,6 +285,8 @@ async fn block_settings_edit_both_fields_and_write_back() {
         offset: 0,
     });
     apply_action(&mut app, Action::OpenDbSettingsModal, true);
+    assert_eq!(field(&app), "q", "the alias comes first");
+    press(&mut app, KeyCode::Tab);
     assert_eq!(field(&app), "50");
     keys(&mut app, "0");
     press(&mut app, KeyCode::Tab);

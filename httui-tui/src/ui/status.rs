@@ -67,12 +67,6 @@ pub fn render_status_bar(frame: &mut Frame, area: Rect, app: &App) {
         return;
     }
 
-    // Mode::FenceEdit renders as a popup over the block (see
-    // `ui::fence_edit`), not in the status bar. We deliberately don't
-    // handle that mode here — falling through paints the normal
-    // file/vault status line so the user keeps a visible reference
-    // to which file the popup is editing.
-
     if let Some(msg) = app.status_message.as_ref() {
         let style = match msg.kind {
             StatusKind::Info => Style::default(),

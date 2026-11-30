@@ -18,9 +18,9 @@ use crate::input::parser::git_panel::parse_git_panel;
 use crate::modal::ModalOutcome;
 use crate::vim::mode::Mode;
 use crate::vim::parser::{
-    parse_cmdline, parse_content_search, parse_db_row_detail, parse_fence_edit,
-    parse_http_response_detail, parse_insert, parse_normal, parse_quickopen, parse_search,
-    parse_tree, parse_tree_prompt, parse_visual,
+    parse_cmdline, parse_content_search, parse_db_row_detail, parse_http_response_detail,
+    parse_insert, parse_normal, parse_quickopen, parse_search, parse_tree, parse_tree_prompt,
+    parse_visual,
 };
 
 // Test-only imports: the in-file `mod tests` below uses `use
@@ -78,7 +78,6 @@ pub fn dispatch(app: &mut App, key: KeyEvent) {
         Mode::Visual | Mode::VisualLine => parse_visual(&mut app.vim, key),
         Mode::DbRowDetail => parse_db_row_detail(&mut app.vim, key),
         Mode::HttpResponseDetail => parse_http_response_detail(&mut app.vim, key),
-        Mode::FenceEdit => parse_fence_edit(key),
         Mode::ContentSearch => parse_content_search(key),
         Mode::Git => parse_git_panel(key),
         Mode::Modal => {
@@ -494,15 +493,6 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
         | Action::EnterSearch(..)
         | Action::ExitInsert
         | Action::ExplainBlock
-        | Action::FenceEditBackspace
-        | Action::FenceEditCancel
-        | Action::FenceEditChar(..)
-        | Action::FenceEditConfirm
-        | Action::FenceEditCursorEnd
-        | Action::FenceEditCursorHome
-        | Action::FenceEditCursorLeft
-        | Action::FenceEditCursorRight
-        | Action::FenceEditDelete
         | Action::InsertChar(..)
         | Action::InsertNewline
         | Action::Motion(..)
@@ -515,7 +505,6 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
         | Action::OpenContentSearch
         | Action::OpenDbExportPicker
         | Action::OpenDbSettingsModal
-        | Action::OpenFenceEditAlias
         | Action::OpenHelp
         | Action::QuickOpenBackspace
         | Action::QuickOpenCancel

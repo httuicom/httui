@@ -102,40 +102,6 @@ pub fn parse_tree_prompt(key: KeyEvent) -> Action {
     }
 }
 
-/// Translate one key inside the inline fence-edit prompt (alias /
-/// limit / timeout). Same emacs-style shortcuts as the tree prompt
-/// — keeps muscle memory consistent across all TUI prompts.
-///
-/// Note: `Ctrl-A` here is `CursorHome`, NOT "open alias edit". The
-/// "open alias edit" chord (`<C-a>`) only fires in normal mode; once
-/// we're inside the prompt, the same chord becomes the standard
-/// emacs jump-to-line-start.
-pub fn parse_fence_edit(key: KeyEvent) -> Action {
-    let KeyEvent {
-        code, modifiers, ..
-    } = key;
-    match (modifiers, code) {
-        (_, KeyCode::Esc) => Action::FenceEditCancel,
-        (KeyModifiers::CONTROL, KeyCode::Char('c')) => Action::FenceEditCancel,
-        (_, KeyCode::Enter) => Action::FenceEditConfirm,
-        (_, KeyCode::Backspace) => Action::FenceEditBackspace,
-        (_, KeyCode::Delete) => Action::FenceEditDelete,
-        (_, KeyCode::Left) => Action::FenceEditCursorLeft,
-        (_, KeyCode::Right) => Action::FenceEditCursorRight,
-        (_, KeyCode::Home) => Action::FenceEditCursorHome,
-        (_, KeyCode::End) => Action::FenceEditCursorEnd,
-        (KeyModifiers::CONTROL, KeyCode::Char('a')) => Action::FenceEditCursorHome,
-        (KeyModifiers::CONTROL, KeyCode::Char('e')) => Action::FenceEditCursorEnd,
-        (KeyModifiers::CONTROL, KeyCode::Char('b')) => Action::FenceEditCursorLeft,
-        (KeyModifiers::CONTROL, KeyCode::Char('f')) => Action::FenceEditCursorRight,
-        (KeyModifiers::CONTROL, KeyCode::Char('d')) => Action::FenceEditDelete,
-        (mods, KeyCode::Char(c)) if !mods.contains(KeyModifiers::CONTROL) => {
-            Action::FenceEditChar(c)
-        }
-        _ => Action::Noop,
-    }
-}
-
 /// Translate one key while the file-tree sidebar is focused. The
 /// keymap mirrors vim's netrw / nerdtree:
 ///

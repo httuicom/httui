@@ -680,37 +680,6 @@ fn executor_params_passes_bind_values_through() {
     assert_eq!(params["fetch_size"], 50);
 }
 
-// ───────────── Alias edit ──────────────────────────────────
-
-#[test]
-fn alias_unique_passes_when_no_collision() {
-    let md = "```http alias=existing\nGET /\n```\n\n```db-postgres\nSELECT 1\n```\n";
-    let doc = make_doc(md);
-    let blocks = block_indices(&doc);
-    assert!(validate_alias_unique(&doc, blocks[1], "fresh_name").is_ok());
-}
-
-#[test]
-fn alias_unique_blocks_collision_with_other_block() {
-    // Silent shadowing would hide downstream `{{alias.path}}`
-    // resolution from the second block.
-    let md = "```http alias=existing\nGET /\n```\n\n```db-postgres\nSELECT 1\n```\n";
-    let doc = make_doc(md);
-    let blocks = block_indices(&doc);
-    let err = validate_alias_unique(&doc, blocks[1], "existing").expect_err("collision must error");
-    assert!(err.contains("existing"), "got: {err}");
-}
-
-#[test]
-fn alias_unique_allows_same_block_keeping_its_own_alias() {
-    // Self-comparison is skipped so editing-with-no-changes
-    // doesn't hit a fake collision.
-    let md = "```http alias=existing\nGET /\n```\n";
-    let doc = make_doc(md);
-    let blocks = block_indices(&doc);
-    assert!(validate_alias_unique(&doc, blocks[0], "existing").is_ok());
-}
-
 // ───── Settings modal validation ─────
 
 #[test]
@@ -899,101 +868,6 @@ async fn cycle_display_mode_updates_block_display_and_status() {
         .unwrap();
     assert!(block.display_mode.is_some(), "display_mode set");
     assert!(app.status_message.is_some());
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn open_fence_edit_alias_no_block_emits_status() {
-    let (mut app, _d, _v) = app_with_doc("prose\n").await;
-    open_fence_edit_alias(&mut app);
-    let s = app.status_message.unwrap();
-    assert!(s.text.contains("cursor"), "got {:?}", s.text);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn open_fence_edit_alias_opens_prompt_with_prefill() {
-    let md = "```http alias=req\nGET /x\n```\n";
-    let (mut app, _d, _v) = app_with_doc(md).await;
-    place_cursor_in_first_block(&mut app);
-    open_fence_edit_alias(&mut app);
-    let Some(crate::modal::Modal::Prompt(kind, le)) = app.modal.as_ref() else {
-        panic!("expected Prompt modal");
-    };
-    assert!(matches!(
-        kind,
-        crate::modal::PromptKind::FenceEditAlias { .. }
-    ));
-    assert_eq!(le.as_str(), "req");
-    assert!(matches!(app.vim.mode, crate::vim::mode::Mode::FenceEdit));
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn confirm_fence_edit_with_no_prompt_resets_to_normal() {
-    let (mut app, _d, _v) = app_with_doc("prose\n").await;
-    confirm_fence_edit(&mut app);
-    assert!(matches!(app.vim.mode, crate::vim::mode::Mode::Normal));
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn confirm_fence_edit_empty_alias_clears() {
-    let md = "```http alias=req\nGET /x\n```\n";
-    let (mut app, _d, _v) = app_with_doc(md).await;
-    let idx = place_cursor_in_first_block(&mut app);
-    open_fence_edit_alias(&mut app);
-    if let Some(crate::modal::Modal::Prompt(_, le)) = app.modal.as_mut() {
-        *le = crate::vim::lineedit::LineEdit::new();
-    }
-    confirm_fence_edit(&mut app);
-    let block = match app.document().unwrap().segments().get(idx) {
-        Some(Segment::Block(b)) => b.clone(),
-        _ => panic!(),
-    };
-    assert!(block.alias.is_none(), "alias cleared");
-    assert!(app.modal.is_none());
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn confirm_fence_edit_new_alias_writes_back() {
-    let md = "```http alias=req\nGET /x\n```\n";
-    let (mut app, _d, _v) = app_with_doc(md).await;
-    let idx = place_cursor_in_first_block(&mut app);
-    open_fence_edit_alias(&mut app);
-    if let Some(crate::modal::Modal::Prompt(_, le)) = app.modal.as_mut() {
-        *le = crate::vim::lineedit::LineEdit::from_str("renamed");
-    }
-    confirm_fence_edit(&mut app);
-    let block = match app.document().unwrap().segments().get(idx) {
-        Some(Segment::Block(b)) => b.clone(),
-        _ => panic!(),
-    };
-    assert_eq!(block.alias.as_deref(), Some("renamed"));
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn confirm_fence_edit_duplicate_alias_errors_and_keeps_prompt() {
-    let md = "```http alias=a\nGET /x\n```\n\n```http alias=b\nGET /y\n```\n";
-    let (mut app, _d, _v) = app_with_doc(md).await;
-    // Place cursor on second block.
-    let idxs: Vec<usize> = app
-        .document()
-        .unwrap()
-        .segments()
-        .iter()
-        .enumerate()
-        .filter_map(|(i, s)| matches!(s, Segment::Block(_)).then_some(i))
-        .collect();
-    let second = idxs[1];
-    app.document_mut().unwrap().set_cursor(Cursor::InBlock {
-        segment_idx: second,
-        offset: 0,
-    });
-    open_fence_edit_alias(&mut app);
-    if let Some(crate::modal::Modal::Prompt(_, le)) = app.modal.as_mut() {
-        *le = crate::vim::lineedit::LineEdit::from_str("a"); // collision
-    }
-    confirm_fence_edit(&mut app);
-    let s = app.status_message.expect("status set");
-    assert!(s.text.contains("already used"), "got {:?}", s.text);
-    assert!(app.modal.is_some(), "prompt must stay");
 }
 
 #[tokio::test(flavor = "multi_thread")]
