@@ -1,4 +1,4 @@
-use httui_core::blocks::{parse_blocks, parser::ParsedBlock, serialize_block};
+use httui_core::blocks::parse_blocks;
 use ropey::Rope;
 
 use crate::buffer::block::{BlockId, BlockNode, ExecutionState};
@@ -9,6 +9,7 @@ use crate::vim::undo::UndoStack;
 
 mod edit;
 mod helpers;
+mod markdown;
 mod undo;
 
 use helpers::{clamp_cursor, is_empty_prose, pad_with_prose};
@@ -20,6 +21,13 @@ use helpers::{clamp_cursor, is_empty_prose, pad_with_prose};
 #[derive(Debug)]
 pub struct Document {
     pub(super) segments: Vec<Segment>,
+    /// Parallel to `segments`: `true` marks a synthetic padding run
+    /// (see `pad_with_prose`). Padding covers no source line, so it
+    /// serializes to nothing while empty; any other empty prose run is
+    /// a real blank line.
+    pub(super) pads: Vec<bool>,
+    /// Whether the source ended with a newline; re-emitted on save.
+    pub(super) trailing_newline: bool,
     pub(super) cursor: Cursor,
     pub(super) next_block_id: u64,
     pub(super) dirty: bool,
@@ -32,53 +40,17 @@ impl Document {
     /// block types (http / db-* / e2e, and anything else registered in
     /// the core parser) become [`Segment::Block`].
     pub fn from_markdown(src: &str) -> TuiResult<Self> {
-        let parsed = parse_blocks(src);
         let lines: Vec<&str> = src.lines().collect();
-
-        let mut segments: Vec<Segment> = Vec::with_capacity(parsed.len() * 2 + 1);
+        let blocks = markdown::closed_blocks(src, lines.len());
         let mut next_id = 0u64;
-        let mut line_cursor = 0usize;
-
-        for block in &parsed {
-            if block.line_start > line_cursor {
-                let prose = lines[line_cursor..block.line_start].join("\n");
-                if !prose.is_empty() {
-                    segments.push(Segment::Prose(Rope::from_str(&prose)));
-                }
-            }
-            // The block's raw markdown — keep ALL its source lines
-            // (fence header + body + closer) verbatim so
-            // `Cursor::InBlock` edits can mutate the rope directly
-            // and re-parse stays lossless.
-            let raw_text = lines[block.line_start..=block.line_end].join("\n");
-            segments.push(Segment::Block(BlockNode {
-                id: BlockId(next_id),
-                raw: Rope::from_str(&raw_text),
-                block_type: block.block_type.clone(),
-                alias: block.alias.clone(),
-                display_mode: block.display_mode.clone(),
-                params: block.params.clone(),
-                state: ExecutionState::Idle,
-                cached_result: None,
-                result_idx: 0,
-            }));
-            next_id += 1;
-            line_cursor = block.line_end + 1;
-        }
-
-        if line_cursor < lines.len() {
-            let prose = lines[line_cursor..].join("\n");
-            if !prose.is_empty() {
-                segments.push(Segment::Prose(Rope::from_str(&prose)));
-            }
-        }
+        let segments = markdown::split_lines(&lines, &blocks, &mut next_id);
+        let pads = vec![false; segments.len()];
 
         // Inject empty prose padding so the cursor never gets stranded
         // on a block: prepend before a leading block, append after a
         // trailing block, and slip an empty prose between adjacent
-        // blocks. These synthetic empties round-trip cleanly because
-        // `to_markdown` skips empty prose runs.
-        segments = pad_with_prose(segments);
+        // blocks. `to_markdown` skips padding while it stays empty.
+        let (mut segments, mut pads) = pad_with_prose(segments, pads);
 
         let cursor = match segments.first() {
             Some(Segment::Prose(_)) => Cursor::InProse {
@@ -91,6 +63,7 @@ impl Document {
             },
             None => {
                 segments.push(Segment::Prose(Rope::new()));
+                pads.push(true);
                 Cursor::InProse {
                     segment_idx: 0,
                     offset: 0,
@@ -100,6 +73,8 @@ impl Document {
 
         Ok(Self {
             segments,
+            pads,
+            trailing_newline: src.ends_with('\n'),
             cursor,
             next_block_id: next_id,
             dirty: false,
@@ -113,6 +88,8 @@ impl Document {
     pub fn from_plain(text: &str) -> Self {
         Self {
             segments: vec![Segment::Prose(Rope::from_str(text))],
+            pads: vec![false],
+            trailing_newline: false,
             cursor: Cursor::InProse {
                 segment_idx: 0,
                 offset: 0,
@@ -121,48 +98,6 @@ impl Document {
             dirty: false,
             undo: UndoStack::new(),
         }
-    }
-
-    /// Serialize the document back to markdown. Parse → serialize →
-    /// parse yields a semantically-equivalent document (same blocks,
-    /// same order, same prose text) but is **not** guaranteed
-    /// byte-identical — canonical forms are enforced (e.g. DB info
-    /// strings emit `alias → connection → limit → timeout → display`).
-    pub fn to_markdown(&self) -> String {
-        // Filter out the synthetic empty-prose padding before
-        // serializing — those segments only exist for the cursor's
-        // benefit and shouldn't bleed into the file on disk.
-        let visible: Vec<&Segment> = self
-            .segments
-            .iter()
-            .filter(|s| !is_empty_prose(s))
-            .collect();
-        let mut out = String::new();
-        let last_idx = visible.len().saturating_sub(1);
-        for (i, seg) in visible.iter().enumerate() {
-            match seg {
-                Segment::Prose(r) => out.push_str(&r.to_string()),
-                Segment::Block(b) => {
-                    let adapter = ParsedBlock {
-                        block_type: b.block_type.clone(),
-                        alias: b.alias.clone(),
-                        display_mode: b.display_mode.clone(),
-                        params: b.params.clone(),
-                        line_start: 0,
-                        line_end: 0,
-                    };
-                    out.push_str(&serialize_block(&adapter));
-                }
-            }
-            // Separator between segments: one `\n` unless the prior chunk
-            // already supplied one. The last segment intentionally has no
-            // trailing newline — the prose rope carries any newline the
-            // original file had.
-            if i < last_idx && !out.ends_with('\n') {
-                out.push('\n');
-            }
-        }
-        out
     }
 
     pub fn segments(&self) -> &[Segment] {
@@ -216,45 +151,20 @@ impl Document {
             Some(Segment::Prose(rope)) => rope.to_string(),
             _ => return false,
         };
-        let parsed = parse_blocks(&text);
-        if parsed.is_empty() {
+        if parse_blocks(&text).is_empty() {
+            return false;
+        }
+        let new_segs = markdown::split_prose(&text, &mut self.next_block_id);
+        if !new_segs.iter().any(Segment::is_block) {
             return false;
         }
 
-        let lines: Vec<&str> = text.lines().collect();
-        let mut new_segs: Vec<Segment> = Vec::with_capacity(parsed.len() * 2 + 1);
-        let mut line_cursor = 0usize;
-        for block in &parsed {
-            if block.line_start > line_cursor {
-                let prose = lines[line_cursor..block.line_start].join("\n");
-                if !prose.is_empty() {
-                    new_segs.push(Segment::Prose(Rope::from_str(&prose)));
-                }
-            }
-            let raw_text = lines[block.line_start..=block.line_end].join("\n");
-            new_segs.push(Segment::Block(BlockNode {
-                id: BlockId(self.next_block_id),
-                raw: Rope::from_str(&raw_text),
-                block_type: block.block_type.clone(),
-                alias: block.alias.clone(),
-                display_mode: block.display_mode.clone(),
-                params: block.params.clone(),
-                state: ExecutionState::Idle,
-                cached_result: None,
-                result_idx: 0,
-            }));
-            self.next_block_id += 1;
-            line_cursor = block.line_end + 1;
-        }
-        if line_cursor < lines.len() {
-            let prose = lines[line_cursor..].join("\n");
-            if !prose.is_empty() {
-                new_segs.push(Segment::Prose(Rope::from_str(&prose)));
-            }
-        }
-
-        self.segments.splice(segment_idx..segment_idx + 1, new_segs);
-        self.segments = pad_with_prose(std::mem::take(&mut self.segments));
+        let added = new_segs.len();
+        self.pads.resize(self.segments.len(), false);
+        self.segments.splice(segment_idx..=segment_idx, new_segs);
+        self.pads
+            .splice(segment_idx..=segment_idx, vec![false; added]);
+        self.repad();
 
         // Cursor: jump to the first Prose at or after `segment_idx`.
         // Falls back to the last segment if nothing matches (defensive —
@@ -307,24 +217,31 @@ impl Document {
     /// unnamed register.
     pub fn delete_block_at(&mut self, segment_idx: usize) -> Option<String> {
         let yanked = self.yank_block_at(segment_idx)?;
+        self.pads.resize(self.segments.len(), false);
         self.segments.remove(segment_idx);
+        self.pads.remove(segment_idx);
 
         let prev_is_prose = segment_idx > 0
             && matches!(self.segments.get(segment_idx - 1), Some(Segment::Prose(_)));
         let next_is_prose = matches!(self.segments.get(segment_idx), Some(Segment::Prose(_)));
         let landing_idx = if prev_is_prose && next_is_prose {
-            // Take the trailing prose, append it (with a newline
-            // separator) to the leading prose, drop the trailing one.
+            // Fold the trailing prose into the leading one. Each side
+            // contributes its lines (empty padding has none), so the
+            // merge keeps the blank lines both sides had.
+            let leading_lines = !self.is_padding(segment_idx - 1);
+            let trailing_lines = !self.is_padding(segment_idx);
             let trailing = match self.segments.remove(segment_idx) {
                 Segment::Prose(r) => r,
                 _ => Rope::new(),
             };
+            self.pads.remove(segment_idx);
             if let Some(Segment::Prose(leading)) = self.segments.get_mut(segment_idx - 1) {
-                if leading.len_chars() > 0 && trailing.len_chars() > 0 {
+                if leading_lines && trailing_lines {
                     leading.append(Rope::from_str("\n"));
                 }
                 leading.append(trailing);
             }
+            self.pads[segment_idx - 1] = !leading_lines && !trailing_lines;
             segment_idx - 1
         } else if prev_is_prose {
             segment_idx - 1
@@ -337,7 +254,7 @@ impl Document {
             segment_idx.min(self.segments.len().saturating_sub(1))
         };
 
-        self.segments = pad_with_prose(std::mem::take(&mut self.segments));
+        self.repad();
         // Re-pad may have shifted indices; clamp.
         let landing_idx = landing_idx.min(self.segments.len().saturating_sub(1));
         self.cursor = match self.segments.get(landing_idx) {
@@ -380,61 +297,17 @@ impl Document {
         self.cursor = c;
     }
 
-    /// Translate a `(segment_idx, offset)` pair to a flat char offset
-    /// inside `to_markdown()`. Inverse of segment-by-segment
-    /// reconstruction — used by cross-segment operators that need to
-    /// reason about the doc as one rope.
-    ///
-    /// Mirrors `to_markdown`'s separator logic: empty-prose padding
-    /// is filtered before counting, and a `\n` separator is added
-    /// between visible segments unless one already trails. Out-of-
-    /// range inputs clamp to the doc's end.
-    pub fn global_offset_for(&self, segment_idx: usize, offset: usize) -> usize {
-        let mut global = 0usize;
-        let last_idx = self
-            .segments
-            .iter()
-            .enumerate()
-            .filter(|(_, s)| !is_empty_prose(s))
-            .map(|(i, _)| i)
-            .next_back()
-            .unwrap_or(0);
-        let mut emitted_so_far = String::new();
-        for (i, seg) in self.segments.iter().enumerate() {
-            if is_empty_prose(seg) {
-                if i == segment_idx {
-                    return global;
-                }
-                continue;
-            }
-            let seg_text = match seg {
-                Segment::Prose(r) => r.to_string(),
-                Segment::Block(b) => {
-                    // Mirror `to_markdown`'s serialize_block path so
-                    // global offsets line up with the on-disk text.
-                    let adapter = ParsedBlock {
-                        block_type: b.block_type.clone(),
-                        alias: b.alias.clone(),
-                        display_mode: b.display_mode.clone(),
-                        params: b.params.clone(),
-                        line_start: 0,
-                        line_end: 0,
-                    };
-                    httui_core::blocks::serialize_block(&adapter)
-                }
-            };
-            let seg_len = seg_text.chars().count();
-            if i == segment_idx {
-                return global + offset.min(seg_len);
-            }
-            global += seg_len;
-            emitted_so_far.push_str(&seg_text);
-            if i < last_idx && !emitted_so_far.ends_with('\n') {
-                global += 1;
-                emitted_so_far.push('\n');
-            }
-        }
-        global
+    /// Empty synthetic padding: covers no source line.
+    fn is_padding(&self, segment_idx: usize) -> bool {
+        self.pads.get(segment_idx).copied().unwrap_or(false)
+            && self.segments.get(segment_idx).is_some_and(is_empty_prose)
+    }
+
+    /// Re-run `pad_with_prose` over the whole segment list.
+    fn repad(&mut self) {
+        let segments = std::mem::take(&mut self.segments);
+        let pads = std::mem::take(&mut self.pads);
+        (self.segments, self.pads) = pad_with_prose(segments, pads);
     }
 
     /// Reparse the document from a fresh markdown string, preserving
@@ -482,6 +355,8 @@ impl Document {
             }
         }
         self.segments = new_segments;
+        self.pads = fresh.pads;
+        self.trailing_newline = fresh.trailing_newline;
         self.cursor = clamp_cursor(&self.segments, new_cursor);
         self.dirty = true;
         Ok(())

@@ -632,9 +632,8 @@ mod tests {
         // way: anchor never survives a *successful* cut, doc only
         // shrinks if the clipboard accepted the text.
         let (mut app, _d, _v) = app_with_note(EditorMode::Standard).await;
-        // `Document::from_markdown` drops a trailing newline on the
-        // input/output roundtrip — pin the post-load baseline so the
-        // clipboard-failed branch compares like-for-like.
+        // Pin the post-load baseline so the clipboard-failed branch
+        // compares like-for-like.
         let baseline = app.document().unwrap().to_markdown();
         route(&mut app, shift(KeyCode::Right));
         route(&mut app, shift(KeyCode::Right));

@@ -267,3 +267,42 @@ async fn save_then_type_and_undo_is_clean_and_undo_past_save_is_dirty() {
     ctrl(&mut app, 'z');
     assert!(dirty(&app), "the pre-save revision differs from disk");
 }
+
+/// Undo and the byte-faithful save meet here: typing in a block, then
+/// undoing it in either profile, leaves the note exactly as it was on
+/// disk — blank lines around the block and the final newline included —
+/// and clean.
+#[tokio::test(flavor = "multi_thread")]
+async fn undoing_a_block_edit_gives_back_the_file_byte_for_byte() {
+    for mode in [EditorMode::Standard, EditorMode::Vim] {
+        let (mut app, _d, _v) = app_on_note(mode).await;
+        cursor_on_request_line(&mut app);
+        if mode == EditorMode::Vim {
+            for c in "iXY".chars() {
+                dispatch(
+                    &mut app,
+                    KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE),
+                );
+            }
+            dispatch(&mut app, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+            dispatch(
+                &mut app,
+                KeyEvent::new(KeyCode::Char('u'), KeyModifiers::NONE),
+            );
+        } else {
+            for c in "XY".chars() {
+                dispatch(
+                    &mut app,
+                    KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE),
+                );
+            }
+            dispatch(
+                &mut app,
+                KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL),
+            );
+        }
+        let doc = app.document().unwrap();
+        assert_eq!(doc.to_markdown(), NOTE, "{mode:?}");
+        assert!(!doc.is_dirty(), "{mode:?}");
+    }
+}

@@ -1,5 +1,5 @@
 //! Undo / redo wiring on top of `vim::undo::UndoStack`, plus the dirty
-//! flag. Snapshots capture `(segments, cursor, next_block_id,
+//! flag. Snapshots capture `(segments, pads, cursor, next_block_id,
 //! revision)`.
 //!
 //! The `dirty` field means "edited since the live revision was
@@ -103,6 +103,7 @@ impl Document {
     pub(super) fn snapshot_of_self(&self) -> Snapshot {
         Snapshot {
             segments: self.segments.clone(),
+            pads: self.pads.clone(),
             cursor: self.cursor,
             next_block_id: self.next_block_id,
             revision: self.undo.revision(),
@@ -111,6 +112,7 @@ impl Document {
 
     pub(super) fn restore(&mut self, snap: Snapshot) {
         self.segments = snap.segments;
+        self.pads = snap.pads;
         self.cursor = snap.cursor;
         self.next_block_id = snap.next_block_id;
         self.undo.set_revision(snap.revision);

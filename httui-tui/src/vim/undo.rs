@@ -20,6 +20,8 @@ const DEFAULT_CAPACITY: usize = 100;
 #[derive(Debug, Clone)]
 pub struct Snapshot {
     pub segments: Vec<Segment>,
+    /// Padding flags parallel to `segments` (see `Document::pads`).
+    pub pads: Vec<bool>,
     pub cursor: Cursor,
     pub next_block_id: u64,
     /// Content identity: two states with the same revision hold the
@@ -154,6 +156,7 @@ mod tests {
     fn snap(text: &str) -> Snapshot {
         Snapshot {
             segments: vec![Segment::Prose(Rope::from_str(text))],
+            pads: vec![false],
             cursor: Cursor::InProse {
                 segment_idx: 0,
                 offset: 0,

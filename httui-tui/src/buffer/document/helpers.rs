@@ -74,27 +74,30 @@ pub(super) fn clamp_cursor(segments: &[Segment], cursor: Cursor) -> Cursor {
 /// - Doc opens with a block → prepend empty prose.
 /// - Doc ends with a block → append empty prose.
 /// - Two blocks back-to-back → splice empty prose between them.
-pub(super) fn pad_with_prose(segments: Vec<Segment>) -> Vec<Segment> {
-    if segments.is_empty() {
-        return segments;
-    }
+///
+/// `pads` runs parallel to `segments` (missing entries read as
+/// `false`); the result carries it along and marks each inserted run
+/// `true`.
+pub(super) fn pad_with_prose(segments: Vec<Segment>, pads: Vec<bool>) -> (Vec<Segment>, Vec<bool>) {
     let mut out: Vec<Segment> = Vec::with_capacity(segments.len() + 2);
-    if matches!(segments.first(), Some(Segment::Block(_))) {
-        out.push(Segment::Prose(Rope::new()));
-    }
-    for (i, seg) in segments.iter().enumerate() {
-        if i > 0
-            && matches!(seg, Segment::Block(_))
-            && matches!(segments.get(i - 1), Some(Segment::Block(_)))
-        {
+    let mut out_pads: Vec<bool> = Vec::with_capacity(segments.len() + 2);
+    let flags = pads.into_iter().chain(std::iter::repeat(false));
+    let mut prev_is_block = true;
+    for (seg, pad) in segments.into_iter().zip(flags) {
+        let is_block = seg.is_block();
+        if is_block && prev_is_block {
             out.push(Segment::Prose(Rope::new()));
+            out_pads.push(true);
         }
-        out.push(seg.clone());
+        prev_is_block = is_block;
+        out.push(seg);
+        out_pads.push(pad);
     }
-    if matches!(out.last(), Some(Segment::Block(_))) {
+    if prev_is_block && !out.is_empty() {
         out.push(Segment::Prose(Rope::new()));
+        out_pads.push(true);
     }
-    out
+    (out, out_pads)
 }
 
 pub(super) fn is_empty_prose(seg: &Segment) -> bool {
@@ -271,22 +274,41 @@ mod tests {
 
     #[test]
     fn pad_with_prose_empty_returns_empty() {
-        let out = pad_with_prose(vec![]);
+        let (out, pads) = pad_with_prose(vec![], vec![]);
         assert!(out.is_empty());
+        assert!(pads.is_empty());
     }
 
     #[test]
     fn pad_with_prose_prepends_when_starts_with_block() {
         let segs = vec![block_seg("```http\nGET x\n```"), prose_seg("after")];
-        let out = pad_with_prose(segs);
+        let (out, pads) = pad_with_prose(segs, vec![false, false]);
         assert!(matches!(out[0], Segment::Prose(ref r) if r.len_chars() == 0));
+        assert_eq!(pads, vec![true, false, false]);
     }
 
     #[test]
     fn pad_with_prose_appends_when_ends_with_block() {
         let segs = vec![prose_seg("before"), block_seg("```http\nGET x\n```")];
-        let out = pad_with_prose(segs);
+        let (out, pads) = pad_with_prose(segs, vec![false, false]);
         assert!(matches!(out.last(), Some(Segment::Prose(r)) if r.len_chars() == 0));
+        assert_eq!(pads, vec![false, false, true]);
+    }
+
+    #[test]
+    fn pad_with_prose_keeps_existing_flags_and_fills_missing_ones() {
+        let segs = vec![
+            prose_seg(""),
+            block_seg("```http\nGET x\n```"),
+            prose_seg(""),
+        ];
+        let (out, pads) = pad_with_prose(segs, vec![true]);
+        assert_eq!(
+            out.len(),
+            3,
+            "both neighbours are prose — nothing to insert"
+        );
+        assert_eq!(pads, vec![true, false, false]);
     }
 
     #[test]
@@ -295,7 +317,8 @@ mod tests {
             block_seg("```http\nGET a\n```"),
             block_seg("```http\nGET b\n```"),
         ];
-        let out = pad_with_prose(segs);
+        let (out, pads) = pad_with_prose(segs, vec![]);
+        assert_eq!(pads, vec![true, false, true, false, true]);
         // Outer pads + inner pad → at least one empty-prose between
         // the two blocks.
         let block_positions: Vec<usize> = out

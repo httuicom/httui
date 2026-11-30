@@ -501,10 +501,10 @@ mod tests {
         }
     }
 
-    // NOTE: `Document::from_markdown` consumes the source via `lines()` and
-    // re-joins with `\n` — the trailing newline of the original markdown is
-    // dropped. So a source `"hello\n"` produces a prose rope of `"hello"`.
-    // Expected strings below reflect that.
+    // NOTE: a prose rope holds its lines joined by `\n`; the source's final
+    // newline is kept on the document, not in the rope. So a source
+    // `"hello\n"` produces a prose rope of `"hello"`. Expected strings below
+    // reflect that.
 
     #[test]
     fn visual_charwise_yank_captures_inclusive_range() {
