@@ -13,14 +13,16 @@
 //! don't match a stable keyword set. Hard-coding ~80 keywords plus
 //! per-dialect builtins is small, fast, and easy to extend.
 //!
-//! Filter is case-insensitive prefix match — the popup re-runs on
-//! every keystroke so we don't need fuzzy here. Items sort
+//! Keywords and builtins match by case-insensitive prefix. Schema names
+//! also match a word inside the name, any part of it, letters in order
+//! and near misses (see `matching`). Items sort best match first, then
 //! alphabetically by label, with category as the tie-breaker.
 
 use crate::buffer::block::BlockNode;
 use crate::schema::SchemaTable;
 
 mod keywords;
+mod matching;
 mod refs;
 
 use self::keywords::*;
@@ -278,8 +280,8 @@ pub fn extract_tables_in_scope(body: &str) -> Vec<String> {
 /// suppresses keywords entirely (a column name slot can't take a
 /// keyword anyway).
 ///
-/// Sorted alphabetically by label so the same prefix always produces
-/// the same popup ordering — UX wins from determinism here.
+/// Sorted best match first, then alphabetically, so the same prefix
+/// always produces the same popup ordering.
 pub fn complete(
     dialect: Dialect,
     prefix: &str,
@@ -295,7 +297,7 @@ pub fn complete(
         match &context {
             SqlContext::Table => {
                 for t in tables {
-                    if t.name.to_ascii_uppercase().starts_with(&prefix_upper) {
+                    if matching::rank(prefix, &t.name).is_some() {
                         out.push(CompletionItem {
                             label: t.name.clone(),
                             kind: CompletionKind::Table,
@@ -315,7 +317,7 @@ pub fn complete(
                     .find(|t| t.name.eq_ignore_ascii_case(table_name))
                 {
                     for col in &table.columns {
-                        if col.name.to_ascii_uppercase().starts_with(&prefix_upper) {
+                        if matching::rank(prefix, &col.name).is_some() {
                             out.push(CompletionItem {
                                 label: col.name.clone(),
                                 kind: CompletionKind::Column,
@@ -326,7 +328,7 @@ pub fn complete(
                 }
                 // ColumnOf suppresses keywords/builtins — return now
                 // so the sort below sees only column items.
-                out.sort_by(|a, b| a.label.cmp(&b.label));
+                out.sort_by_cached_key(|i| (matching::rank(prefix, &i.label), i.label.clone()));
                 out.dedup_by(|a, b| a.label == b.label);
                 return out;
             }
@@ -343,7 +345,7 @@ pub fn complete(
                         .find(|t| t.name.eq_ignore_ascii_case(table_name))
                     {
                         for col in &table.columns {
-                            if col.name.to_ascii_uppercase().starts_with(&prefix_upper) {
+                            if matching::rank(prefix, &col.name).is_some() {
                                 out.push(CompletionItem {
                                     label: col.name.clone(),
                                     kind: CompletionKind::Column,
@@ -391,11 +393,12 @@ pub fn complete(
         }
     }
 
-    // Stable sort: alphabetical by label, with kind as a deterministic
-    // tie-breaker. The `Ord` impl below sets `Keyword < Function`, so
-    // a token that exists in both lists (`CASE`, `COUNT`) keeps the
-    // keyword variant when we dedup below.
-    out.sort_by(|a, b| a.label.cmp(&b.label).then_with(|| a.kind.cmp(&b.kind)));
+    // Best match first, then alphabetical by label, with kind as a
+    // deterministic tie-breaker. The `Ord` impl below sets
+    // `Keyword < Function`, so a token that exists in both lists
+    // (`CASE`, `COUNT`) keeps the keyword variant when we dedup below;
+    // the rank depends on the label alone, so equal labels stay adjacent.
+    out.sort_by_cached_key(|i| (matching::rank(prefix, &i.label), i.label.clone(), i.kind));
     // Dedup by label only — popup never shows the same word twice.
     // The tie-break in the sort above means we keep the keyword
     // variant when both kinds match, which is the more useful
@@ -1237,5 +1240,131 @@ mod tests {
         // multi-statement. Explaining each individually is V2.
         let got = explain_wrap("SELECT 1; SELECT 2", Dialect::Postgres);
         assert_eq!(got, "EXPLAIN SELECT 1");
+    }
+
+    // ───────────── Fuzzy schema / refs matching ─────────────
+
+    fn settings_schema() -> Vec<SchemaTable> {
+        use crate::schema::SchemaColumn;
+        let table = |name: &str, cols: &[&str]| SchemaTable {
+            schema: None,
+            name: name.into(),
+            columns: cols
+                .iter()
+                .map(|c| SchemaColumn {
+                    name: (*c).into(),
+                    data_type: None,
+                })
+                .collect(),
+        };
+        vec![
+            table("reset_tokens", &[]),
+            table("settings", &[]),
+            table(
+                "user_settings",
+                &["user_id", "theme_settings", "updated_at"],
+            ),
+            table("orders", &[]),
+        ]
+    }
+
+    fn labels(items: &[CompletionItem], kind: CompletionKind) -> Vec<&str> {
+        items
+            .iter()
+            .filter(|i| i.kind == kind)
+            .map(|i| i.label.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn a_table_matches_by_a_word_inside_its_name_best_match_first() {
+        let schema = settings_schema();
+        let items = complete(Dialect::Postgres, "set", SqlContext::Table, Some(&schema));
+        assert_eq!(
+            labels(&items, CompletionKind::Table),
+            vec!["settings", "user_settings", "reset_tokens"]
+        );
+        let items = complete(Dialect::Postgres, "sett", SqlContext::Table, Some(&schema));
+        assert_eq!(
+            labels(&items, CompletionKind::Table),
+            vec!["settings", "user_settings"]
+        );
+    }
+
+    #[test]
+    fn a_misspelled_table_still_shows() {
+        let schema = settings_schema();
+        for typed in ["sttings", "setitngs", "settigns"] {
+            let items = complete(Dialect::Postgres, typed, SqlContext::Table, Some(&schema));
+            let tables = labels(&items, CompletionKind::Table);
+            assert!(tables.contains(&"user_settings"), "{typed}: {tables:?}");
+            assert!(!tables.contains(&"orders"), "{typed}: {tables:?}");
+        }
+    }
+
+    #[test]
+    fn columns_match_fuzzily_in_both_column_contexts() {
+        let schema = settings_schema();
+        let items = complete(
+            Dialect::Postgres,
+            "sett",
+            SqlContext::ColumnOf("user_settings".into()),
+            Some(&schema),
+        );
+        assert_eq!(
+            labels(&items, CompletionKind::Column),
+            vec!["theme_settings"]
+        );
+        let open = SqlContext::Open {
+            in_scope: vec!["user_settings".into()],
+        };
+        let items = complete(Dialect::Postgres, "updt", open, Some(&schema));
+        assert_eq!(labels(&items, CompletionKind::Column), vec!["updated_at"]);
+    }
+
+    #[test]
+    fn keywords_still_match_only_by_prefix() {
+        let items = complete(Dialect::Generic, "elec", SqlContext::open_no_scope(), None);
+        assert!(!items.iter().any(|i| i.label == "SELECT"));
+    }
+
+    #[test]
+    fn env_refs_match_a_word_inside_the_key() {
+        let md = "```db-postgres alias=cur\nSELECT 1\n```\n";
+        let doc = make_ref_doc(md);
+        let blocks = refs_doc_blocks(&doc);
+        let mut envs = std::collections::HashMap::new();
+        envs.insert("API_URL".to_string(), "x".to_string());
+        envs.insert("URL_PREFIX".to_string(), "y".to_string());
+        let detect = RefDetect {
+            anchor_offset: 0,
+            prefix: "url".to_string(),
+            path: None,
+        };
+        let items = complete_refs(&detect, doc.segments(), blocks[0], &envs);
+        let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
+        assert_eq!(labels, vec!["URL_PREFIX", "API_URL"]);
+    }
+
+    #[test]
+    fn json_path_keys_match_fuzzily_best_first() {
+        let md = "```http alias=login\nGET /x\n```\n\n```http alias=cur\nGET /y\n```\n";
+        let mut doc = make_ref_doc(md);
+        let blocks = refs_doc_blocks(&doc);
+        if let Some(b) = doc.block_at_mut(blocks[0]) {
+            b.cached_result = Some(serde_json::json!({
+                "access_token": "a",
+                "token_type": "b",
+                "expires": 1
+            }));
+        }
+        let detect = RefDetect {
+            anchor_offset: 0,
+            prefix: "token".to_string(),
+            path: Some("login.response".to_string()),
+        };
+        let items = complete_refs(&detect, doc.segments(), blocks[1], &Default::default());
+        let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
+        assert_eq!(labels, vec!["token_type", "access_token"]);
     }
 }

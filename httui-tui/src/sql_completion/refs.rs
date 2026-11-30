@@ -85,7 +85,6 @@ pub fn complete_refs(
     current_segment: usize,
     env_vars: &std::collections::HashMap<String, String>,
 ) -> Vec<CompletionItem> {
-    let prefix_lower = detect.prefix.to_ascii_lowercase();
     let mut out: Vec<CompletionItem> = Vec::new();
 
     let Some(path) = detect.path.as_deref() else {
@@ -93,7 +92,7 @@ pub fn complete_refs(
         for seg in segments.iter().take(current_segment) {
             if let crate::buffer::Segment::Block(b) = seg {
                 if let Some(alias) = b.alias.as_deref() {
-                    if alias.to_ascii_lowercase().starts_with(&prefix_lower) {
+                    if super::matching::rank(&detect.prefix, alias).is_some() {
                         let cached = if b.cached_result.is_some() {
                             "cached"
                         } else {
@@ -109,7 +108,7 @@ pub fn complete_refs(
             }
         }
         for key in env_vars.keys() {
-            if key.to_ascii_lowercase().starts_with(&prefix_lower) {
+            if super::matching::rank(&detect.prefix, key).is_some() {
                 out.push(CompletionItem {
                     label: key.clone(),
                     kind: CompletionKind::Reference,
@@ -117,7 +116,12 @@ pub fn complete_refs(
                 });
             }
         }
-        out.sort_by(|a, b| a.label.cmp(&b.label));
+        out.sort_by_cached_key(|i| {
+            (
+                super::matching::rank(&detect.prefix, &i.label),
+                i.label.clone(),
+            )
+        });
         out.dedup_by(|a, b| a.label == b.label);
         return out;
     };
@@ -179,7 +183,7 @@ pub fn complete_refs(
     // `"string"`, `42`, etc.) so the popup feels familiar.
     if let Some(obj) = cursor.as_object() {
         for (key, val) in obj {
-            if key.to_ascii_lowercase().starts_with(&prefix_lower) {
+            if super::matching::rank(&detect.prefix, key).is_some() {
                 out.push(CompletionItem {
                     label: key.clone(),
                     kind: CompletionKind::Reference,
@@ -202,14 +206,17 @@ pub fn complete_refs(
     // Primitives have no children — `out` stays empty and the
     // dispatcher closes the popup on its own.
 
-    // Numeric labels (array indices) sort numerically so `9` comes
-    // before `10`; mixed / text labels fall back to alpha.
-    out.sort_by(
-        |a, b| match (a.label.parse::<usize>(), b.label.parse::<usize>()) {
-            (Ok(n), Ok(m)) => n.cmp(&m),
-            _ => a.label.cmp(&b.label),
-        },
-    );
+    // Best match first. Numeric labels (array indices) sort numerically
+    // so `9` comes before `10`; mixed / text labels fall back to alpha.
+    let rank_of = |label: &str| super::matching::rank(&detect.prefix, label);
+    out.sort_by(|a, b| {
+        rank_of(&a.label).cmp(&rank_of(&b.label)).then_with(|| {
+            match (a.label.parse::<usize>(), b.label.parse::<usize>()) {
+                (Ok(n), Ok(m)) => n.cmp(&m),
+                _ => a.label.cmp(&b.label),
+            }
+        })
+    });
     out.dedup_by(|a, b| a.label == b.label);
     out
 }
