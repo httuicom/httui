@@ -22,6 +22,7 @@ pub(crate) fn apply_envs(app: &mut App, action: Action) {
                 app.modal = None;
             }
             app.vim.enter_normal();
+            app.refresh_sidebar_summary();
         }
         Action::EnvsPageFocusToggle => with_page(app, |s| {
             s.focus = match s.focus {

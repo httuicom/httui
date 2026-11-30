@@ -92,7 +92,13 @@ pub fn blocks_key_hints(app: &App) -> Vec<(String, &'static str)> {
 
 /// The BLOCKS run chord as displayed (`r` unless remapped).
 pub fn run_key(app: &App) -> String {
-    key_text(app, Key::Bound("blocks_run"))
+    bound_key(app, "blocks_run")
+}
+
+/// The chord of the `[keymap]` action `name` as displayed, honoring a
+/// remap (`open_envs_page` → `Alt-I`).
+pub fn bound_key(app: &App, name: &'static str) -> String {
+    key_text(app, Key::Bound(name))
 }
 
 fn key_text(app: &App, key: Key) -> String {

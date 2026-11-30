@@ -16,6 +16,7 @@ use std::collections::HashSet;
 use crate::tree::FileTree;
 
 const SIDEBAR_WIDTH: u16 = 30;
+const MIN_TREE_ROWS: u16 = 5;
 
 pub fn width() -> u16 {
     SIDEBAR_WIDTH
@@ -31,6 +32,7 @@ pub fn render(
     focused: bool,
     dirty_files: &HashSet<String>,
     run_dots: &std::collections::HashMap<(usize, usize), crate::app::RunDot>,
+    panel: Option<&crate::ui::sidebar_panel::SidebarPanel<'_>>,
 ) {
     if area.width == 0 || area.height == 0 {
         return;
@@ -65,7 +67,21 @@ pub fn render(
         ])),
         rows[0],
     );
-    let list_area = rows[1];
+    let list_area = match panel {
+        // The panel only shows while the tree keeps a few rows of its own.
+        Some(p) if rows[1].height >= p.height() + MIN_TREE_ROWS => {
+            let parts = ratatui::layout::Layout::default()
+                .direction(ratatui::layout::Direction::Vertical)
+                .constraints([
+                    ratatui::layout::Constraint::Min(0),
+                    ratatui::layout::Constraint::Length(p.height()),
+                ])
+                .split(rows[1]);
+            p.render(frame, parts[1]);
+            parts[0]
+        }
+        _ => rows[1],
+    };
 
     let block_mode = tree.block_index.is_some();
     let items: Vec<ListItem> = tree
@@ -240,6 +256,7 @@ mod tests {
                 false,
                 &HashSet::new(),
                 &Default::default(),
+                None,
             )
         })
         .unwrap();
@@ -263,6 +280,7 @@ mod tests {
                 false,
                 &HashSet::new(),
                 &Default::default(),
+                None,
             )
         })
         .unwrap();
@@ -282,6 +300,7 @@ mod tests {
                 false,
                 &HashSet::new(),
                 &Default::default(),
+                None,
             )
         })
         .unwrap();
@@ -300,6 +319,7 @@ mod tests {
                 false,
                 &HashSet::new(),
                 &Default::default(),
+                None,
             )
         })
         .unwrap();
@@ -320,6 +340,7 @@ mod tests {
                     focused,
                     &HashSet::new(),
                     &Default::default(),
+                    None,
                 )
             })
             .unwrap();
@@ -341,6 +362,7 @@ mod tests {
                 true,
                 &HashSet::new(),
                 &Default::default(),
+                None,
             )
         })
         .unwrap();
@@ -387,6 +409,7 @@ mod tests {
                 false,
                 &HashSet::new(),
                 &Default::default(),
+                None,
             )
         })
         .unwrap();
@@ -406,6 +429,7 @@ mod tests {
                 false,
                 &HashSet::new(),
                 &Default::default(),
+                None,
             )
         })
         .unwrap();
@@ -427,6 +451,7 @@ mod tests {
                 false,
                 &HashSet::new(),
                 &dots,
+                None,
             )
         })
         .unwrap();
@@ -436,6 +461,46 @@ mod tests {
             .find(|&(x, y)| buf[(x, y)].symbol() == "●")
             .expect("a dot");
         assert_eq!(buf[(x, y)].fg, crate::ui::palette::error());
+    }
+
+    fn draw_with_panel(height: u16) -> String {
+        let summary = crate::app::SidebarSummary::default();
+        let panel = crate::ui::sidebar_panel::SidebarPanel::new(
+            &summary,
+            false,
+            "Alt-P".into(),
+            "Alt-I".into(),
+        );
+        let mut t = term(30, height);
+        let tree = fixture();
+        t.draw(|f| {
+            render(
+                f,
+                Rect::new(0, 0, 30, height),
+                &tree,
+                false,
+                &HashSet::new(),
+                &Default::default(),
+                Some(&panel),
+            )
+        })
+        .unwrap();
+        buffer_text(&t)
+    }
+
+    #[test]
+    fn the_panel_sits_under_the_tree_when_there_is_room() {
+        let text = draw_with_panel(14);
+        let lines: Vec<&str> = text.lines().collect();
+        assert!(lines[1].contains("notes"), "tree keeps the top");
+        assert!(lines[8].starts_with("───"), "{text}");
+        assert!(lines[9].contains("CONNECTIONS"), "{text}");
+        assert!(lines[13].contains("no active environment"), "{text}");
+    }
+
+    #[test]
+    fn a_short_sidebar_hides_the_panel() {
+        assert!(!draw_with_panel(10).contains("CONNECTIONS"));
     }
 
     #[test]
@@ -459,6 +524,7 @@ mod tests {
                 false,
                 &dirty,
                 &Default::default(),
+                None,
             )
         })
         .unwrap();
@@ -477,6 +543,7 @@ mod tests {
                 false,
                 &HashSet::new(),
                 &Default::default(),
+                None,
             )
         })
         .unwrap();
