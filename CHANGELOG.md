@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Post-0.4.14 work lands here.
+
+## [0.4.14] - 2026-11-30
+
 ### Added
 
 - **TUI**: shell blocks. A ```` ```shell alias=pods cwd=~/infra ```` fence runs its body as a command through your `$SHELL` (with your rc file, so aliases work), in DOC and BLOCKS view, from the same `r` / `Alt-R` as other blocks. `cwd=` is required (`~`, absolute, or relative to the vault root); `timeout=` (ms) and `output=json|text` are optional.
