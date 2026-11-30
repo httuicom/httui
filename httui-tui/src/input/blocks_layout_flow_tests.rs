@@ -322,3 +322,52 @@ async fn block_settings_open_under_the_focused_split() {
     assert_ne!(other, title, "the popup follows the focused pane");
     assert!(other == headers[0] + 1 || other == headers[1] + 1);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn block_settings_open_in_the_focused_doc_split() {
+    let data = TempDir::new().unwrap();
+    let vault = TempDir::new().unwrap();
+    std::fs::write(vault.path().join("api.md"), NOTE).unwrap();
+    let pool = init_db(data.path()).await.unwrap();
+    let resolved = ResolvedVault {
+        vault: vault.path().to_path_buf(),
+    };
+    let mut app = App::new(Config::default(), resolved, pool);
+    app.config.editor.mode = EditorMode::Vim;
+    app.open_document(PathBuf::from("api.md"), true).unwrap();
+    let ctrl_w = |app: &mut App, c: char| {
+        dispatch(
+            app,
+            KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL),
+        );
+        dispatch(app, KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+    };
+    let popup_col = |app: &mut App| {
+        let doc = app.document_mut().unwrap();
+        let idx = doc.segments().iter().position(|s| s.is_block()).unwrap();
+        doc.set_cursor(Cursor::InBlock {
+            segment_idx: idx,
+            offset: 0,
+        });
+        dispatch(app, KeyEvent::new(KeyCode::Char(','), KeyModifiers::ALT));
+        assert!(matches!(
+            app.modal,
+            Some(crate::modal::Modal::DbSettings(_))
+        ));
+        let rows = screen_rows(app);
+        let col = rows[row_of(&rows, "Block settings")].find("Block settings");
+        dispatch(app, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        dispatch(app, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        assert!(app.modal.is_none());
+        col.unwrap()
+    };
+    ctrl_w(&mut app, 'v');
+    ctrl_w(&mut app, 'l');
+    let right = popup_col(&mut app);
+    ctrl_w(&mut app, 'h');
+    let left = popup_col(&mut app);
+    assert!(
+        right > left + (W as usize) / 4,
+        "the popup opens in the focused pane: right {right}, left {left}"
+    );
+}

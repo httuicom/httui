@@ -117,6 +117,9 @@ fn render_doc_leaf(
     is_focused: bool,
     ctx: &mut PaneRenderCtx<'_>,
 ) {
+    if is_focused {
+        *ctx.blocks.focused_pane = Some(crate::ui::blocks_view::FocusedPane::Doc { area });
+    }
     let Some(doc) = pane.document.as_ref() else {
         return;
     };
@@ -387,7 +390,7 @@ mod tests {
                         visual_overlay: None,
                         running: None,
                         popup_cursor_cell: &mut popup,
-                        focused_header: &mut None,
+                        focused_pane: &mut None,
                         layout: Default::default(),
                         run_key: "r".into(),
                     },

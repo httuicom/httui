@@ -15,9 +15,8 @@ pub(super) fn render_modals(
     editor_area: Rect,
     popup_cursor_cell: Option<(u16, u16)>,
     tree_cursor: Option<Rect>,
-    blocks_header: Option<Rect>,
+    focused_pane: Option<crate::ui::blocks_view::FocusedPane>,
 ) {
-    let blocks_header = blocks_header.filter(|_| app.view() == crate::app::AppView::Blocks);
     // Modal is independent of mode — it stays painted while the
     // user is in `Mode::DbRowDetail` *and* while a transient mode
     // (Visual, VisualLine) is active over the modal's body.
@@ -69,7 +68,7 @@ pub(super) fn render_modals(
         // resolves the cursor row to `cursor_y` inside
         // `compute_popup_rect` (it computes `cursor_y =
         // screen_top + 3 + anchor_line`, so we pre-subtract).
-        let (anchor, cursor_x_override, cursor_y_override) =
+        let (area, anchor, cursor_x_override, cursor_y_override) =
             if let Some((cx, cy)) = popup_cursor_cell {
                 let synth = crate::ui::BlockAnchor {
                     screen_top: cy.saturating_sub(3),
@@ -79,17 +78,15 @@ pub(super) fn render_modals(
                 // below the typing line under the focused pane (IDE-style).
                 // The synthetic anchor stays as a fallback if Y override is
                 // ever stripped, but the override is the source of truth.
-                (Some(synth), Some(cx), Some(cy))
+                (editor_area, Some(synth), Some(cx), Some(cy))
             } else {
-                (
-                    anchor::compute_block_anchor(app, editor_area, state.segment_idx),
-                    None,
-                    None,
-                )
+                let (area, anchor) =
+                    block_popup_area(app, editor_area, focused_pane, state.segment_idx);
+                (area, anchor, None, None)
             };
         completion_popup::render(
             frame,
-            editor_area,
+            area,
             state,
             anchor,
             cursor_x_override,
@@ -100,7 +97,7 @@ pub(super) fn render_modals(
     // Export-format picker — opened by `gx` over a DB block with
     // rows. Anchored above the block when there's headroom.
     if let Some(crate::modal::Modal::DbExportPicker(state)) = app.modal.as_ref() {
-        let (area, anchor) = block_popup_area(app, editor_area, blocks_header, state.segment_idx);
+        let (area, anchor) = block_popup_area(app, editor_area, focused_pane, state.segment_idx);
         db_export_picker::render(frame, area, state, anchor);
     }
 
@@ -108,7 +105,7 @@ pub(super) fn render_modals(
     // form (limit + timeout) with Tab focus cycle. Anchored above
     // the block; falls back below or centered when no headroom.
     if let Some(state) = app.db_settings() {
-        let (area, anchor) = block_popup_area(app, editor_area, blocks_header, state.segment_idx);
+        let (area, anchor) = block_popup_area(app, editor_area, focused_pane, state.segment_idx);
         let settings_key = super::blocks_hints::bound_key(app, "open_settings");
         if let Some(caret) =
             db_settings_modal::render(frame, area, state, anchor, field_overlay, &settings_key)
@@ -121,7 +118,7 @@ pub(super) fn render_modals(
     // Read-only listing of the last N runs, wide enough for the
     // timestamp column.
     if let Some(crate::modal::Modal::BlockHistory(state)) = app.modal.as_ref() {
-        let (area, anchor) = block_popup_area(app, editor_area, blocks_header, state.segment_idx);
+        let (area, anchor) = block_popup_area(app, editor_area, focused_pane, state.segment_idx);
         block_history::render(frame, area, state, anchor);
     }
 
@@ -291,18 +288,22 @@ pub(super) fn render_modals(
     }
 }
 
-/// Where a popup about one block floats. In BLOCKS view: the focused
-/// pane's column from its block header down, anchored on the header so
-/// the popup opens right under it (above only when it doesn't fit).
-/// In DOC view: the editor, anchored on the block's rows.
+/// Where a popup about one block floats: inside the focused pane. In
+/// BLOCKS, its column from the block header down, anchored on the
+/// header so the popup opens right under it (above only when it doesn't
+/// fit); in DOC, its area, anchored on the block's rows.
 fn block_popup_area(
     app: &App,
     editor_area: Rect,
-    blocks_header: Option<Rect>,
+    focused_pane: Option<crate::ui::blocks_view::FocusedPane>,
     segment_idx: usize,
 ) -> (Rect, Option<BlockAnchor>) {
-    match blocks_header {
-        Some(h) => {
+    use crate::ui::blocks_view::FocusedPane;
+    match focused_pane {
+        Some(FocusedPane::Doc { area }) => {
+            (area, anchor::compute_block_anchor(app, area, segment_idx))
+        }
+        Some(FocusedPane::Blocks { header: h }) => {
             let bottom = editor_area.y.saturating_add(editor_area.height);
             let area = Rect {
                 x: h.x,
