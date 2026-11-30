@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Post-0.4.14 work lands here.
+### Fixed
+
+- **TUI**: saving a note no longer rewrites it — an unedited note is written back byte for byte, keeping the blank lines around blocks and the final newline (they were dropped on every `:w`, Ctrl-S and exit). Opening a note with an unclosed block fence no longer crashes.
+- **TUI**: edits inside a block can be undone and redone like prose (Ctrl-Z / Ctrl-Y, vim `u` / Ctrl-R), and undoing back to the saved text clears the unsaved marker, so `go` opens BLOCKS view again.
+- **TUI**: an Alt chord with no binding no longer types its letter into the note, a field or a prompt; and shifted chords such as `Alt+)` / `Alt+(` (switch multi-statement results) work in terminals using the kitty keyboard protocol (Ghostty, kitty, WezTerm, Rex).
+- **TUI**: a `{{VAR}}` that doesn't resolve says when no environment is active and how to pick one; block settings report only the fields that changed; a shell block without `cwd=` points to block settings; the standard-mode help lists Ctrl-C to quit.
+- **TUI**: pickers and popups fit small terminals — they widen to show their key hints and drop whole hints instead of cutting words; the open-vault picker shows the end of a long path; Settings › Editor describes the selected mode; the welcome screen's cards have equal widths.
 
 ## [0.4.14] - 2026-11-30
 
