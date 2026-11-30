@@ -233,9 +233,11 @@ fn handle_create(screen: &mut Screen, key: KeyEvent) -> Outcome {
             field_mut_create(state).move_end();
             Outcome::Continue
         }
-        KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
-            field_mut_create(state).insert_char(c);
-            state.error = None;
+        KeyCode::Char(_) => {
+            if let Some(c) = crate::input::keynorm::typed_char(key) {
+                field_mut_create(state).insert_char(c);
+                state.error = None;
+            }
             Outcome::Continue
         }
         _ => Outcome::Continue,
@@ -301,9 +303,11 @@ fn handle_clone(screen: &mut Screen, key: KeyEvent) -> Outcome {
             field_mut_clone(state).move_end();
             Outcome::Continue
         }
-        KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
-            field_mut_clone(state).insert_char(c);
-            state.error = None;
+        KeyCode::Char(_) => {
+            if let Some(c) = crate::input::keynorm::typed_char(key) {
+                field_mut_clone(state).insert_char(c);
+                state.error = None;
+            }
             Outcome::Continue
         }
         _ => Outcome::Continue,
@@ -431,7 +435,9 @@ mod tests {
         ] {
             s.handle_key(key(code));
         }
+        // Chords never type into the field.
         s.handle_key(ctrl('x'));
+        s.handle_key(KeyEvent::new(KeyCode::Char('q'), KeyModifiers::ALT));
     }
 
     #[test]

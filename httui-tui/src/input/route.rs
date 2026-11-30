@@ -94,11 +94,9 @@ pub(crate) fn route_standard(app: &mut App, key: KeyEvent) {
     let action = if matches!(action, Action::BlocksRunFocused | Action::BlocksCancelRun)
         && (in_form || !matches!(app.view(), crate::app::AppView::Blocks))
     {
-        match key.code {
-            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
-                Action::InsertChar(c)
-            }
-            _ => return,
+        match crate::input::keynorm::typed_char(key) {
+            Some(c) => Action::InsertChar(c),
+            None => return,
         }
     } else {
         action

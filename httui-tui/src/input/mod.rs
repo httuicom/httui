@@ -17,6 +17,7 @@ pub mod block_swap;
 pub mod dispatch;
 pub mod keychord;
 pub mod keymap;
+pub mod keynorm;
 pub mod map;
 pub mod parser;
 pub mod route;
@@ -24,6 +25,8 @@ pub mod scope;
 pub mod standard;
 pub mod types;
 
+#[cfg(test)]
+mod alt_keys_flow_tests;
 #[cfg(test)]
 mod blocks_layout_flow_tests;
 #[cfg(test)]

@@ -11,7 +11,7 @@
 //! Introduced by tui-V1 / fase 2 p4; data-driven by tui-V01 / fase 6;
 //! config-driven by tui-V03.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::KeyEvent;
 
 use crate::input::action::Action;
 use crate::input::keychord::KeyChord;
@@ -22,9 +22,13 @@ use crate::input::keychord::KeyChord;
 ///
 /// Lookup order:
 /// 1. the config-driven `keymap` (`crate::input::keymap::lookup`);
-/// 2. `/` without CONTROL → `SlashKey` (opens the block-template
-///    picker when the cursor is in prose);
-/// 3. any printable char without CONTROL → `InsertChar(c)`.
+/// 2. a typed `/` → `SlashKey` (opens the block-template picker when
+///    the cursor is in prose);
+/// 3. any other typed char → `InsertChar(c)`.
+///
+/// "Typed" is [`crate::input::keynorm::typed_char`]: Shift is allowed,
+/// any other modifier makes the key a chord, so an unbound
+/// `Ctrl+<char>` or `Alt+<char>` resolves to `None` instead of text.
 ///
 /// The cross-profile editor-mode toggle and the running-query `Esc`
 /// cancel are intercepted by `route::route` BEFORE this runs.
@@ -32,38 +36,13 @@ pub fn resolve(keymap: &[(KeyChord, Action)], key: KeyEvent) -> Option<Action> {
     if let Some(action) = crate::input::keymap::lookup(keymap, key) {
         return Some(action);
     }
-
-    // tui-V2 vertical 2: `/` in Standard is a context-aware
-    // slash-commands trigger. The applier (`input::apply::slash`)
-    // inserts the literal `/` and, in prose, opens the picker on top.
-    // Matched before the printable-char fallback so it never falls
-    // through to plain `InsertChar('/')`.
-    if let KeyEvent {
-        code: KeyCode::Char('/'),
-        modifiers,
-        ..
-    } = key
-    {
-        if !modifiers.contains(KeyModifiers::CONTROL) {
-            return Some(Action::SlashKey);
-        }
+    // `/` is a context-aware slash-commands trigger; its applier
+    // (`input::apply::slash`) inserts the literal itself, so it must
+    // never fall through to a plain `InsertChar('/')`.
+    match crate::input::keynorm::typed_char(key)? {
+        '/' => Some(Action::SlashKey),
+        c => Some(Action::InsertChar(c)),
     }
-
-    // The only chord-to-action mapping NOT in the keymap table: any
-    // printable char without CONTROL inserts literally. The CONTROL
-    // guard keeps `Ctrl+<char>` chords from being typed as text —
-    // bound ones already returned above; unbound ones stay `None`.
-    if let KeyEvent {
-        code: KeyCode::Char(c),
-        modifiers,
-        ..
-    } = key
-    {
-        if !modifiers.contains(KeyModifiers::CONTROL) {
-            return Some(Action::InsertChar(c));
-        }
-    }
-    None
 }
 
 #[cfg(test)]
@@ -72,6 +51,7 @@ mod tests {
     use crate::config::KeymapConfig;
     use crate::input::keymap::resolve_standard_keymap;
     use crate::input::types::Motion;
+    use crossterm::event::{KeyCode, KeyModifiers};
 
     /// The default Standard keymap — what every fresh install sees.
     fn km() -> Vec<(KeyChord, Action)> {
@@ -112,7 +92,7 @@ mod tests {
             resolve(&km(), k(KeyCode::Char(' '))),
             Some(Action::InsertChar(' ')),
         );
-        // SHIFT (capital letter) still inserts — only CONTROL guards.
+        // SHIFT (capital letter) still inserts.
         assert_eq!(
             resolve(
                 &km(),
@@ -127,6 +107,31 @@ mod tests {
         // `Ctrl+a` isn't in the default keymap — it must resolve to
         // `None`, NOT fall into the `InsertChar` arm.
         assert_eq!(resolve(&km(), ctrl(KeyCode::Char('a'))), None);
+    }
+
+    #[test]
+    fn alt_char_that_is_unbound_is_not_typed_as_text() {
+        let alt = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::ALT);
+        assert_eq!(resolve(&km(), alt('q')), None);
+        assert_eq!(resolve(&km(), alt('y')), None);
+        assert_eq!(resolve(&km(), alt('/')), None, "no slash picker either");
+        let alt_shift_q =
+            KeyEvent::new(KeyCode::Char('Q'), KeyModifiers::ALT | KeyModifiers::SHIFT);
+        assert_eq!(resolve(&km(), alt_shift_q), None);
+        let super_q = KeyEvent::new(KeyCode::Char('q'), KeyModifiers::SUPER);
+        assert_eq!(resolve(&km(), super_q), None);
+        // Bound Alt chords still resolve.
+        assert_eq!(resolve(&km(), alt('r')), Some(Action::RunBlock));
+    }
+
+    #[test]
+    fn kitty_alt_shift_digit_resolves_the_shifted_symbol_chord() {
+        let kitty = KeyEvent::new(KeyCode::Char('0'), KeyModifiers::ALT | KeyModifiers::SHIFT);
+        assert_eq!(resolve(&km(), kitty), Some(Action::ResultSetNext));
+        let kitty = KeyEvent::new(KeyCode::Char('9'), KeyModifiers::ALT | KeyModifiers::SHIFT);
+        assert_eq!(resolve(&km(), kitty), Some(Action::ResultSetPrev));
+        let legacy = KeyEvent::new(KeyCode::Char(')'), KeyModifiers::ALT);
+        assert_eq!(resolve(&km(), legacy), Some(Action::ResultSetNext));
     }
 
     #[test]

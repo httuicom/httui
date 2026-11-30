@@ -32,8 +32,10 @@ pub fn parse_insert(key: KeyEvent) -> Action {
         (_, KeyCode::Down) => Action::Motion(Motion::Down, 1),
         (_, KeyCode::Home) => Action::Motion(Motion::LineStart, 1),
         (_, KeyCode::End) => Action::Motion(Motion::LineEnd, 1),
-        (mods, KeyCode::Char(c)) if !mods.contains(KeyModifiers::CONTROL) => Action::InsertChar(c),
-        _ => Action::Noop,
+        _ => match crate::input::keynorm::typed_char(key) {
+            Some(c) => Action::InsertChar(c),
+            None => Action::Noop,
+        },
     }
 }
 
@@ -77,5 +79,26 @@ mod tests {
             parse_insert(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)),
             Action::ExitInsert
         );
+    }
+
+    #[test]
+    fn only_plain_or_shifted_chars_are_typed() {
+        assert_eq!(parse_insert(k(KeyCode::Char('a'))), Action::InsertChar('a'));
+        assert_eq!(
+            parse_insert(KeyEvent::new(KeyCode::Char('A'), KeyModifiers::SHIFT)),
+            Action::InsertChar('A')
+        );
+        for mods in [
+            KeyModifiers::ALT,
+            KeyModifiers::ALT | KeyModifiers::SHIFT,
+            KeyModifiers::CONTROL,
+            KeyModifiers::SUPER,
+        ] {
+            assert_eq!(
+                parse_insert(KeyEvent::new(KeyCode::Char('q'), mods)),
+                Action::Noop,
+                "{mods:?}"
+            );
+        }
     }
 }

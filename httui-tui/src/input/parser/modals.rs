@@ -1,6 +1,3 @@
-// coverage:exclude file — legacy vim engine relocated by tui-V1/Fase1
-// (behavior-identical, suite-proven); coverage tracked in
-// docs-llm/tui-v2/vim-coverage-debt.md (2026-05-19), paid by dedicated épico.
 //! Modal / picker mode key decoders (DB row-detail, HTTP response
 //! detail, connection / tab / template / environment / export pickers,
 //! DB settings + confirm, content search, block history) plus the
@@ -186,10 +183,60 @@ pub fn parse_content_search(key: KeyEvent) -> Action {
         (_, Right) => Action::ContentSearchCursorRight,
         (_, Home) => Action::ContentSearchCursorHome,
         (_, End) => Action::ContentSearchCursorEnd,
-        // Plain printable char (no CONTROL) → into the buffer.
-        // Ctrl-shifted chars stay rejected so terminal-emulator
-        // chord sequences don't accidentally land in typing.
-        (mods, Char(c)) if !mods.contains(KeyModifiers::CONTROL) => Action::ContentSearchChar(c),
-        _ => Action::Noop,
+        // Plain or shifted printable char → into the buffer. Chords
+        // (Ctrl / Alt / Super) stay out so an unbound one never types.
+        _ => match crate::input::keynorm::typed_char(key) {
+            Some(c) => Action::ContentSearchChar(c),
+            None => Action::Noop,
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn k(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    fn with(c: char, mods: KeyModifiers) -> KeyEvent {
+        KeyEvent::new(KeyCode::Char(c), mods)
+    }
+
+    #[test]
+    fn content_search_decodes_every_key() {
+        let cases = [
+            (k(KeyCode::Esc), Action::CloseContentSearch),
+            (with('c', KeyModifiers::CONTROL), Action::CloseContentSearch),
+            (k(KeyCode::Enter), Action::ConfirmContentSearch),
+            (k(KeyCode::Up), Action::MoveContentSearchCursor(-1)),
+            (k(KeyCode::Down), Action::MoveContentSearchCursor(1)),
+            (
+                with('n', KeyModifiers::CONTROL),
+                Action::MoveContentSearchCursor(1),
+            ),
+            (
+                with('p', KeyModifiers::CONTROL),
+                Action::MoveContentSearchCursor(-1),
+            ),
+            (k(KeyCode::Backspace), Action::ContentSearchBackspace),
+            (k(KeyCode::Delete), Action::ContentSearchDelete),
+            (k(KeyCode::Left), Action::ContentSearchCursorLeft),
+            (k(KeyCode::Right), Action::ContentSearchCursorRight),
+            (k(KeyCode::Home), Action::ContentSearchCursorHome),
+            (k(KeyCode::End), Action::ContentSearchCursorEnd),
+            (k(KeyCode::Char('j')), Action::ContentSearchChar('j')),
+            (
+                with('J', KeyModifiers::SHIFT),
+                Action::ContentSearchChar('J'),
+            ),
+            (with('z', KeyModifiers::CONTROL), Action::Noop),
+            (with('q', KeyModifiers::ALT), Action::Noop),
+            (with('q', KeyModifiers::SUPER), Action::Noop),
+        ];
+        for (key, want) in cases {
+            assert_eq!(parse_content_search(key), want, "{key:?}");
+        }
     }
 }

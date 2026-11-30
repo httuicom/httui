@@ -1,6 +1,3 @@
-// coverage:exclude file — legacy vim engine relocated by tui-V1/Fase1
-// (behavior-identical, suite-proven); coverage tracked in
-// docs-llm/tui-v2/vim-coverage-debt.md (2026-05-19), paid by dedicated épico.
 //! Line-edit prompt key decoders — the generic `parse_lineedit_prompt`
 //! plus the per-prompt wrappers (cmdline / search / tree-prompt /
 //! fence-edit / tree / quick-open). Mechanically moved out of
@@ -35,10 +32,10 @@ where
         (KeyModifiers::CONTROL, KeyCode::Char('b')) => emit(LineEditAction::CursorLeft),
         (KeyModifiers::CONTROL, KeyCode::Char('f')) => emit(LineEditAction::CursorRight),
         (KeyModifiers::CONTROL, KeyCode::Char('d')) => emit(LineEditAction::Delete),
-        (mods, KeyCode::Char(c)) if !mods.contains(KeyModifiers::CONTROL) => {
-            emit(LineEditAction::Char(c))
-        }
-        _ => Action::Noop,
+        _ => match crate::input::keynorm::typed_char(key) {
+            Some(c) => emit(LineEditAction::Char(c)),
+            None => Action::Noop,
+        },
     }
 }
 
@@ -95,10 +92,10 @@ pub fn parse_tree_prompt(key: KeyEvent) -> Action {
         (KeyModifiers::CONTROL, KeyCode::Char('b')) => Action::TreePromptCursorLeft,
         (KeyModifiers::CONTROL, KeyCode::Char('f')) => Action::TreePromptCursorRight,
         (KeyModifiers::CONTROL, KeyCode::Char('d')) => Action::TreePromptDelete,
-        (mods, KeyCode::Char(c)) if !mods.contains(KeyModifiers::CONTROL) => {
-            Action::TreePromptChar(c)
-        }
-        _ => Action::Noop,
+        _ => match crate::input::keynorm::typed_char(key) {
+            Some(c) => Action::TreePromptChar(c),
+            None => Action::Noop,
+        },
     }
 }
 
@@ -168,4 +165,212 @@ pub fn parse_quickopen(key: KeyEvent) -> Action {
         LineEditAction::CursorHome => Action::QuickOpenCursorHome,
         LineEditAction::CursorEnd => Action::QuickOpenCursorEnd,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn k(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    fn ctrl(c: char) -> KeyEvent {
+        KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
+    }
+
+    fn with(c: char, mods: KeyModifiers) -> KeyEvent {
+        KeyEvent::new(KeyCode::Char(c), mods)
+    }
+
+    /// The keys of the shared line-edit grammar, paired with the
+    /// abstract op each one decodes to (see [`decode`]).
+    fn grammar() -> Vec<(KeyEvent, &'static str)> {
+        vec![
+            (k(KeyCode::Esc), "cancel"),
+            (ctrl('c'), "cancel"),
+            (k(KeyCode::Enter), "execute"),
+            (k(KeyCode::Backspace), "backspace"),
+            (k(KeyCode::Delete), "delete"),
+            (ctrl('d'), "delete"),
+            (k(KeyCode::Left), "left"),
+            (ctrl('b'), "left"),
+            (k(KeyCode::Right), "right"),
+            (ctrl('f'), "right"),
+            (k(KeyCode::Home), "home"),
+            (ctrl('a'), "home"),
+            (k(KeyCode::End), "end"),
+            (ctrl('e'), "end"),
+            (k(KeyCode::Char('x')), "char x"),
+            (with('X', KeyModifiers::SHIFT), "char X"),
+        ]
+    }
+
+    fn decode(key: KeyEvent) -> Option<String> {
+        let mut got = None;
+        parse_lineedit_prompt(key, |op| {
+            got = Some(match op {
+                LineEditAction::Cancel => "cancel".to_string(),
+                LineEditAction::Execute => "execute".to_string(),
+                LineEditAction::Char(c) => format!("char {c}"),
+                LineEditAction::Backspace => "backspace".to_string(),
+                LineEditAction::Delete => "delete".to_string(),
+                LineEditAction::CursorLeft => "left".to_string(),
+                LineEditAction::CursorRight => "right".to_string(),
+                LineEditAction::CursorHome => "home".to_string(),
+                LineEditAction::CursorEnd => "end".to_string(),
+            });
+            Action::Noop
+        });
+        got
+    }
+
+    #[test]
+    fn generic_prompt_decodes_every_grammar_key() {
+        for (key, op) in grammar() {
+            assert_eq!(decode(key).as_deref(), Some(op), "{key:?}");
+        }
+        assert_eq!(decode(k(KeyCode::F(5))), None);
+        assert_eq!(decode(ctrl('z')), None);
+    }
+
+    #[test]
+    fn chord_chars_are_never_typed_into_a_prompt() {
+        for mods in [
+            KeyModifiers::ALT,
+            KeyModifiers::ALT | KeyModifiers::SHIFT,
+            KeyModifiers::SUPER,
+        ] {
+            let key = with('q', mods);
+            assert_eq!(decode(key), None, "{mods:?}");
+            assert_eq!(parse_cmdline(key), Action::Noop);
+            assert_eq!(parse_search(key), Action::Noop);
+            assert_eq!(parse_quickopen(key), Action::Noop);
+            assert_eq!(parse_tree_prompt(key), Action::Noop);
+        }
+    }
+
+    #[test]
+    fn cmdline_search_and_quickopen_map_every_op() {
+        let cmd = [
+            Action::CmdlineCancel,
+            Action::CmdlineCancel,
+            Action::CmdlineExecute,
+            Action::CmdlineBackspace,
+            Action::CmdlineDelete,
+            Action::CmdlineDelete,
+            Action::CmdlineCursorLeft,
+            Action::CmdlineCursorLeft,
+            Action::CmdlineCursorRight,
+            Action::CmdlineCursorRight,
+            Action::CmdlineCursorHome,
+            Action::CmdlineCursorHome,
+            Action::CmdlineCursorEnd,
+            Action::CmdlineCursorEnd,
+            Action::CmdlineChar('x'),
+            Action::CmdlineChar('X'),
+        ];
+        let search = [
+            Action::SearchCancel,
+            Action::SearchCancel,
+            Action::SearchExecute,
+            Action::SearchBackspace,
+            Action::SearchDelete,
+            Action::SearchDelete,
+            Action::SearchCursorLeft,
+            Action::SearchCursorLeft,
+            Action::SearchCursorRight,
+            Action::SearchCursorRight,
+            Action::SearchCursorHome,
+            Action::SearchCursorHome,
+            Action::SearchCursorEnd,
+            Action::SearchCursorEnd,
+            Action::SearchChar('x'),
+            Action::SearchChar('X'),
+        ];
+        let quick = [
+            Action::QuickOpenCancel,
+            Action::QuickOpenCancel,
+            Action::QuickOpenExecute,
+            Action::QuickOpenBackspace,
+            Action::QuickOpenDelete,
+            Action::QuickOpenDelete,
+            Action::QuickOpenCursorLeft,
+            Action::QuickOpenCursorLeft,
+            Action::QuickOpenCursorRight,
+            Action::QuickOpenCursorRight,
+            Action::QuickOpenCursorHome,
+            Action::QuickOpenCursorHome,
+            Action::QuickOpenCursorEnd,
+            Action::QuickOpenCursorEnd,
+            Action::QuickOpenChar('x'),
+            Action::QuickOpenChar('X'),
+        ];
+        for (i, (key, _)) in grammar().into_iter().enumerate() {
+            assert_eq!(parse_cmdline(key), cmd[i], "{key:?}");
+            assert_eq!(parse_search(key), search[i], "{key:?}");
+            assert_eq!(parse_quickopen(key), quick[i], "{key:?}");
+        }
+    }
+
+    #[test]
+    fn quickopen_list_navigation_wins_over_line_editing() {
+        assert_eq!(parse_quickopen(k(KeyCode::Up)), Action::QuickOpenSelectPrev);
+        assert_eq!(
+            parse_quickopen(k(KeyCode::Down)),
+            Action::QuickOpenSelectNext
+        );
+        assert_eq!(parse_quickopen(ctrl('p')), Action::QuickOpenSelectPrev);
+        assert_eq!(parse_quickopen(ctrl('n')), Action::QuickOpenSelectNext);
+        assert_eq!(parse_quickopen(ctrl('k')), Action::QuickOpenSelectPrev);
+        assert_eq!(parse_quickopen(ctrl('j')), Action::QuickOpenSelectNext);
+    }
+
+    #[test]
+    fn tree_prompt_decodes_every_key() {
+        let cases = [
+            (k(KeyCode::Esc), Action::TreePromptCancel),
+            (ctrl('c'), Action::TreePromptCancel),
+            (k(KeyCode::Enter), Action::TreePromptExecute),
+            (k(KeyCode::Backspace), Action::TreePromptBackspace),
+            (k(KeyCode::Delete), Action::TreePromptDelete),
+            (ctrl('d'), Action::TreePromptDelete),
+            (k(KeyCode::Left), Action::TreePromptCursorLeft),
+            (ctrl('b'), Action::TreePromptCursorLeft),
+            (k(KeyCode::Right), Action::TreePromptCursorRight),
+            (ctrl('f'), Action::TreePromptCursorRight),
+            (k(KeyCode::Home), Action::TreePromptCursorHome),
+            (ctrl('a'), Action::TreePromptCursorHome),
+            (k(KeyCode::End), Action::TreePromptCursorEnd),
+            (ctrl('e'), Action::TreePromptCursorEnd),
+            (k(KeyCode::Char('n')), Action::TreePromptChar('n')),
+            (with('N', KeyModifiers::SHIFT), Action::TreePromptChar('N')),
+            (ctrl('z'), Action::Noop),
+        ];
+        for (key, want) in cases {
+            assert_eq!(parse_tree_prompt(key), want, "{key:?}");
+        }
+    }
+
+    #[test]
+    fn tree_decodes_navigation_and_file_ops() {
+        let cases = [
+            (k(KeyCode::Esc), Action::FocusSwap),
+            (ctrl('c'), Action::FocusSwap),
+            (ctrl('e'), Action::TreeToggle),
+            (k(KeyCode::Tab), Action::FocusSwap),
+            (k(KeyCode::Down), Action::TreeSelectNext),
+            (k(KeyCode::Up), Action::TreeSelectPrev),
+            (
+                KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL),
+                Action::TreeActivateNewTab,
+            ),
+            (k(KeyCode::Right), Action::TreeActivate),
+            (k(KeyCode::Left), Action::TreeCollapse),
+            (k(KeyCode::F(2)), Action::Noop),
+        ];
+        for (key, want) in cases {
+            assert_eq!(parse_tree(key), want, "{key:?}");
+        }
+    }
 }
