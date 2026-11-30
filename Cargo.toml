@@ -3,7 +3,7 @@ members = ["httui-desktop/src-tauri", "httui-launcher", "httui-mcp", "httui-tui"
 resolver = "2"
 
 [workspace.package]
-version = "0.4.13"
+version = "0.4.14"
 edition = "2021"
 rust-version = "1.80"
 license = "MIT"
