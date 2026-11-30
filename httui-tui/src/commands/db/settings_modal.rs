@@ -425,8 +425,8 @@ fn save_to_draft(
     app: &mut App,
     writes: &[(&'static str, Option<serde_json::Value>)],
 ) -> Vec<&'static str> {
-    use crate::input::apply::blocks_view::{hydrate_draft, sync_draft_to_doc_in_memory};
-    if app.active_pane().is_some_and(|p| p.block_draft.is_none()) && !hydrate_draft(app) {
+    use crate::input::apply::blocks_view::{ensure_selected_draft, sync_draft_to_doc_in_memory};
+    if !ensure_selected_draft(app) {
         return Vec::new();
     }
     let changed = app

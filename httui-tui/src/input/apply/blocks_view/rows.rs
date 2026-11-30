@@ -9,12 +9,7 @@ use crate::app::KvList;
 /// when the block is gone from disk.
 fn focused_table_with_draft(app: &mut App) -> Option<KvList> {
     let list = focused_http_table(app)?;
-    let has_draft = app.active_pane().is_some_and(|p| p.block_draft.is_some());
-    if !has_draft && !hydrate_draft(app) {
-        app.set_status(StatusKind::Error, "block missing on disk");
-        return None;
-    }
-    Some(list)
+    ensure_selected_draft(app).then_some(list)
 }
 
 /// `o`/`Insert` on a table: an empty row right after the focused one,

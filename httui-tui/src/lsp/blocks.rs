@@ -36,9 +36,7 @@ pub fn pane_doc(
     let draft = pane
         .block_draft
         .as_deref()
-        .filter(|d| {
-            d.block_line_start == block.line_start && d.block.block_type == block.block_type
-        })
+        .filter(|d| d.is_for(&file.path, block.line_start, &block.block_type))
         .map(|d| &d.block);
     let text = pane.block_edit.as_deref().map(|e| e.current_text());
     let edit = pane

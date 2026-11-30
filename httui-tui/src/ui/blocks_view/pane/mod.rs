@@ -149,7 +149,10 @@ fn render_block(
         running,
         lsp,
     } = paint;
-    let dirty = pane.block_draft.is_some();
+    let dirty = pane
+        .block_draft
+        .as_deref()
+        .is_some_and(|d| d.is_for(&file.path, block.line_start, &block.block_type));
     let mut parsed = load_view(ctx.vault, file, block, pane);
     let source = crate::lsp::blocks::pane_doc(ctx.vault, file, block, pane);
     if let Some((uri, doc)) = &source {

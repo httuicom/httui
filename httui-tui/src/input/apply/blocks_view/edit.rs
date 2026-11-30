@@ -33,12 +33,7 @@ pub(crate) fn enter_edit(app: &mut App, mode: EnterMode) {
     let Some(field) = field_for_focus(app) else {
         return;
     };
-    let needs_hydrate = app
-        .active_pane()
-        .map(|p| p.block_draft.is_none())
-        .unwrap_or(true);
-    if needs_hydrate && !hydrate_draft(app) {
-        app.set_status(StatusKind::Error, "block missing on disk");
+    if !ensure_selected_draft(app) {
         return;
     }
     let initial = current_field_value(app, &field).unwrap_or_default();

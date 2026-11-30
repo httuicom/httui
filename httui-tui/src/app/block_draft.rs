@@ -47,6 +47,15 @@ pub struct BlockDraft {
 }
 
 impl BlockDraft {
+    /// Whether these edits belong to the block at `line_start` in
+    /// `file_path` (vault-relative). A pane keeps its draft while the
+    /// selection moves, so every reader checks this first.
+    pub fn is_for(&self, file_path: &std::path::Path, line_start: usize, block_type: &str) -> bool {
+        self.file_path == file_path
+            && self.block_line_start == line_start
+            && self.block.block_type == block_type
+    }
+
     /// The rows of `list`, created empty when the block has none yet.
     pub fn kv_rows_mut(&mut self, list: KvList) -> &mut Vec<serde_json::Value> {
         let params = self
@@ -214,6 +223,21 @@ impl BlockDraft {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn is_for_matches_file_line_and_type() {
+        let draft = super::BlockDraft {
+            file_path: std::path::PathBuf::from("a.md"),
+            block_line_start: 4,
+            block: httui_core::blocks::parse_blocks("```http alias=x\nGET https://x.test\n```\n")
+                .remove(0),
+        };
+        let a = std::path::Path::new("a.md");
+        assert!(draft.is_for(a, 4, "http"));
+        assert!(!draft.is_for(std::path::Path::new("b.md"), 4, "http"));
+        assert!(!draft.is_for(a, 9, "http"));
+        assert!(!draft.is_for(a, 4, "shell"));
+    }
+
     use super::*;
 
     fn http_draft(body: &str) -> BlockDraft {

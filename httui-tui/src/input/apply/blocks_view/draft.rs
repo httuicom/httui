@@ -65,6 +65,59 @@ pub(crate) fn save_draft(app: &mut App) {
     }
 }
 
+/// The selected block's identity in the focused pane: vault-relative
+/// file, fence line and type.
+pub(crate) fn selected_block_key(app: &App) -> Option<(std::path::PathBuf, usize, String)> {
+    let target = app.active_pane()?.block_selected?;
+    let file = app
+        .blocks_workspace
+        .as_ref()?
+        .index
+        .files
+        .get(target.file_idx)?;
+    let block = file.blocks.get(target.block_idx)?;
+    Some((
+        file.path.clone(),
+        block.line_start,
+        block.block_type.clone(),
+    ))
+}
+
+/// Make the focused pane's draft the selected block's before an edit
+/// lands in it: hydrate it when there is none, refuse when the draft
+/// holds another block's unsaved edits — writing would either drop them
+/// or apply this block's edit to that one. `Ctrl+S` saves a draft to
+/// its own block from anywhere, which clears the way.
+pub(crate) fn ensure_selected_draft(app: &mut App) -> bool {
+    let Some((path, line_start, block_type)) = selected_block_key(app) else {
+        return false;
+    };
+    let other = match app.active_pane().and_then(|p| p.block_draft.as_deref()) {
+        None => None,
+        Some(d) if d.is_for(&path, line_start, &block_type) => return true,
+        Some(d) => Some(
+            d.block
+                .alias
+                .clone()
+                .unwrap_or_else(|| "another block".into()),
+        ),
+    };
+    match other {
+        Some(owner) => {
+            app.set_status(
+                StatusKind::Error,
+                format!("unsaved edits in {owner}: Ctrl+S saves them first"),
+            );
+            false
+        }
+        None if hydrate_draft(app) => true,
+        None => {
+            app.set_status(StatusKind::Error, "block missing on disk");
+            false
+        }
+    }
+}
+
 /// Walk every pane in the active tab and collect the `(file_path,
 /// line_start)` pair of each one that has a draft. Returns an empty
 /// vec when nothing is dirty.

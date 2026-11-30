@@ -67,8 +67,7 @@ pub(super) fn load_view(
     });
     // Draft wins over disk so committed-but-unsaved edits show.
     if let Some(draft) = pane.block_draft.as_ref() {
-        if draft.block_line_start == block.line_start && draft.block.block_type == block.block_type
-        {
+        if draft.is_for(&file.path, block.line_start, &block.block_type) {
             let raw = httui_core::blocks::serialize_block(&draft.block);
             let mut view = parsed_to_view(&draft.block, raw);
             if let Some((c, json)) = cached_from_pane {
