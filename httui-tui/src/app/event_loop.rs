@@ -59,8 +59,9 @@ pub async fn run(
     // its parent-dir watching trick: it already watches parent
     // non-recursively, so events for any sibling file inside envs/
     // come through. We pick a stable sentinel path.
-    app.envs_dir_watcher = Some(crate::fs_watch::FileWatcher::new(sender));
+    app.envs_dir_watcher = Some(crate::fs_watch::FileWatcher::new(sender.clone()));
     sync_envs_dir_watcher(&mut app);
+    crate::lsp::start(&mut app, sender);
 
     // on startup, surface the first-run secrets modal
     // when the active vault has `{{keychain:...}}` refs with no
@@ -133,6 +134,9 @@ async fn main_loop(
             // outcome as an explicit `Quit`: stop the loop.
             None => app.should_quit = true,
         }
+        // Once per iteration, so the server sees at most one change
+        // per handled event and the next draw reads synced positions.
+        crate::lsp::sync_documents(app);
     }
     debug!("main loop exiting");
     // Auto-save safety-net (tui-V01 / fase 5 p4 — Cenário 4 "fecho/
@@ -143,6 +147,7 @@ async fn main_loop(
     // that's already clean serializes the same bytes and is
     // skipped inside `flush_all_dirty`.
     flush_on_exit(app);
+    app.lsp.shutdown(Duration::from_millis(500)).await;
     Ok(())
 }
 
@@ -194,7 +199,10 @@ fn handle_app_event(app: &mut App, ev: AppEvent) -> bool {
             }
         }
         AppEvent::Resize(_, _) => {}
-        AppEvent::Tick => crate::persist::on_tick(app),
+        AppEvent::Tick => {
+            crate::persist::on_tick(app);
+            crate::lsp::on_tick(app);
+        }
         AppEvent::DbBlockResult {
             segment_idx,
             kind,
@@ -242,6 +250,7 @@ fn handle_app_event(app: &mut App, ev: AppEvent) -> bool {
                 handle_file_changed_externally(app, path);
             }
         }
+        AppEvent::Lsp(ev) => crate::lsp::handle_event(app, ev),
         AppEvent::Quit => {
             app.should_quit = true;
             return false;
@@ -833,5 +842,19 @@ mod tests {
         sync_connections_toml_watcher(&mut app);
         handle_connections_toml_changed(&mut app);
         handle_envs_dir_changed(&mut app);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn lsp_events_route_to_the_lsp_host() {
+        // An exit from a server the host never started is ignored; the
+        // arm only has to reach `lsp::handle_event` and continue.
+        let (mut app, _d, _v) = app_fixture("body\n").await;
+        let exit = crate::lsp::LspEvent::Server {
+            generation: 7,
+            event: httui_core::lsp::ServerEvent::Exit(Default::default()),
+        };
+        assert!(handle_app_event(&mut app, AppEvent::Lsp(exit)));
+        assert_eq!(app.lsp.status(), &crate::lsp::LspStatus::Off);
+        assert!(app.status_message.is_none());
     }
 }

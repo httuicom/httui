@@ -33,6 +33,7 @@ mod git_panel_history;
 mod git_set_upstream_confirm;
 mod help;
 pub mod http_response_detail;
+pub(crate) mod lsp_status;
 pub(crate) mod modal_frame;
 pub(crate) mod modal_hints;
 mod overlay;

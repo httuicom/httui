@@ -19,6 +19,7 @@ mod event;
 mod fs_watch;
 mod git;
 mod input;
+mod lsp;
 mod modal;
 mod pane;
 mod pane_tabs;

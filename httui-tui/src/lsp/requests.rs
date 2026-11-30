@@ -1,0 +1,267 @@
+//! Requests issued through the host and the replies they produce.
+
+use std::collections::HashMap;
+
+use httui_core::lsp::LspClient;
+use serde_json::{json, Value};
+
+use super::host::LspHost;
+use super::position::Position;
+use super::protocol::{self, CompletionItem, Hover, SemanticToken};
+use super::{LspEvent, Reply, RequestKind, Ticket};
+use crate::event::AppEvent;
+
+/// A reply's value plus what it was asked about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stamped<T> {
+    pub ticket: Ticket,
+    pub uri: String,
+    /// Document version the reply describes; always the current one
+    /// when stored.
+    pub version: i32,
+    pub value: T,
+}
+
+/// The latest reply of each kind that still matched its document.
+#[derive(Debug, Default)]
+pub struct LspResults {
+    pub completion: Option<Stamped<Vec<CompletionItem>>>,
+    pub hover: Option<Stamped<Option<Hover>>>,
+    /// Keyed by URI.
+    pub semantic_tokens: HashMap<String, Stamped<Vec<SemanticToken>>>,
+}
+
+impl LspResults {
+    fn forget(&mut self, uri: &str) {
+        if self.completion.as_ref().is_some_and(|s| s.uri == uri) {
+            self.completion = None;
+        }
+        if self.hover.as_ref().is_some_and(|s| s.uri == uri) {
+            self.hover = None;
+        }
+        self.semantic_tokens.remove(uri);
+    }
+}
+
+/// Sends `httui/refresh` from wherever a block result gets persisted:
+/// the server re-reads inferred shapes and republishes diagnostics for
+/// every open document. Empty (a no-op) while no server is ready.
+#[derive(Debug, Clone, Default)]
+pub struct RefreshHandle(Option<LspClient>);
+
+impl RefreshHandle {
+    pub fn notify(&self) {
+        if let Some(client) = &self.0 {
+            let _ = client.notify("httui/refresh", json!({}));
+        }
+    }
+}
+
+/// Fire `refresh` once the save task `saved` reports a landed row.
+pub fn refresh_after(saved: tokio::task::JoinHandle<bool>, refresh: RefreshHandle) {
+    tokio::spawn(async move {
+        if matches!(saved.await, Ok(true)) {
+            refresh.notify();
+        }
+    });
+}
+
+impl LspHost {
+    /// `textDocument/completion` at `pos` of the synced document `uri`.
+    /// A newer completion request cancels the one still in flight.
+    pub fn completion(&mut self, uri: &str, pos: Position) -> Option<Ticket> {
+        let params = protocol::text_document_position(uri, pos);
+        self.request(RequestKind::Completion, uri, params)
+    }
+
+    /// `textDocument/hover`; cancels the previous hover in flight.
+    pub fn hover(&mut self, uri: &str, pos: Position) -> Option<Ticket> {
+        let params = protocol::text_document_position(uri, pos);
+        self.request(RequestKind::Hover, uri, params)
+    }
+
+    /// `textDocument/semanticTokens/full`; one request in flight per
+    /// document.
+    pub fn semantic_tokens_full(&mut self, uri: &str) -> Option<Ticket> {
+        self.request(
+            RequestKind::SemanticTokens,
+            uri,
+            protocol::text_document(uri),
+        )
+    }
+
+    pub fn refresh_handle(&self) -> RefreshHandle {
+        RefreshHandle(self.ready_client().cloned())
+    }
+
+    /// Issue `kind` against the current version of `uri`. `None` while
+    /// the server isn't ready or the document isn't synced. The reply
+    /// arrives as an [`AppEvent::Lsp`].
+    fn request(&mut self, kind: RequestKind, uri: &str, params: Value) -> Option<Ticket> {
+        let client = self.ready_client()?.clone();
+        let tx = self.event_sender()?.clone();
+        let version = self.docs.get(uri)?.version;
+        self.next_ticket += 1;
+        let ticket = self.next_ticket;
+        let generation = self.generation();
+        let uri = uri.to_string();
+        let slot = (kind, slot_uri(kind, &uri));
+        let reply_uri = uri.clone();
+        let task = tokio::spawn(async move {
+            let outcome = client
+                .request(method(kind), params)
+                .await
+                .map_err(|e| e.to_string());
+            let _ = tx.send(AppEvent::Lsp(LspEvent::Reply(Reply {
+                generation,
+                ticket,
+                kind,
+                uri: reply_uri,
+                version,
+                outcome,
+            })));
+        });
+        // Aborting drops the pending request, which cancels it server side.
+        if let Some((_, previous)) = self.inflight.insert(slot, (ticket, task)) {
+            previous.abort();
+        }
+        Some(ticket)
+    }
+
+    /// Store a reply that still describes its document's current text.
+    pub(super) fn on_reply(&mut self, reply: Reply) {
+        let Reply {
+            generation,
+            ticket,
+            kind,
+            uri,
+            version,
+            outcome,
+        } = reply;
+        if generation != self.generation() {
+            return;
+        }
+        let slot = (kind, slot_uri(kind, &uri));
+        if self.inflight.get(&slot).is_some_and(|(t, _)| *t == ticket) {
+            self.inflight.remove(&slot);
+        }
+        if self.docs.get(&uri).map(|d| d.version) != Some(version) {
+            return;
+        }
+        let value = match outcome {
+            Ok(value) => value,
+            Err(err) => {
+                tracing::debug!("httui-lsp {kind:?} failed: {err}");
+                return;
+            }
+        };
+        let stamp = Stamp {
+            ticket,
+            uri: &uri,
+            version,
+        };
+        match kind {
+            RequestKind::Completion => {
+                self.results.completion = Some(stamp.wrap(protocol::parse_completion(value)));
+            }
+            RequestKind::Hover => {
+                self.results.hover = Some(stamp.wrap(protocol::parse_hover(value)));
+            }
+            RequestKind::SemanticTokens => {
+                let tokens = protocol::parse_semantic_tokens(value, self.legend());
+                self.results
+                    .semantic_tokens
+                    .insert(uri.clone(), stamp.wrap(tokens));
+            }
+        }
+    }
+
+    pub(super) fn forget_results(&mut self, uri: &str) {
+        self.results.forget(uri);
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Stamp<'a> {
+    ticket: Ticket,
+    uri: &'a str,
+    version: i32,
+}
+
+impl Stamp<'_> {
+    fn wrap<T>(self, value: T) -> Stamped<T> {
+        Stamped {
+            ticket: self.ticket,
+            uri: self.uri.to_string(),
+            version: self.version,
+            value,
+        }
+    }
+}
+
+fn method(kind: RequestKind) -> &'static str {
+    match kind {
+        RequestKind::Completion => "textDocument/completion",
+        RequestKind::Hover => "textDocument/hover",
+        RequestKind::SemanticTokens => "textDocument/semanticTokens/full",
+    }
+}
+
+/// Completion and hover are about the cursor, so one request of each is
+/// enough app-wide; tokens are per document.
+fn slot_uri(kind: RequestKind, uri: &str) -> String {
+    match kind {
+        RequestKind::SemanticTokens => uri.to_string(),
+        RequestKind::Completion | RequestKind::Hover => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stamped<T>(uri: &str, value: T) -> Stamped<T> {
+        Stamped {
+            ticket: 1,
+            uri: uri.into(),
+            version: 1,
+            value,
+        }
+    }
+
+    #[test]
+    fn forgetting_a_document_drops_only_its_results() {
+        let mut r = LspResults {
+            completion: Some(stamped("a", Vec::new())),
+            hover: Some(stamped("b", None)),
+            semantic_tokens: HashMap::from([
+                ("a".to_string(), stamped("a", Vec::new())),
+                ("b".to_string(), stamped("b", Vec::new())),
+            ]),
+        };
+        r.forget("a");
+        assert!(r.completion.is_none());
+        assert!(r.hover.is_some());
+        assert!(!r.semantic_tokens.contains_key("a"));
+        assert!(r.semantic_tokens.contains_key("b"));
+        r.forget("b");
+        assert!(r.hover.is_none());
+    }
+
+    #[test]
+    fn requests_need_a_ready_server() {
+        let mut host = LspHost::default();
+        assert_eq!(host.completion("u", Position::new(0, 0)), None);
+        assert_eq!(host.hover("u", Position::new(0, 0)), None);
+        assert_eq!(host.semantic_tokens_full("u"), None);
+        // An empty handle is a silent no-op.
+        host.refresh_handle().notify();
+    }
+
+    #[test]
+    fn methods_and_slots_per_kind() {
+        assert_eq!(method(RequestKind::Hover), "textDocument/hover");
+        assert_eq!(slot_uri(RequestKind::Completion, "u"), "");
+        assert_eq!(slot_uri(RequestKind::SemanticTokens, "u"), "u");
+    }
+}

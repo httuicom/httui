@@ -191,6 +191,9 @@ pub struct App {
     /// cloned from someone else can carry any command, so each new one
     /// asks first.
     pub shell_trusted: std::collections::HashSet<u64>,
+    /// The `httui-lsp` client: server lifecycle, synced documents,
+    /// diagnostics and request replies. Off until `lsp::start`.
+    pub lsp: crate::lsp::LspHost,
 }
 
 impl App {
@@ -259,6 +262,7 @@ impl App {
             persist: crate::persist::PersistState::default(),
             sidebar_summary: SidebarSummary::default(),
             shell_trusted: std::collections::HashSet::new(),
+            lsp: crate::lsp::LspHost::default(),
         };
         app.load_initial_document();
         app.refresh_active_env_name();

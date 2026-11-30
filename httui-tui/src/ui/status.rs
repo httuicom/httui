@@ -216,6 +216,7 @@ pub fn render_status_bar(frame: &mut Frame, area: Rect, app: &App) {
                 .add_modifier(Modifier::BOLD),
         ));
     }
+    spans.extend(super::lsp_status::lsp_spans(app));
     if matches!(app.view(), crate::app::AppView::Blocks) {
         // Push the version tail flush-right so the mode/context group on
         // the left gets room to breathe instead of all crowding the edge.

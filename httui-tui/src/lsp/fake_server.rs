@@ -1,0 +1,131 @@
+//! A shell-script language server for the host tests. It appends every
+//! message body it reads to a log file (one JSON per line, so tests can
+//! assert exact payloads) and reacts by method:
+//!
+//! - `initialize` → a result with a two-type legend (mode `initfail`:
+//!   an error reply)
+//! - `didOpen` / `didChange` → `publishDiagnostics` for that URI with
+//!   one error over line 0, chars 0..4, whose message is `v<version>`.
+//!   A change whose text holds `__die__` makes it exit 3 instead; text
+//!   holding `__ask__` first sends a `workspace/configuration` request.
+//! - completion / hover / semanticTokens/full → fixed replies
+//! - `shutdown` → null; `exit` → exit 0
+//!
+//! Mode `crash` exits 2 before reading anything.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use httui_core::lsp::{LspCommand, StderrMode};
+use serde_json::Value;
+use tempfile::TempDir;
+
+const SCRIPT: &str = r##"
+log="$1"; mode="$2"
+send() { printf 'Content-Length: %s\r\n\r\n%s' "${#1}" "$1"; }
+if [ "$mode" = crash ]; then echo 'fatal: crashed on start' >&2; exit 2; fi
+len=0
+while IFS= read -r line; do
+  line=$(printf '%s' "$line" | tr -d '\r')
+  case "$line" in
+    [Cc]ontent-[Ll]ength:*) len=$(printf '%s' "${line#*:}" | tr -d ' ') ;;
+    '')
+      body=$(dd bs=1 count="$len" 2>/dev/null)
+      printf '%s\n' "$body" >> "$log"
+      id=$(printf '%s' "$body" | sed -nE 's/.*"id":("[^"]*"|[0-9]+).*/\1/p')
+      method=$(printf '%s' "$body" | sed -nE 's/.*"method":"([^"]*)".*/\1/p')
+      uri=$(printf '%s' "$body" | sed -nE 's/.*"uri":"([^"]*)".*/\1/p')
+      version=$(printf '%s' "$body" | sed -nE 's/.*"version":([0-9]+).*/\1/p')
+      case "$method" in
+        initialize)
+          if [ "$mode" = initfail ]; then
+            send '{"jsonrpc":"2.0","id":'"$id"',"error":{"code":-32603,"message":"no init"}}'
+          else
+            send '{"jsonrpc":"2.0","id":'"$id"',"result":{"capabilities":{"semanticTokensProvider":{"full":true,"legend":{"tokenTypes":["httui.alias","keyword"],"tokenModifiers":["unresolved"]}}}}}'
+          fi ;;
+        textDocument/didOpen|textDocument/didChange)
+          case "$body" in
+            *__die__*)
+              if [ "$method" = textDocument/didChange ]; then
+                echo 'fatal: died on request' >&2; exit 3
+              fi ;;
+            *__ask__*)
+              send '{"jsonrpc":"2.0","id":"srv-1","method":"workspace/configuration","params":{"items":[{"section":"httui"}]}}' ;;
+          esac
+          send '{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"'"$uri"'","diagnostics":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":4}},"severity":1,"source":"httui","message":"v'"$version"'"}]}}' ;;
+        textDocument/completion)
+          send '{"jsonrpc":"2.0","id":'"$id"',"result":[{"label":"req1","kind":6,"detail":"block alias"}]}' ;;
+        textDocument/hover)
+          send '{"jsonrpc":"2.0","id":'"$id"',"result":{"contents":{"kind":"markdown","value":"**hover**"}}}' ;;
+        textDocument/semanticTokens/full)
+          send '{"jsonrpc":"2.0","id":'"$id"',"result":{"data":[0,0,3,0,1]}}' ;;
+        shutdown)
+          send '{"jsonrpc":"2.0","id":'"$id"',"result":null}' ;;
+        exit) exit 0 ;;
+      esac ;;
+  esac
+done
+"##;
+
+/// Upper bound for any wait in these tests.
+pub(super) const WAIT: Duration = Duration::from_secs(15);
+
+pub(super) struct FakeServer {
+    // Keeps the script and the log on disk for the server's lifetime.
+    dir: TempDir,
+}
+
+impl FakeServer {
+    pub(super) fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("fake-lsp.sh"), SCRIPT).unwrap();
+        Self { dir }
+    }
+
+    fn log_path(&self) -> PathBuf {
+        self.dir.path().join("received.log")
+    }
+
+    /// Run through `sh` rather than exec'ing the script: exec'ing a file
+    /// just written races with concurrent test forks (ETXTBSY).
+    pub(super) fn command(&self, mode: &str) -> LspCommand {
+        LspCommand::new("/bin/sh")
+            .arg(self.dir.path().join("fake-lsp.sh"))
+            .arg(self.log_path())
+            .arg(mode)
+            .stderr(StderrMode::Capture)
+    }
+
+    /// Every message the server (and any respawned one) has read.
+    pub(super) fn received(&self) -> Vec<Value> {
+        std::fs::read_to_string(self.log_path())
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect()
+    }
+
+    /// Messages with `method`, in arrival order.
+    pub(super) fn received_method(&self, method: &str) -> Vec<Value> {
+        self.received()
+            .into_iter()
+            .filter(|m| m["method"] == method)
+            .collect()
+    }
+
+    /// Poll the log until `done` holds for the messages read so far.
+    pub(super) async fn wait_for(&self, done: impl Fn(&[Value]) -> bool) -> Vec<Value> {
+        let deadline = tokio::time::Instant::now() + WAIT;
+        loop {
+            let got = self.received();
+            if done(&got) {
+                return got;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "fake server never saw the expected messages: {got:#?}"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+}

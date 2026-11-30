@@ -86,6 +86,9 @@ pub enum AppEvent {
     FileChangedExternally {
         path: PathBuf,
     },
+    /// Language-server traffic: the `initialize` outcome, server
+    /// messages and request replies. Folded in by `lsp::handle_event`.
+    Lsp(crate::lsp::LspEvent),
 }
 
 /// Why this DB result was produced — used by the main loop to pick
