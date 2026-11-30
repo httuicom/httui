@@ -235,7 +235,16 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         } else {
             Default::default()
         };
-        tree::render(frame, sa, &app.tree, tree_focused, &dirty_files, &run_dots);
+        let panel = super::sidebar_panel::SidebarPanel::from_app(app);
+        tree::render(
+            frame,
+            sa,
+            &app.tree,
+            tree_focused,
+            &dirty_files,
+            &run_dots,
+            Some(&panel),
+        );
     }
     let git_cursor = if let Some(ga) = git_area {
         let focused = app.vim.mode == Mode::Git;

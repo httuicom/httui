@@ -42,6 +42,7 @@ mod run_target;
 mod running;
 /// Settings page state (Keymaps / Theme / Editor sections).
 mod settings_page;
+mod sidebar_summary;
 mod standard_state;
 mod status;
 mod tabbar;
@@ -58,6 +59,7 @@ pub use result_tab::*;
 pub use run_dots::RunDot;
 pub use running::*;
 pub use settings_page::*;
+pub use sidebar_summary::*;
 pub use standard_state::*;
 pub use status::*;
 pub use tabbar::*;
@@ -181,6 +183,7 @@ pub struct App {
     /// store without re-walking the XDG resolution.
     pub user_config_path: PathBuf,
     pub persist: crate::persist::PersistState,
+    pub sidebar_summary: SidebarSummary,
 }
 
 impl App {
@@ -247,6 +250,7 @@ impl App {
             history_dots: Default::default(),
             user_config_path,
             persist: crate::persist::PersistState::default(),
+            sidebar_summary: SidebarSummary::default(),
         };
         app.load_initial_document();
         app.refresh_active_env_name();

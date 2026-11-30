@@ -113,6 +113,7 @@ pub(crate) fn apply_close_connections_page(app: &mut App) {
         app.modal = None;
     }
     app.vim.enter_normal();
+    app.refresh_sidebar_summary();
 }
 
 /// Opens the connection form in session-override mode, prefilled with

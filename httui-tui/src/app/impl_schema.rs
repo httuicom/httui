@@ -82,6 +82,7 @@ impl App {
     #[allow(dead_code)] // wired up by the connection picker.
     pub fn refresh_connection_names(&mut self) {
         self.connection_names = load_connection_names(&self.connections_store);
+        self.refresh_sidebar_summary();
     }
 
     /// Re-resolve the active environment's display name from the
@@ -99,6 +100,7 @@ impl App {
             tokio::runtime::Handle::current()
                 .block_on(async move { store.active_env().await.ok().flatten() })
         });
+        self.refresh_sidebar_summary();
     }
 }
 
