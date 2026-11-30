@@ -7,7 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Post-0.4.12 work lands here.
+### Added
+
+- **TUI**: the terminal window title reads `httui` while it runs, so the terminal tab says which app is open. Quitting gives the title back: terminals with a title stack (xterm, Ghostty, kitty, iTerm2, WezTerm) get the previous title again, and the others clear it so the tab falls back to its default name.
 
 ## [0.4.12] - 2026-11-30
 
