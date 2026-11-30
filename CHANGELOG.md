@@ -7,7 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Post-0.4.11 work lands here.
+### Fixed
+
+- **TUI**: SQL and `{{ref}}` autocomplete find tables, columns, block aliases, env variables and response keys by any word of the name, not only its start, and forgive typos: `sett` and `sttings` both offer `user_settings`, `setitngs` still finds it. The closest matches come first (the name's start, then a word inside it, then anywhere, then near misses). SQL keywords still match by their start only.
 
 ## [0.4.11] - 2026-11-30
 
