@@ -393,3 +393,73 @@ async fn the_run_confirm_opens_by_the_block_in_the_focused_split() {
         .unwrap_or_else(|| panic!("no header:\n{}", rows.join("\n")));
     assert_eq!(y, header + 1, "{}", rows.join("\n"));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn confirming_the_run_with_y_or_enter_runs_in_every_mode() {
+    // (profile, where `r` is pressed, confirm key). A run from inside
+    // the command's EDIT buffer used to ask and then do nothing.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum From {
+        Doc,
+        BlocksNav,
+        BlocksEdit,
+    }
+    let cases = [
+        (EditorMode::Vim, From::BlocksEdit, KeyCode::Char('y')),
+        (EditorMode::Vim, From::BlocksEdit, KeyCode::Enter),
+        (EditorMode::Vim, From::BlocksNav, KeyCode::Char('y')),
+        (EditorMode::Vim, From::Doc, KeyCode::Enter),
+        (EditorMode::Standard, From::BlocksEdit, KeyCode::Char('y')),
+        (EditorMode::Standard, From::BlocksNav, KeyCode::Enter),
+        (EditorMode::Standard, From::Doc, KeyCode::Char('y')),
+    ];
+    for (mode, from, confirm) in cases {
+        let case = format!("{mode:?} {from:?} {confirm:?}");
+        let (mut app, mut rx, _d, _v) = app_on(NOTE).await;
+        app.config.editor.mode = mode;
+        let idx = block_indices(&app)[0];
+        cursor_on(&mut app, idx);
+        let alt_r = key(KeyCode::Char('r'), KeyModifiers::ALT);
+        if from == From::Doc {
+            dispatch(&mut app, alt_r);
+        } else {
+            if mode == EditorMode::Vim {
+                for c in "go".chars() {
+                    dispatch(&mut app, key(KeyCode::Char(c), KeyModifiers::NONE));
+                }
+            } else {
+                dispatch(&mut app, key(KeyCode::Char('o'), KeyModifiers::ALT));
+            }
+            assert_eq!(app.view(), AppView::Blocks, "{case}");
+            if from == From::BlocksEdit {
+                // Region 1 is the command; Enter opens its buffer.
+                dispatch(&mut app, key(KeyCode::Down, KeyModifiers::NONE));
+                dispatch(&mut app, key(KeyCode::Enter, KeyModifiers::NONE));
+                assert!(
+                    app.active_pane().unwrap().block_edit.is_some(),
+                    "{case}: not editing"
+                );
+            }
+            let run = match (mode, from) {
+                (EditorMode::Standard, From::BlocksEdit) => alt_r,
+                _ => key(KeyCode::Char('r'), KeyModifiers::NONE),
+            };
+            dispatch(&mut app, run);
+        }
+        assert!(
+            matches!(app.modal, Some(crate::modal::Modal::ConfirmPrompt(_))),
+            "{case}: no prompt"
+        );
+        dispatch(&mut app, key(confirm, KeyModifiers::NONE));
+        assert!(app.modal.is_none(), "{case}");
+        tokio::time::timeout(Duration::from_secs(10), drain_run(&mut app, &mut rx))
+            .await
+            .unwrap_or_else(|_| panic!("{case}: never ran"));
+        if from == From::BlocksEdit {
+            assert!(
+                app.active_pane().unwrap().block_edit.is_some(),
+                "{case}: the buffer stays open"
+            );
+        }
+    }
+}

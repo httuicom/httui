@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **TUI**: block settings also choose a DB block's `Connection` (from the vault's connections) and every block's `Display` (auto / input / split / output). `gd` and the `Ctrl-L` connection picker are gone; connections are still deleted from the connections page (`gC` / `Alt-P`).
 - The `httui-core` pin moves to the commit that adds the shell fence and executor (to be released as v0.1.2).
 
+### Fixed
+
+- **TUI**: confirming a run asked from inside a BLOCKS field being edited (`r` in vim NORMAL, `Alt-R`) now runs it — `y` / Enter used to close the prompt and do nothing. Covers the shell run prompt and the DB unscoped UPDATE/DELETE prompt.
+
 ## [0.4.12] - 2026-11-30
 
 ### Fixed

@@ -191,18 +191,25 @@ pub(crate) fn run_focused_block(app: &mut App) {
         }
     }
 
-    // Temporarily detach `block_edit` so the `app.document()` redirect
-    // points at the real pane document (which has the block) during
-    // the run. The executor reads `doc.segments()` directly to fetch
-    // the block — restoring the edit buffer after lets the user keep
-    // typing without observing any flicker.
+    with_note_document(app, |app| {
+        crate::commands::refs::start_run_chain(app, segment_idx)
+    });
+}
+
+/// Run `f` with the focused pane's EDIT buffer set aside, so
+/// `app.document()` is the pane's note — where the block's segment
+/// lives — instead of the field being edited. The buffer comes back
+/// after, so the user keeps typing without a flicker. Runs and their
+/// confirms (a run from EDIT asks before it starts) go through here.
+pub(crate) fn with_note_document<R>(app: &mut App, f: impl FnOnce(&mut App) -> R) -> R {
     let detached = app.active_pane_mut().and_then(|p| p.block_edit.take());
-    crate::commands::refs::start_run_chain(app, segment_idx);
+    let out = f(app);
     if let Some(edit) = detached {
         if let Some(pane) = app.active_pane_mut() {
             pane.block_edit = Some(edit);
         }
     }
+    out
 }
 
 /// Copy the open sub-doc's text into the draft + into the matching

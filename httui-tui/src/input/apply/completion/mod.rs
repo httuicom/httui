@@ -307,7 +307,9 @@ pub(crate) fn apply_confirm_db_run(app: &mut App) {
         return;
     };
     app.vim.enter_normal();
-    crate::commands::db::run_db_block_inner(app, segment_idx, true, None, false);
+    crate::input::apply::blocks_view::with_note_document(app, |app| {
+        crate::commands::db::run_db_block_inner(app, segment_idx, true, None, false)
+    });
 }
 
 pub(crate) fn apply_cancel_db_run(app: &mut App) {

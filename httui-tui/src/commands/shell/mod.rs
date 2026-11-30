@@ -126,12 +126,14 @@ pub(crate) fn apply_confirm_shell_run(app: &mut App) {
     let Some(segment_idx) = segment_idx else {
         return;
     };
-    if let Some(block) = shell_block_at(app, segment_idx) {
-        let cwd = text_param(&block, "cwd");
-        app.shell_trusted
-            .insert(trust_key(&cwd, &text_param(&block, "command")));
-        crate::commands::refs::start_run_chain(app, segment_idx);
-    }
+    crate::input::apply::blocks_view::with_note_document(app, |app| {
+        if let Some(block) = shell_block_at(app, segment_idx) {
+            let cwd = text_param(&block, "cwd");
+            app.shell_trusted
+                .insert(trust_key(&cwd, &text_param(&block, "command")));
+            crate::commands::refs::start_run_chain(app, segment_idx);
+        }
+    });
 }
 
 pub(crate) fn apply_cancel_shell_run(app: &mut App) {
