@@ -44,11 +44,8 @@ pub fn apply_run_shell_block(app: &mut App, segment_idx: usize) {
         .and_then(|v| v.as_str())
         .map(str::to_string)
     else {
-        fail(
-            app,
-            segment_idx,
-            "cwd= is required (e.g. ```shell cwd=.)".into(),
-        );
+        let msg = crate::commands::hints::missing_cwd(app);
+        fail(app, segment_idx, msg);
         return;
     };
     if !app.shell_trusted.contains(&trust_key(&cwd, &command)) {
@@ -72,6 +69,7 @@ pub fn apply_run_shell_block(app: &mut App, segment_idx: usize) {
     let prepared = match rewrite_refs(&command, resolve) {
         Ok(p) => p,
         Err(msg) => {
+            let msg = crate::commands::hints::missing_ref(app, msg);
             fail(app, segment_idx, msg);
             return;
         }
@@ -84,6 +82,7 @@ pub fn apply_run_shell_block(app: &mut App, segment_idx: usize) {
     ) {
         Ok(c) => c,
         Err(msg) => {
+            let msg = crate::commands::hints::missing_ref(app, msg);
             fail(app, segment_idx, msg);
             return;
         }

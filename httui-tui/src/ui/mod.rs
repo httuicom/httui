@@ -6,7 +6,7 @@ pub(crate) mod ansi;
 mod block_history;
 mod block_template_picker;
 mod blocks;
-mod blocks_hints;
+pub(crate) mod blocks_hints;
 mod blocks_unsaved_prompt;
 mod blocks_view;
 mod clip;

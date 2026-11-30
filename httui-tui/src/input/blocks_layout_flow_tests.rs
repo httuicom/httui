@@ -272,6 +272,11 @@ async fn block_settings_change_the_method_in_blocks_view() {
     let draft = app.active_pane().unwrap().block_draft.as_ref().unwrap();
     assert_eq!(draft.block.params["method"], "PUT");
     assert_eq!(draft.block.alias.as_deref(), Some("create2"));
+    assert_eq!(
+        app.status_message.as_ref().map(|s| s.text.as_str()),
+        Some("settings saved · alias create2 · method PUT"),
+        "only the fields that changed are reported"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

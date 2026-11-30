@@ -121,6 +121,39 @@ async fn an_unresolvable_ref_fails_the_block_before_spawning() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_var_ref_without_an_active_env_names_the_env_picker() {
+    let hint = "no environment is active (Alt-E picks one)";
+    let (mut app, _d, _v) = app_with("```shell cwd=.\necho {{NAME}}\n```\n").await;
+    let idx = first_block(&app);
+    app.shell_trusted.insert(trust_key(".", "echo {{NAME}}"));
+    apply_run_shell_block(&mut app, idx);
+    let msg = app.status_message.as_ref().unwrap().text.clone();
+    assert!(msg.starts_with("`NAME` is not"), "{msg}");
+    assert!(msg.ends_with(hint), "{msg}");
+
+    let (mut app, _d, _v) = app_with("```shell cwd={{ROOT}}\necho x\n```\n").await;
+    let idx = first_block(&app);
+    app.shell_trusted.insert(trust_key("{{ROOT}}", "echo x"));
+    apply_run_shell_block(&mut app, idx);
+    assert!(matches!(
+        block(&app, idx).state,
+        ExecutionState::Error(ref m) if m.starts_with("`ROOT` is not") && m.ends_with(hint)
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_missing_cwd_points_at_block_settings() {
+    let (mut app, _d, _v) = app_with("```shell\necho x\n```\n").await;
+    let idx = first_block(&app);
+    apply_run_shell_block(&mut app, idx);
+    assert!(app.modal.is_none(), "no prompt without a cwd");
+    assert_eq!(
+        block(&app, idx).state,
+        ExecutionState::Error("cwd= is required — set it in block settings (Alt-,)".into())
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn confirm_and_cancel_ignore_other_prompts() {
     let (mut app, _d, _v) = app_with("```shell cwd=.\necho x\n```\n").await;
     app.modal = Some(crate::modal::Modal::ConfirmPrompt(

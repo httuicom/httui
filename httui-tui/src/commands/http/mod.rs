@@ -66,6 +66,7 @@ pub fn apply_run_http_block(app: &mut App, segment_idx: usize) {
     if let Err(msg) =
         resolve_in_http_params(&mut resolved, &segments_snapshot, segment_idx, &env_vars)
     {
+        let msg = crate::commands::hints::missing_ref(app, msg);
         if let Some(doc) = app.tabs.active_document_mut() {
             if let Some(b) = doc.block_at_mut(segment_idx) {
                 b.state = ExecutionState::Error(msg.clone());
@@ -431,6 +432,23 @@ mod tests {
         let s = app.status_message.as_ref().expect("status");
         // Could be ref error or "no event sender" if test environment differs.
         assert!(s.text.contains("ghost") || s.text.contains("not found") || s.text.contains("URL"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_env_ref_without_an_active_env_names_the_env_picker() {
+        let md = "```http alias=a\nGET {{BASE}}/users\n```\n";
+        let (mut app, idx, _d, _v) = app_with_block(md).await;
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        app.event_sender = Some(tx);
+        apply_run_http_block(&mut app, idx);
+        let expected = "`BASE` is not a block alias above or an env var \
+                        — no environment is active (Alt-E picks one)";
+        assert_eq!(app.status_message.as_ref().unwrap().text, expected);
+        assert_eq!(
+            app.document().unwrap().block_at(idx).unwrap().state,
+            ExecutionState::Error(expected.into())
+        );
+        assert!(app.running_query.is_none());
     }
 
     /// One-shot local HTTP server answering `200 OK` with a tiny JSON

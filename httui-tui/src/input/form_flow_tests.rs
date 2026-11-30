@@ -309,4 +309,9 @@ async fn block_settings_edit_both_fields_and_write_back() {
         b.params.get("timeout_ms").and_then(|v| v.as_u64()),
         Some(900)
     );
+    assert_eq!(
+        app.status_message.as_ref().map(|s| s.text.as_str()),
+        Some("settings saved · limit 500 · timeout_ms 900"),
+        "the untouched alias and display are left out"
+    );
 }
