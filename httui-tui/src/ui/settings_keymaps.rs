@@ -31,8 +31,13 @@ pub struct KeymapsView {
 }
 
 const KEY_MIN: usize = 8;
-const KEY_MAX: usize = 16;
+/// Past this a key column stops growing and long lists end in `+N`,
+/// so a few long built-in lists don't push every row apart.
+const KEY_MAX: usize = 24;
 const LABEL_MIN: usize = 8;
+/// Columns the label keeps before the key columns grow past
+/// [`KEY_MIN`] to fit every alternate.
+const LABEL_KEEP: usize = 28;
 /// Rows under the list: separator, title, config line, status.
 const DETAIL_HEIGHT: u16 = 4;
 
@@ -50,7 +55,7 @@ pub fn render(frame: &mut Frame, area: Rect, view: &KeymapsView) {
             Constraint::Length(detail_h),
         ])
         .split(area);
-    let key_w = key_width(&view.rows);
+    let key_w = key_width(&view.rows, area.width);
     frame.render_widget(
         Paragraph::new(header_line(view.column, key_w, area.width)),
         chunks[0],
@@ -81,23 +86,48 @@ pub fn search_spans(view: &KeymapsView) -> Vec<Span<'static>> {
     ]
 }
 
-fn cell_text(cell: &Cell) -> String {
+fn cell_text(cell: &Cell, width: usize) -> String {
     match cell {
-        Cell::Keys(first, 0) => first.clone(),
-        Cell::Keys(first, more) => format!("{first} +{more}"),
+        Cell::Keys(keys) => keys_text(keys, width),
         Cell::Unbound => "—".into(),
         Cell::NotAvailable => "n/a".into(),
     }
 }
 
-fn key_width(rows: &[RowView]) -> usize {
-    rows.iter()
+/// Every key joined with `, ` when that fits `width`; otherwise the
+/// keys that fit (at least the first) and `+N` for the rest.
+fn keys_text(keys: &[String], width: usize) -> String {
+    let all = keys.join(", ");
+    if all.chars().count() <= width {
+        return all;
+    }
+    let mut shown = keys[0].clone();
+    let mut n = 1;
+    while n + 1 < keys.len() {
+        let next = format!("{shown}, {}", keys[n]);
+        let rest = format!(" +{}", keys.len() - n - 1);
+        if next.chars().count() + rest.chars().count() > width {
+            break;
+        }
+        shown = next;
+        n += 1;
+    }
+    format!("{shown} +{}", keys.len() - n)
+}
+
+/// Wide enough for the longest cell with every alternate, up to
+/// [`KEY_MAX`] and as long as the label keeps [`LABEL_KEEP`] columns
+/// of a `width`-wide table.
+fn key_width(rows: &[RowView], width: u16) -> usize {
+    let wanted = rows
+        .iter()
         .filter(|r| !matches!(r.row, KeymapRow::Header { .. }))
-        .flat_map(|r| [cell_text(&r.std), cell_text(&r.vim)])
-        .map(|t| t.chars().count())
+        .flat_map(|r| [&r.std, &r.vim])
+        .map(|c| cell_text(c, usize::MAX).chars().count())
         .max()
-        .unwrap_or(KEY_MIN)
-        .clamp(KEY_MIN, KEY_MAX)
+        .unwrap_or(KEY_MIN);
+    let room = usize::from(width).saturating_sub(2 + 2 * 2 + 2 + LABEL_KEEP) / 2;
+    wanted.min(room).clamp(KEY_MIN, KEY_MAX)
 }
 
 /// Label column width for a row of `width` cells: indent 2, two key
@@ -195,7 +225,7 @@ fn row_line(
         Style::default().fg(palette::foreground())
     };
     let cell_span = |p: Profile, cell: &Cell| {
-        let mut text = cell_text(cell);
+        let mut text = cell_text(cell, key_w);
         let mut style = match cell {
             Cell::Keys(..) if !readonly => Style::default().fg(palette::secondary()),
             _ => Style::default().fg(palette::muted()),

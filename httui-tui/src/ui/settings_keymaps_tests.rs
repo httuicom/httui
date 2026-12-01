@@ -52,7 +52,7 @@ async fn renders_grouped_rows_with_both_columns_at_120() {
             || line_with(&lines, "▾ Blocks").contains("▾ Blocks")
     );
     let run = line_with(&lines, "Run block");
-    assert!(run.contains("alt+r") && run.contains("r +1"), "{run}");
+    assert!(run.contains("alt+r") && run.contains("r, alt+r"), "{run}");
     let settings = line_with(&lines, "Block settings");
     assert!(
         settings.contains("g s") && settings.contains("—"),
@@ -132,12 +132,45 @@ async fn read_only_changed_capture_and_empty_states() {
 
 #[test]
 fn cells_and_widths() {
-    assert_eq!(cell_text(&Cell::Keys("a".into(), 0)), "a");
-    assert_eq!(cell_text(&Cell::Keys("a".into(), 2)), "a +2");
-    assert_eq!(cell_text(&Cell::Unbound), "—");
-    assert_eq!(cell_text(&Cell::NotAvailable), "n/a");
+    let keys = |ks: &[&str]| Cell::Keys(ks.iter().map(|k| k.to_string()).collect());
+    assert_eq!(cell_text(&keys(&["a"]), 8), "a");
+    let save_all = keys(&["g W", "ctrl+alt+s"]);
+    assert_eq!(cell_text(&save_all, 20), "g W, ctrl+alt+s");
+    assert_eq!(cell_text(&save_all, 10), "g W +1");
+    let words = keys(&["w", "b", "e", "ge"]);
+    assert_eq!(cell_text(&words, 9), "w, b +2");
+    assert_eq!(cell_text(&words, 3), "w +3", "the first key always shows");
+    assert_eq!(cell_text(&Cell::Unbound, 8), "—");
+    assert_eq!(cell_text(&Cell::NotAvailable, 8), "n/a");
     assert_eq!(fit("abcdef", 4), "abc…");
     assert_eq!(fit("ab", 4), "ab  ");
-    assert_eq!(key_width(&[]), KEY_MIN);
+    assert_eq!(key_width(&[], 200), KEY_MIN);
     assert!(label_width(20, 16) >= LABEL_MIN);
+}
+
+#[test]
+fn key_columns_grow_to_fit_alternates_while_the_label_keeps_room() {
+    let row = |vim: Vec<&str>| RowView {
+        row: KeymapRow::Entry(0),
+        label: "Save all".into(),
+        std: Cell::Keys(vec!["ctrl+alt+s".into()]),
+        vim: Cell::Keys(vim.into_iter().map(String::from).collect()),
+        changed: false,
+    };
+    let rows = [row(vec!["g W", "ctrl+alt+s"])];
+    assert_eq!(key_width(&rows, 200), "g W, ctrl+alt+s".len());
+    let long = [row(vec!["g W", "ctrl+alt+s", "ctrl+shift+s", "alt+w"])];
+    assert_eq!(key_width(&long, 200), KEY_MAX);
+    // 60 columns: the label keeps LABEL_KEEP, the keys split the rest.
+    assert_eq!(key_width(&long, 60), (60 - 8 - LABEL_KEEP) / 2);
+    assert_eq!(key_width(&long, 20), KEY_MIN);
+    let header = RowView {
+        row: KeymapRow::Header {
+            category: crate::input::registry::Category::App,
+            collapsed: false,
+            count: 1,
+        },
+        ..row(vec!["a much longer key than any other"])
+    };
+    assert_eq!(key_width(&[header], 200), KEY_MIN, "headers have no keys");
 }
