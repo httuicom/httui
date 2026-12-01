@@ -61,8 +61,11 @@ async fn folding_hides_a_group_except_while_searching() {
 async fn cells_mark_unbound_missing_and_changed() {
     let (mut app, _d, _v) = app().await;
     let v = row_view(&app, KeymapRow::Entry(idx("run_block")));
-    assert_eq!(v.std, Cell::Keys(vec!["alt+r".into()]));
-    assert_eq!(v.vim, Cell::Keys(vec!["r".into(), "alt+r".into()]));
+    assert_eq!(v.std, Cell::Keys(vec!["cmd+enter".into(), "alt+r".into()]));
+    assert_eq!(
+        v.vim,
+        Cell::Keys(vec!["r".into(), "cmd+enter".into(), "alt+r".into()])
+    );
     assert!(!v.changed);
     let v = row_view(&app, KeymapRow::Entry(idx("block_settings")));
     assert_eq!(v.std, Cell::Unbound);
@@ -89,7 +92,7 @@ async fn config_lines_name_the_exact_key() {
     );
     assert_eq!(
         config_line(&app, idx("run_block"), Profile::Vim),
-        "config: keymap.vim.run_block = [\"r\", \"alt+r\"]"
+        "config: keymap.vim.run_block = [\"r\", \"cmd+enter\", \"alt+r\"]"
     );
     assert_eq!(
         config_line(&app, idx("block_settings"), Profile::Standard),
@@ -166,6 +169,6 @@ fn toml_values_render_like_config_toml() {
     assert_eq!(display_list(&[]), "unbound");
     assert_eq!(
         default_bindings(idx("run_block"), Profile::Vim),
-        vec!["r", "alt+r"]
+        vec!["r", "cmd+enter", "alt+r"]
     );
 }

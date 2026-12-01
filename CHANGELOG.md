@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **TUI**: every command is listed and remappable from one table. Settings › Keymaps shows each action by name, grouped by category, with its Standard and Vim keys side by side, a `/` search, and a detail line with the description, the exact config line, the default and any conflict; Enter records a new key (a sequence such as `g s` for Vim), `a` adds an alternate, `d` removes, `r` resets, and conflicting keys are refused. Vim's app commands (`g s`, `g h`, `g x`, `K`, BLOCKS keys, tabs and panes…) are now remappable through a new `[keymap.vim]` table in config.toml (a string or a list of alternates, keys separated by spaces); `[keymap]` keeps the Standard keys as before. The vim grammar (motions, operators, text objects) and dialog keys stay built in but are listed. The help (`g?`) and on-screen hints show your keys. Settings writes config.toml in place, keeping your comments and order.
+- **TUI**: bindings can use the Command key (`cmd+`, also `super+`) in terminals that report it through the kitty keyboard protocol, such as Rex or kitty. Run block is `Cmd-Enter` by default, both from the editor and while a BLOCKS field is open, with `Alt-R` kept as an alternate. Help and hints only show Cmd keys when the terminal can deliver them.
 
 ### Changed
 

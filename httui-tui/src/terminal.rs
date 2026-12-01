@@ -26,6 +26,12 @@ pub type Tui = Terminal<CrosstermBackend<Stdout>>;
 /// the pop idempotent — teardown then the panic hook is harmless.
 static KITTY_PUSHED: AtomicBool = AtomicBool::new(false);
 
+/// `true` once the terminal speaks the kitty keyboard protocol, the only
+/// way a Cmd (Super) chord reaches the app.
+pub fn reports_cmd_keys() -> bool {
+    KITTY_PUSHED.load(Ordering::SeqCst)
+}
+
 /// Same once-only guard as [`KITTY_PUSHED`], for the window title.
 static TITLE_SET: AtomicBool = AtomicBool::new(false);
 

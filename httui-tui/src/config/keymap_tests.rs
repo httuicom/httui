@@ -6,7 +6,11 @@ fn default_lists_every_binding_of_both_profiles() {
     assert_eq!(cfg.chord_for("copy"), Some("ctrl+c"));
     assert_eq!(
         cfg.bindings(Profile::Vim, "run_block"),
-        Some(vec!["r".to_string(), "alt+r".to_string()])
+        Some(vec![
+            "r".to_string(),
+            "cmd+enter".to_string(),
+            "alt+r".to_string()
+        ])
     );
     assert_eq!(
         cfg.bindings(Profile::Standard, "block_settings"),

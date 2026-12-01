@@ -4,9 +4,11 @@
 //! `"ctrl+w v"`, `"alt+r"`). Each key is modifier tokens joined to one
 //! key token by `+`. Modifiers and key names are case-insensitive; a
 //! bare single character keeps its case (`"K"` is not `"k"`), while a
-//! letter held with Ctrl/Alt is lowercase unless `shift` is spelled out
-//! (`"alt+shift+t"`), because terminals cannot be trusted to report the
-//! case of a modified letter.
+//! letter held with Ctrl/Alt/Cmd is lowercase unless `shift` is spelled
+//! out (`"alt+shift+t"`), because terminals cannot be trusted to report
+//! the case of a modified letter. `cmd` (macOS Command, `super`
+//! elsewhere) only arrives from terminals speaking the kitty keyboard
+//! protocol.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -18,15 +20,14 @@ pub struct Key {
     pub ctrl: bool,
     pub alt: bool,
     pub shift: bool,
+    pub cmd: bool,
 }
 
 /// A whole binding: the keys pressed one after the other.
 pub type Seq = Vec<Key>;
 
 /// Modifiers a binding cannot express; a key held with one never matches.
-const FOREIGN_MODS: KeyModifiers = KeyModifiers::SUPER
-    .union(KeyModifiers::HYPER)
-    .union(KeyModifiers::META);
+const FOREIGN_MODS: KeyModifiers = KeyModifiers::HYPER.union(KeyModifiers::META);
 
 impl Key {
     /// `true` when `ev` is this key. The event is canonicalized first so
@@ -37,6 +38,7 @@ impl Key {
         if m.intersects(FOREIGN_MODS)
             || m.contains(KeyModifiers::CONTROL) != self.ctrl
             || m.contains(KeyModifiers::ALT) != self.alt
+            || m.contains(KeyModifiers::SUPER) != self.cmd
         {
             return false;
         }
@@ -48,10 +50,15 @@ impl Key {
         }
     }
 
-    /// `false` for a key that types text (a character with no Ctrl/Alt);
-    /// only command keys may start a binding where the user is typing.
+    /// `false` for a key that types text (a character with no
+    /// Ctrl/Alt/Cmd); only command keys may start a binding where the
+    /// user is typing.
     pub fn is_command(&self) -> bool {
-        !matches!(self.code, KeyCode::Char(_)) || self.ctrl || self.alt
+        !matches!(self.code, KeyCode::Char(_)) || self.modified()
+    }
+
+    fn modified(&self) -> bool {
+        self.ctrl || self.alt || self.cmd
     }
 
     /// The key a binding capture records for `ev`. Esc stays the cancel
@@ -62,16 +69,18 @@ impl Key {
         if m.intersects(FOREIGN_MODS) {
             return None;
         }
-        let (ctrl, alt, shift) = (
+        let (ctrl, alt, shift, cmd) = (
             m.contains(KeyModifiers::CONTROL),
             m.contains(KeyModifiers::ALT),
             m.contains(KeyModifiers::SHIFT),
+            m.contains(KeyModifiers::SUPER),
         );
         let key = |code, shift| Key {
             code,
             ctrl,
             alt,
             shift,
+            cmd,
         };
         Some(match ev.code {
             KeyCode::Esc | KeyCode::Null => return None,
@@ -94,7 +103,7 @@ pub fn parse_seq(s: &str) -> Option<Seq> {
 
 /// Parse one key token (`"ctrl+w"`, `"K"`, `"pagedown"`).
 pub fn parse_key(token: &str) -> Option<Key> {
-    let (mut ctrl, mut alt, mut shift) = (false, false, false);
+    let (mut ctrl, mut alt, mut shift, mut cmd) = (false, false, false, false);
     let mut code: Option<KeyCode> = None;
     for raw in token.split('+') {
         let lower = raw.trim().to_ascii_lowercase();
@@ -103,36 +112,26 @@ pub fn parse_key(token: &str) -> Option<Key> {
             "ctrl" | "control" => ctrl = true,
             "alt" | "opt" | "option" => alt = true,
             "shift" => shift = true,
+            "cmd" | "command" | "super" => cmd = true,
             _ if code.is_some() => return None,
             _ => code = Some(parse_code(raw.trim(), &lower)?),
         }
     }
-    let code = code?;
-    Some(match code {
-        KeyCode::Tab if shift => Key {
-            code: KeyCode::BackTab,
-            ctrl,
-            alt,
-            shift: false,
-        },
-        KeyCode::BackTab => Key {
-            code,
-            ctrl,
-            alt,
-            shift: false,
-        },
-        KeyCode::Char(c) => Key {
-            code: KeyCode::Char(fold_char(c, ctrl || alt, shift)),
-            ctrl,
-            alt,
-            shift: false,
-        },
-        _ => Key {
-            code,
-            ctrl,
-            alt,
-            shift,
-        },
+    let key = |code, shift| Key {
+        code,
+        ctrl,
+        alt,
+        shift,
+        cmd,
+    };
+    Some(match code? {
+        KeyCode::Tab if shift => key(KeyCode::BackTab, false),
+        KeyCode::BackTab => key(KeyCode::BackTab, false),
+        KeyCode::Char(c) => key(
+            KeyCode::Char(fold_char(c, ctrl || alt || cmd, shift)),
+            false,
+        ),
+        code => key(code, shift),
     })
 }
 
@@ -211,6 +210,9 @@ fn named_token(code: KeyCode) -> Option<&'static str> {
 /// The config.toml spelling of `key` — the inverse of [`parse_key`].
 pub fn format_key(key: &Key) -> String {
     let mut out = String::new();
+    if key.cmd {
+        out.push_str("cmd+");
+    }
     if key.ctrl {
         out.push_str("ctrl+");
     }
@@ -219,7 +221,7 @@ pub fn format_key(key: &Key) -> String {
     }
     let shift = key.shift || key.code == KeyCode::BackTab;
     match key.code {
-        KeyCode::Char(c) if (key.ctrl || key.alt) && c.is_ascii_uppercase() => {
+        KeyCode::Char(c) if key.modified() && c.is_ascii_uppercase() => {
             out.push_str("shift+");
             out.push(c.to_ascii_lowercase());
         }
@@ -249,7 +251,7 @@ pub fn format_seq(seq: &[Key]) -> String {
 
 /// Help / hint spelling: `Alt-R`, `Ctrl-W v`, `gs`, `K`, `PgDn`.
 pub fn display_seq(seq: &[Key]) -> String {
-    let bare = |k: &Key| matches!(k.code, KeyCode::Char(c) if c != ' ') && !k.ctrl && !k.alt;
+    let bare = |k: &Key| matches!(k.code, KeyCode::Char(c) if c != ' ') && !k.modified();
     if seq.len() > 1 && seq.iter().all(bare) {
         return seq.iter().map(display_key).collect();
     }
@@ -258,13 +260,16 @@ pub fn display_seq(seq: &[Key]) -> String {
 
 pub fn display_key(key: &Key) -> String {
     let mut out = String::new();
+    if key.cmd {
+        out.push_str("Cmd-");
+    }
     if key.ctrl {
         out.push_str("Ctrl-");
     }
     if key.alt {
         out.push_str("Alt-");
     }
-    let modified = key.ctrl || key.alt;
+    let modified = key.modified();
     let shift = key.shift || key.code == KeyCode::BackTab;
     let name = match key.code {
         KeyCode::Char(c) if modified && c.is_ascii_uppercase() => {

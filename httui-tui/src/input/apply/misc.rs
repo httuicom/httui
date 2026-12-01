@@ -135,7 +135,7 @@ pub(crate) fn apply_misc(app: &mut App, action: Action, recording: bool) {
         }
         Action::OpenHelp => {
             let profile = crate::input::registry::Profile::from(app.config.editor.mode);
-            let total = crate::ui::help::help_rows(&app.keymap, profile).len();
+            let total = crate::ui::help::help_rows(&app.keymap, profile, app.cmd_keys).len();
             app.modal = Some(crate::modal::Modal::Help(crate::ui::help::HelpState::new(
                 total,
             )));

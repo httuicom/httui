@@ -167,7 +167,34 @@ fn from_event_refuses_esc_and_unnameable_keys() {
     assert!(Key::from_event(ev(KeyCode::Null, KeyModifiers::NONE)).is_none());
     assert!(Key::from_event(ev(KeyCode::F(20), KeyModifiers::NONE)).is_none());
     assert!(Key::from_event(ev(KeyCode::CapsLock, KeyModifiers::NONE)).is_none());
-    assert!(Key::from_event(ev(KeyCode::Char('a'), KeyModifiers::SUPER)).is_none());
+    assert!(Key::from_event(ev(KeyCode::Char('a'), KeyModifiers::HYPER)).is_none());
+}
+
+#[test]
+fn cmd_chords_parse_match_record_and_display() {
+    let k = key("cmd+enter");
+    assert!(k.cmd && !k.ctrl && !k.alt && k.code == KeyCode::Enter);
+    assert_eq!(key("Command+Enter"), k);
+    assert_eq!(key("super+enter"), k);
+    assert!(k.matches(ev(KeyCode::Enter, KeyModifiers::SUPER)));
+    assert!(!k.matches(ev(KeyCode::Enter, KeyModifiers::NONE)));
+    assert!(!key("enter").matches(ev(KeyCode::Enter, KeyModifiers::SUPER)));
+    assert_eq!(
+        Key::from_event(ev(KeyCode::Enter, KeyModifiers::SUPER)),
+        Some(k)
+    );
+    assert_eq!(format_key(&k), "cmd+enter");
+    assert_eq!(display_seq(&[k]), "Cmd-Enter");
+    // A Cmd letter is a command key and folds case like Ctrl/Alt.
+    let r = key("cmd+R");
+    assert!(r.is_command());
+    assert_eq!(r.code, KeyCode::Char('r'));
+    assert_eq!(format_key(&key("cmd+shift+r")), "cmd+shift+r");
+    assert_eq!(display_seq(&[key("cmd+shift+r")]), "Cmd-Shift-R");
+    assert_eq!(
+        display_seq(&parse_seq("cmd+k cmd+s").unwrap()),
+        "Cmd-K Cmd-S"
+    );
 }
 
 #[test]

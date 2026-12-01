@@ -52,7 +52,10 @@ async fn renders_grouped_rows_with_both_columns_at_120() {
             || line_with(&lines, "▾ Blocks").contains("▾ Blocks")
     );
     let run = line_with(&lines, "Run block");
-    assert!(run.contains("alt+r") && run.contains("r, alt+r"), "{run}");
+    assert!(
+        run.contains("cmd+enter, alt+r") && run.contains("r, cmd+enter, alt+r"),
+        "{run}"
+    );
     let settings = line_with(&lines, "Block settings");
     assert!(
         settings.contains("g s") && settings.contains("—"),

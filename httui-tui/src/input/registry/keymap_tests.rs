@@ -41,8 +41,8 @@ fn exact(km: &Keymap, p: Profile, s: &Situation, keys: &[KeyEvent]) -> Option<Ac
 fn defaults_resolve_every_entry_of_each_profile() {
     let km = Keymap::defaults();
     assert!(km.warnings.is_empty(), "{:?}", km.warnings);
-    assert_eq!(km.seqs(Profile::Vim, "run_block").len(), 2);
-    assert_eq!(km.seqs(Profile::Standard, "run_block").len(), 1);
+    assert_eq!(km.seqs(Profile::Vim, "run_block").len(), 3);
+    assert_eq!(km.seqs(Profile::Standard, "run_block").len(), 2);
     assert!(km.seqs(Profile::Vim, "move_up").is_empty());
     assert!(km.seqs(Profile::Standard, "block_settings").is_empty());
     assert!(km.seqs(Profile::Vim, "nope").is_empty());
@@ -140,7 +140,7 @@ fn bad_values_warn_and_fall_back_to_the_default() {
         ),
         Some(Action::Copy)
     );
-    assert_eq!(km.seqs(Profile::Vim, "run_block").len(), 2, "default kept");
+    assert_eq!(km.seqs(Profile::Vim, "run_block").len(), 3, "default kept");
 }
 
 #[test]

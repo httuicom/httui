@@ -19,8 +19,8 @@ pub(super) static ENTRIES: &[Entry] = &[
         E,
         A::RunBlock,
     )
-    .std(&["alt+r"])
-    .vim(&["r", "alt+r"])
+    .std(&["cmd+enter", "alt+r"])
+    .vim(&["r", "cmd+enter", "alt+r"])
     .global(),
     Entry::new(
         "rerun_last_block",
@@ -389,8 +389,8 @@ pub(super) static ENTRIES: &[Entry] = &[
         EDIT,
         A::BlocksRunFocused,
     )
-    .std(&["alt+r"])
-    .vim(&["alt+r", "r"]),
+    .std(&["cmd+enter", "alt+r"])
+    .vim(&["cmd+enter", "alt+r", "r"]),
     Entry::new(
         "blocks_field_cancel_run",
         "Cancel run (editing)",

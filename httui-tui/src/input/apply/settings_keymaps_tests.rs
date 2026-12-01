@@ -183,16 +183,28 @@ async fn add_remove_and_reset_alternates() {
     let list = |app: &App| app.config.keymap.bindings(Profile::Standard, "run_block");
     assert_eq!(
         list(&app),
-        Some(vec!["alt+r".to_string(), "f5".to_string()])
+        Some(vec![
+            "cmd+enter".to_string(),
+            "alt+r".to_string(),
+            "f5".to_string()
+        ])
     );
     typed(&mut app, "d");
-    assert_eq!(list(&app), Some(vec!["alt+r".to_string()]));
+    assert_eq!(
+        list(&app),
+        Some(vec!["cmd+enter".to_string(), "alt+r".to_string()])
+    );
+    typed(&mut app, "d");
+    assert_eq!(list(&app), Some(vec!["cmd+enter".to_string()]));
     typed(&mut app, "d");
     assert_eq!(list(&app), Some(vec![]));
     typed(&mut app, "d");
     assert!(notice(&app).contains("Nothing to remove"));
     typed(&mut app, "r");
-    assert_eq!(list(&app), Some(vec!["alt+r".to_string()]));
+    assert_eq!(
+        list(&app),
+        Some(vec!["cmd+enter".to_string(), "alt+r".to_string()])
+    );
     typed(&mut app, "a");
     k(&mut app, KeyCode::Esc);
     assert!(page(&app).capture.is_none(), "Esc cancels a capture");
