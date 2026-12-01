@@ -170,7 +170,15 @@ pub(super) fn render_modals(
     if let Some(crate::modal::Modal::Help(state)) = app.modal.as_ref() {
         let profile = crate::input::registry::Profile::from(app.config.editor.mode);
         let key = crate::input::registry::hints::key(app, "open_help");
-        help::render(frame, editor_area, state, &app.keymap, profile, &key);
+        help::render(
+            frame,
+            editor_area,
+            state,
+            &app.keymap,
+            profile,
+            app.cmd_keys,
+            &key,
+        );
     }
 
     // Hover from the language server, under the caret inside the

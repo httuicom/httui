@@ -149,6 +149,8 @@ pub struct App {
     pub standard: StandardState,
     /// Effective key bindings of both profiles (`crate::input::registry`).
     pub keymap: crate::input::registry::keymap::Keymap,
+    /// Whether the terminal reports Cmd chords, so hints can show them.
+    pub cmd_keys: bool,
     /// Keys of a binding typed so far (`g` of `g s`), awaiting the rest.
     pub key_pending: Vec<crossterm::event::KeyEvent>,
     pub config_path: Option<PathBuf>,
@@ -259,6 +261,7 @@ impl App {
             last_run_anchor: None,
             standard: StandardState::default(),
             keymap,
+            cmd_keys: crate::terminal::reports_cmd_keys(),
             key_pending: Vec::new(),
             config_path: None,
             modal: None,

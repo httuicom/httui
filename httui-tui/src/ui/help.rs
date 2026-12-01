@@ -55,8 +55,9 @@ impl HelpState {
 }
 
 /// The help body for `profile`: registry entries with a binding, then
-/// the built-in keys of the same category.
-pub fn help_rows(keymap: &Keymap, profile: Profile) -> Vec<HelpRow> {
+/// the built-in keys of the same category. Cmd chords are listed only
+/// when `cmd_keys` says the terminal can deliver them.
+pub fn help_rows(keymap: &Keymap, profile: Profile, cmd_keys: bool) -> Vec<HelpRow> {
     let mut rows = Vec::new();
     for cat in Category::ALL {
         let mut group: Vec<HelpRow> = Vec::new();
@@ -67,7 +68,7 @@ pub fn help_rows(keymap: &Keymap, profile: Profile) -> Vec<HelpRow> {
             let keys: Vec<String> = keymap
                 .bound(profile)
                 .iter()
-                .filter(|b| b.entry == idx)
+                .filter(|b| b.entry == idx && (cmd_keys || !b.seq.iter().any(|k| k.cmd)))
                 .map(|b| display_seq(&b.seq))
                 .collect();
             if !keys.is_empty() {
@@ -108,6 +109,7 @@ pub fn render(
     state: &HelpState,
     keymap: &Keymap,
     profile: Profile,
+    cmd_keys: bool,
     title_key: &str,
 ) {
     let popup = compute_popup_rect(editor_area);
@@ -134,7 +136,7 @@ pub fn render(
         .split(inner);
     let (body, desc_area, footer_area) = (chunks[0], chunks[1], chunks[2]);
 
-    let rows = help_rows(keymap, profile);
+    let rows = help_rows(keymap, profile, cmd_keys);
     let key_w = rows
         .iter()
         .filter_map(|r| match r {

@@ -4,7 +4,7 @@ use ratatui::{backend::TestBackend, Terminal};
 
 fn screen(state: &HelpState, keymap: &Keymap, profile: Profile, w: u16, h: u16) -> String {
     let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
-    term.draw(|f| render(f, f.area(), state, keymap, profile, "g?"))
+    term.draw(|f| render(f, f.area(), state, keymap, profile, false, "g?"))
         .unwrap();
     let buf = term.backend().buffer().clone();
     (0..buf.area.height)
@@ -27,7 +27,7 @@ fn keys_of(rows: &[HelpRow], label: &str) -> Option<String> {
 #[test]
 fn rows_show_the_active_profiles_bindings() {
     let km = Keymap::defaults();
-    let vim = help_rows(&km, Profile::Vim);
+    let vim = help_rows(&km, Profile::Vim, false);
     assert_eq!(keys_of(&vim, "Block settings").as_deref(), Some("gs"));
     assert_eq!(keys_of(&vim, "Run block").as_deref(), Some("Alt-R"));
     assert_eq!(
@@ -35,8 +35,14 @@ fn rows_show_the_active_profiles_bindings() {
         Some("gr / Alt-.")
     );
     assert!(keys_of(&vim, "Move up").is_none(), "standard-only entry");
-    let std = help_rows(&km, Profile::Standard);
+    let std = help_rows(&km, Profile::Standard, false);
     assert_eq!(keys_of(&std, "Run block").as_deref(), Some("Alt-R"));
+    let std_cmd = help_rows(&km, Profile::Standard, true);
+    assert_eq!(
+        keys_of(&std_cmd, "Run block").as_deref(),
+        Some("Cmd-Enter / Alt-R"),
+        "Cmd chords show once the terminal reports them"
+    );
     assert!(
         keys_of(&std, "Block settings").is_none(),
         "unbound in standard"
@@ -51,11 +57,11 @@ fn rows_reflect_remaps() {
     cfg.set_bindings(Profile::Standard, "open_help", vec!["f1".into()]);
     let km = Keymap::resolve(&cfg);
     assert_eq!(
-        keys_of(&help_rows(&km, Profile::Vim), "Block settings").as_deref(),
+        keys_of(&help_rows(&km, Profile::Vim, false), "Block settings").as_deref(),
         Some("gb")
     );
     assert_eq!(
-        keys_of(&help_rows(&km, Profile::Standard), "Help").as_deref(),
+        keys_of(&help_rows(&km, Profile::Standard, false), "Help").as_deref(),
         Some("F1")
     );
 }
@@ -63,7 +69,7 @@ fn rows_reflect_remaps() {
 #[test]
 fn builtins_follow_their_category_and_headers_lead_each_group() {
     let km = Keymap::defaults();
-    let rows = help_rows(&km, Profile::Vim);
+    let rows = help_rows(&km, Profile::Vim, false);
     assert_eq!(rows.first(), Some(&HelpRow::Header("Blocks")));
     let grammar = rows
         .iter()
@@ -75,7 +81,7 @@ fn builtins_follow_their_category_and_headers_lead_each_group() {
     ));
     assert_eq!(keys_of(&rows, "Count").as_deref(), Some("1…9"));
     assert!(!rows.contains(&HelpRow::Header("Vim grammar")) || rows.len() > 50);
-    let std = help_rows(&km, Profile::Standard);
+    let std = help_rows(&km, Profile::Standard, false);
     assert!(!std.contains(&HelpRow::Header("Vim grammar")));
     assert_eq!(
         keys_of(&std, "Cancel running query").as_deref(),
@@ -90,7 +96,7 @@ fn builtins_follow_their_category_and_headers_lead_each_group() {
 #[test]
 fn renders_the_title_headers_and_highlight() {
     let km = Keymap::defaults();
-    let state = HelpState::new(help_rows(&km, Profile::Vim).len());
+    let state = HelpState::new(help_rows(&km, Profile::Vim, false).len());
     let text = screen(&state, &km, Profile::Vim, 100, 40);
     assert!(text.contains("Keymap help · g?"), "{text}");
     assert!(text.contains("Blocks"));
@@ -102,7 +108,7 @@ fn renders_the_title_headers_and_highlight() {
 #[test]
 fn the_highlight_scrolls_the_body() {
     let km = Keymap::defaults();
-    let total = help_rows(&km, Profile::Vim).len();
+    let total = help_rows(&km, Profile::Vim, false).len();
     let mut state = HelpState::new(total);
     state.step(i64::MAX / 2);
     assert_eq!(state.cursor, total - 1);
@@ -127,6 +133,6 @@ fn long_key_lists_are_cut_and_narrow_screens_still_render() {
     let text = screen(&state, &km, Profile::Standard, 40, 12);
     assert!(text.contains("Keymap help"));
     let mut term = Terminal::new(TestBackend::new(60, 20)).unwrap();
-    term.draw(|f| render(f, f.area(), &state, &km, Profile::Vim, ""))
+    term.draw(|f| render(f, f.area(), &state, &km, Profile::Vim, false, ""))
         .unwrap();
 }

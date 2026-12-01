@@ -20,12 +20,14 @@ pub fn first_key(app: &App, ids: &[&str]) -> String {
         .unwrap_or_default()
 }
 
-/// Every binding of `id` in the active profile.
+/// Every binding of `id` in the active profile that this terminal can
+/// deliver: Cmd chords are left out when it can't report them.
 pub fn keys(app: &App, id: &str) -> Vec<String> {
     let profile = Profile::from(app.config.editor.mode);
     app.keymap
         .seqs(profile, id)
         .into_iter()
+        .filter(|s| app.cmd_keys || !s.iter().any(|k| k.cmd))
         .map(|s| display_seq(s))
         .collect()
 }

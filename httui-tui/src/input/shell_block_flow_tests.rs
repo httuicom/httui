@@ -139,6 +139,31 @@ async fn the_doc_card_hints_the_run_chord_of_the_input_profile() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn cmd_enter_runs_the_block_in_both_profiles() {
+    for mode in [EditorMode::Standard, EditorMode::Vim] {
+        let (mut app, _rx, _d, _v) = app_on(NOTE).await;
+        app.config.editor.mode = mode;
+        let idx = block_indices(&app)[0];
+        cursor_on(&mut app, idx);
+        dispatch(&mut app, key(KeyCode::Enter, KeyModifiers::SUPER));
+        assert!(
+            matches!(app.modal, Some(crate::modal::Modal::ConfirmPrompt(_))),
+            "{mode:?}: {:?}",
+            app.modal
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_card_hints_cmd_enter_once_the_terminal_reports_cmd() {
+    let (mut app, _rx, _d, _v) = app_on(NOTE).await;
+    app.config.editor.mode = EditorMode::Standard;
+    app.cmd_keys = true;
+    let text = screen(&mut app, 120, 30);
+    assert!(text.contains("press `Cmd-Enter` to run"), "{text}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_run_prompt_over_the_block_leaves_its_card_whole() {
     let (mut app, _rx, _d, _v) = app_on(NOTE).await;
     let idx = block_indices(&app)[0];
