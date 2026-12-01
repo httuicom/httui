@@ -252,7 +252,7 @@ async fn prompts_and_form_fields_drop_unbound_alt_letters() {
 async fn a_blocks_chord_rebound_to_alt_does_not_type_in_doc() {
     let (mut app, _d, _v) = app_on(EditorMode::Standard).await;
     let cfg: KeymapConfig = toml::from_str("blocks_run = \"alt+b\"\n").unwrap();
-    app.standard_keymap = crate::input::keymap::resolve_standard_keymap(&cfg);
+    app.keymap = crate::input::registry::keymap::Keymap::resolve(&cfg);
     cursor_in_prose(&mut app);
     let before = markdown(&app);
     chord(&mut app, 'b', ALT);

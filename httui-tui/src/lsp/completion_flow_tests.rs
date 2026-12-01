@@ -272,7 +272,7 @@ async fn the_standard_trigger_follows_its_keymap_binding() {
         .config
         .keymap
         .set("trigger_completion", "alt+c".into());
-    h.app.standard_keymap = crate::input::keymap::resolve_standard_keymap(&h.app.config.keymap);
+    h.app.keymap = crate::input::registry::keymap::Keymap::from_config(&h.app.config);
     cursor_after(&mut h.app, "SELECT ");
     press(&mut h.app, KeyCode::Char(' '), KeyModifiers::CONTROL);
     assert!(h.app.completion_popup().is_none(), "the old chord is free");

@@ -134,7 +134,11 @@ pub(crate) fn apply_misc(app: &mut App, action: Action, recording: bool) {
             }
         }
         Action::OpenHelp => {
-            app.modal = Some(crate::modal::Modal::Help);
+            let profile = crate::input::registry::Profile::from(app.config.editor.mode);
+            let total = crate::ui::help::help_rows(&app.keymap, profile).len();
+            app.modal = Some(crate::modal::Modal::Help(crate::ui::help::HelpState::new(
+                total,
+            )));
             app.vim.mode = Mode::Modal;
             app.vim.reset_pending();
         }

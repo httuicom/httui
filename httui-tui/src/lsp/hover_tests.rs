@@ -210,9 +210,9 @@ async fn a_reply_after_the_cursor_moved_or_a_modal_opened_opens_nothing() {
 
     cursor_in_ref(&mut h);
     trigger(&mut h);
-    h.app.modal = Some(Modal::Help);
+    h.app.modal = Some(Modal::Help(Default::default()));
     h.pump_reply().await;
-    assert!(matches!(h.app.modal, Some(Modal::Help)));
+    assert!(matches!(h.app.modal, Some(Modal::Help(_))));
 }
 
 #[tokio::test(flavor = "multi_thread")]

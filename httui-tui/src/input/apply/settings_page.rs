@@ -5,7 +5,7 @@ use crate::app::{App, CaptureState, SettingsPageState, SettingsSection, StatusKi
 use crate::buffer::Segment;
 use crate::config::save_config;
 use crate::input::action::Action;
-use crate::input::keychord::{chord_string_from_key, parse_key_chord};
+use crate::input::registry::seq::{format_key, parse_seq, Key};
 use crate::vim::mode::Mode;
 
 pub use super::settings_editor::{editor_view, EditorRowView};
@@ -37,12 +37,16 @@ pub(crate) struct KeymapRowSpec {
 /// editing/navigation actions (config display order), then the
 /// special mode toggle.
 pub(crate) fn keymap_rows() -> Vec<KeymapRowSpec> {
-    let mut rows: Vec<KeymapRowSpec> = crate::input::keymap::standard_actions()
-        .into_iter()
-        .map(|spec| KeymapRowSpec {
-            name: spec.name,
-            default_chord: spec.default_chord,
-            is_toggle_mode: false,
+    let mut rows: Vec<KeymapRowSpec> = crate::input::registry::entries()
+        .iter()
+        .filter(|e| e.storage == crate::input::registry::Storage::Keymap)
+        .filter_map(|e| {
+            let defaults = e.std?;
+            Some(KeymapRowSpec {
+                name: e.id,
+                default_chord: defaults.first().copied().unwrap_or(""),
+                is_toggle_mode: false,
+            })
         })
         .collect();
     rows.push(KeymapRowSpec {
@@ -326,7 +330,7 @@ fn commit_capture(app: &mut App, key: crossterm::event::KeyEvent) {
     let Some(row) = keymap_rows().into_iter().find(|r| r.name == row_name) else {
         return;
     };
-    let Some(chord_str) = chord_string_from_key(key) else {
+    let Some(chord_str) = Key::from_event(key).map(|k| format_key(&k)) else {
         with_page(app, |s| {
             if let Some(c) = s.capture.as_mut() {
                 c.last_invalid = Some(format!("{key:?}"));
@@ -334,7 +338,7 @@ fn commit_capture(app: &mut App, key: crossterm::event::KeyEvent) {
         });
         return;
     };
-    if parse_key_chord(&chord_str).is_none() {
+    if parse_seq(&chord_str).is_none() {
         with_page(app, |s| {
             if let Some(c) = s.capture.as_mut() {
                 c.last_invalid = Some(chord_str.clone());
@@ -361,7 +365,11 @@ fn write_chord(app: &mut App, row: KeymapRowSpec, chord: &str) {
     if row.is_toggle_mode {
         app.config.editor.toggle_mode_key = chord.to_string();
     } else {
-        app.config.keymap.set(row.name, chord.to_string());
+        app.config.keymap.set_bindings(
+            crate::input::registry::Profile::Standard,
+            row.name,
+            vec![chord.to_string()],
+        );
     }
 }
 
@@ -375,7 +383,9 @@ fn reset_binding(app: &mut App) {
         // Drop the override so the resolver falls back to the
         // built-in default — future default changes then propagate
         // automatically to anyone who reset.
-        app.config.keymap.remove(row.name);
+        app.config
+            .keymap
+            .reset(crate::input::registry::Profile::Standard, row.name);
     }
     persist(app);
     refresh_resolved_keymap(app);
@@ -387,7 +397,7 @@ fn reset_binding(app: &mut App) {
 /// this the keymap only refreshes on TUI restart, since the resolved
 /// chord→action list is cached at construction time.
 fn refresh_resolved_keymap(app: &mut App) {
-    app.standard_keymap = crate::input::keymap::resolve_standard_keymap(&app.config.keymap);
+    app.keymap = crate::input::registry::keymap::Keymap::from_config(&app.config);
 }
 
 /// Recompute the `conflict_with` annotation on the selected row's
@@ -420,23 +430,17 @@ fn refresh_conflict_for_selected(app: &mut App) {
 /// chord strings that resolve to the same chord (e.g. case
 /// differences) still surface as a conflict.
 pub(crate) fn find_chord_owner(app: &App, chord: &str, excluding: &str) -> Option<String> {
-    let target = parse_key_chord(chord)?;
-    for row in keymap_rows() {
-        if row.name == excluding {
-            continue;
-        }
-        let other_chord = current_chord(app, row);
-        if let Some(other) = parse_key_chord(&other_chord) {
-            if chords_equal(target, other) {
-                return Some(row.name.to_string());
-            }
-        }
-    }
-    None
-}
-
-fn chords_equal(a: crate::input::keychord::KeyChord, b: crate::input::keychord::KeyChord) -> bool {
-    a.code == b.code && a.ctrl == b.ctrl && a.alt == b.alt && a.shift == b.shift
+    use crate::input::registry::conflicts::{conflicts_for, Other};
+    let target = parse_seq(chord)?;
+    let idx = crate::input::registry::index_of(excluding)?;
+    let km = crate::input::registry::keymap::Keymap::resolve(&app.config.keymap);
+    let std = crate::input::registry::Profile::Standard;
+    conflicts_for(&km, std, idx, &target)
+        .into_iter()
+        .find_map(|c| match c.other {
+            Other::Entry(i) => Some(crate::input::registry::entries()[i].id.to_string()),
+            Other::Builtin(_) => None,
+        })
 }
 
 /// Write the current `app.config` to its file. On error, the message

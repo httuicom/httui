@@ -133,6 +133,7 @@ async fn the_doc_card_hints_the_run_chord_of_the_input_profile() {
     assert!(text.contains("Alt-R run"), "{text}");
     assert!(!text.contains("`r`") && !text.contains(" r run"), "{text}");
     app.config.keymap.set("run_block", "ctrl+e".into());
+    app.keymap = crate::input::registry::keymap::Keymap::from_config(&app.config);
     let text = screen(&mut app, 120, 30);
     assert!(text.contains("press `Ctrl-E` to run"), "{text}");
 }

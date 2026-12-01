@@ -173,9 +173,9 @@ async fn close_does_not_disturb_a_different_modal() {
     let (mut app, _d, _v) = app_fixture("stub\n").await;
     apply_settings_page(&mut app, Action::OpenSettings);
     // Swap in a different modal underneath us.
-    app.modal = Some(Modal::Help);
+    app.modal = Some(Modal::Help(Default::default()));
     apply_settings_page(&mut app, Action::CloseSettingsPage);
-    assert!(matches!(app.modal, Some(Modal::Help)));
+    assert!(matches!(app.modal, Some(Modal::Help(_))));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -198,10 +198,10 @@ pub(super) fn key(code: KeyCode, mods: KeyModifiers) -> KeyEvent {
 async fn begin_capture_marks_the_selected_row() {
     let (mut app, _d, _v) = app_fixture("stub\n").await;
     apply_settings_page(&mut app, Action::OpenSettings);
-    // First row is `move_up`.
     apply_settings_page(&mut app, Action::SettingsActivateRow);
     let s = page(&app).unwrap();
-    assert_eq!(s.capture.as_ref().unwrap().action_name, "move_up");
+    let first = super::settings_page::keymap_rows()[0].name;
+    assert_eq!(s.capture.as_ref().unwrap().action_name, first);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -510,9 +510,6 @@ async fn commit_capture_refreshes_app_resolved_keymap() {
     // restart the TUI to see the new chord. The applier MUST rebuild
     // the resolved list after each commit so the new chord fires
     // immediately.
-    use crate::input::keychord::parse_key_chord;
-    use crate::input::keymap::lookup;
-
     let (mut app, _d, _v) = app_fixture("stub\n").await;
     apply_settings_page(&mut app, Action::OpenSettings);
     let rows = super::settings_page::keymap_rows();
@@ -524,51 +521,32 @@ async fn commit_capture_refreshes_app_resolved_keymap() {
         Action::SettingsCommitCapture(key(KeyCode::Char('y'), KeyModifiers::CONTROL)),
     );
 
-    // The router-facing list must lookup `ctrl+y` to `Action::Copy`
-    // now, not the stale `ctrl+c`.
-    let new_chord = parse_key_chord("ctrl+y").unwrap();
-    let resolved_action = app
-        .standard_keymap
-        .iter()
-        .find(|(chord, _)| chord == &new_chord)
-        .map(|(_, a)| *a);
-    assert_eq!(resolved_action, Some(crate::input::action::Action::Copy));
-    // And the input dispatcher's `lookup` agrees.
-    assert_eq!(
-        lookup(
-            &app.standard_keymap,
-            key(KeyCode::Char('y'), KeyModifiers::CONTROL)
-        ),
-        Some(crate::input::action::Action::Copy),
-    );
+    let std = crate::input::registry::Profile::Standard;
+    assert!(app
+        .keymap
+        .is_bound(std, "copy", key(KeyCode::Char('y'), KeyModifiers::CONTROL)));
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn reset_binding_refreshes_app_resolved_keymap() {
-    use crate::input::keychord::parse_key_chord;
     let (mut app, _d, _v) = app_fixture("stub\n").await;
     // Seed a custom binding both in config AND in the cached resolved
     // list, mirroring "user opened TUI, then rebinds via Settings".
     app.config.keymap.set("copy", "alt+c".into());
-    app.standard_keymap = crate::input::keymap::resolve_standard_keymap(&app.config.keymap);
+    app.keymap = crate::input::registry::keymap::Keymap::from_config(&app.config);
     apply_settings_page(&mut app, Action::OpenSettings);
     let rows = super::settings_page::keymap_rows();
     let copy_idx = rows.iter().position(|r| r.name == "copy").unwrap();
     apply_settings_page(&mut app, Action::SettingsMoveCursor(copy_idx as i32));
     apply_settings_page(&mut app, Action::SettingsResetBinding);
 
-    // After reset, the override is gone — resolved list must reflect
-    // the built-in default `ctrl+c`, not the stale `alt+c`.
-    let default_chord = parse_key_chord("ctrl+c").unwrap();
-    let stale_chord = parse_key_chord("alt+c").unwrap();
+    let std = crate::input::registry::Profile::Standard;
     assert!(app
-        .standard_keymap
-        .iter()
-        .any(|(chord, a)| chord == &default_chord && *a == crate::input::action::Action::Copy));
+        .keymap
+        .is_bound(std, "copy", key(KeyCode::Char('c'), KeyModifiers::CONTROL)));
     assert!(!app
-        .standard_keymap
-        .iter()
-        .any(|(chord, _)| chord == &stale_chord));
+        .keymap
+        .is_bound(std, "copy", key(KeyCode::Char('c'), KeyModifiers::ALT)));
 }
 
 #[test]

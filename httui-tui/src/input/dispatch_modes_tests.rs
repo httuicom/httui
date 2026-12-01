@@ -90,7 +90,7 @@ async fn modal_keys_reach_the_settings_page() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_closing_modal_returns_to_normal_mode() {
     let (mut app, _d, _v) = app_on("# n\n").await;
-    app.modal = Some(Modal::Help);
+    app.modal = Some(Modal::Help(Default::default()));
     app.vim.mode = Mode::Modal;
     dispatch(&mut app, key(KeyCode::Esc));
     assert!(app.modal.is_none());

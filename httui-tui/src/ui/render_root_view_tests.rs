@@ -476,7 +476,7 @@ async fn render_modals_overlay_stack_dispatch() {
     let (mut app, _d, _v) = app_with_files(&[("a.md", "# a\n")]).await;
     open_doc(&mut app, "# a\n");
     let modals: Vec<crate::modal::Modal> = vec![
-        crate::modal::Modal::Help,
+        crate::modal::Modal::Help(Default::default()),
         crate::modal::Modal::Connections(Default::default()),
         crate::modal::Modal::EnvsPage(Default::default()),
         crate::modal::Modal::ConfirmPrompt(crate::app::ConfirmPromptState {

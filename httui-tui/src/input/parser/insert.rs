@@ -18,7 +18,6 @@ pub fn parse_insert(key: KeyEvent) -> Action {
         // `<C-s>` saves without leaving insert — typing flow stays
         // intact, the file just hits disk. Mirrors the normal-mode
         // bind in `parse_normal`.
-        (KeyModifiers::CONTROL, KeyCode::Char('s')) => Action::WriteFile,
         (_, KeyCode::Enter) => Action::InsertNewline,
         (_, KeyCode::Backspace) => Action::DeleteBackward,
         (_, KeyCode::Delete) => Action::DeleteForward,

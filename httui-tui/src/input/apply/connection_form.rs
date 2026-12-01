@@ -472,9 +472,9 @@ mod tests {
     async fn close_is_noop_when_other_modal_active() {
         let (mut app, _d, _v) = app_fixture().await;
         // Different modal open — close_form must not blow it away.
-        app.modal = Some(crate::modal::Modal::Help);
+        app.modal = Some(crate::modal::Modal::Help(Default::default()));
         apply_close_connection_form(&mut app);
-        assert!(matches!(app.modal, Some(crate::modal::Modal::Help)));
+        assert!(matches!(app.modal, Some(crate::modal::Modal::Help(_))));
     }
 
     #[tokio::test(flavor = "multi_thread")]

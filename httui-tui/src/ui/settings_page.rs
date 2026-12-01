@@ -270,7 +270,7 @@ fn row_line(spans: Vec<Span<'static>>, selected: bool, width: u16) -> Line<'stat
     Line::from(spans).style(crate::ui::modal_frame::selected_row())
 }
 
-fn scroll_offset(cursor: usize, visible: usize, total: usize) -> usize {
+pub(crate) fn scroll_offset(cursor: usize, visible: usize, total: usize) -> usize {
     if total <= visible {
         return 0;
     }

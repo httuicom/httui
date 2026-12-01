@@ -45,7 +45,7 @@ pub struct ModalKeyCtx<'a> {
 
 #[derive(Debug)]
 pub enum Modal {
-    Help,
+    Help(crate::ui::help::HelpState),
     BlockHistory(BlockHistoryState),
     DbExportPicker(DbExportPickerState),
     TabPicker(TabPickerState),
@@ -200,7 +200,7 @@ impl Modal {
     /// scope walker, which threads the missing context.
     pub fn handle_key(&mut self, key: KeyEvent) -> ModalOutcome {
         match self {
-            Modal::Help => help_handle_key(key),
+            Modal::Help(s) => help_handle_key(s, key),
             Modal::BlockHistory(_) => block_history_handle_key(key),
             Modal::DbExportPicker(_) => db_export_picker_handle_key(key),
             Modal::TabPicker(_) => tab_picker_handle_key(key),

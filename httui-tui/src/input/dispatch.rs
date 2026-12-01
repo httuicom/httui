@@ -38,28 +38,11 @@ use crate::input::apply::navigation::should_prefetch;
 // The popup-key appliers are reached through the `apply_action`
 // completion group (`apply_completion`); only the triggers the
 // `dispatch` router itself calls are re-exported here.
-pub(crate) use crate::input::apply::completion::{
-    force_open_completion_popup, refresh_completion_popup,
-};
+pub(crate) use crate::input::apply::completion::refresh_completion_popup;
 
 /// Top-level vim key dispatcher. The app's `handle_key` delegates here.
 pub fn dispatch(app: &mut App, key: KeyEvent) {
-    use crossterm::event::{KeyCode, KeyModifiers};
-
-    // `Ctrl+Space` in insert mode opens the SQL completion popup.
-    // Terminal quirk: most terminals report Ctrl+Space as
-    // `KeyCode::Char(' ')` with CONTROL set, some emit the legacy
-    // NUL byte form (`Char('\0')`). Accept both.
     let in_form = app.form_input_active();
-    if app.vim.mode == Mode::Insert
-        && !in_form
-        && key.modifiers.contains(KeyModifiers::CONTROL)
-        && matches!(key.code, KeyCode::Char(' ') | KeyCode::Char('\0'))
-    {
-        force_open_completion_popup(app);
-        return;
-    }
-
     let action = match app.vim.mode {
         Mode::Normal => parse_normal(&mut app.vim, key),
         Mode::Insert => parse_insert(key),

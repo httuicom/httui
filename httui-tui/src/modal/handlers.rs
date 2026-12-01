@@ -337,16 +337,28 @@ pub(super) fn list_picker_key(key: KeyEvent) -> ListPickerKey {
     }
 }
 
-pub(super) fn help_handle_key(key: KeyEvent) -> ModalOutcome {
+pub(super) fn help_handle_key(
+    state: &mut crate::ui::help::HelpState,
+    key: KeyEvent,
+) -> ModalOutcome {
     let KeyEvent {
         code, modifiers, ..
     } = key;
-    match (modifiers, code) {
-        (_, KeyCode::Esc) => ModalOutcome::Close,
-        (KeyModifiers::CONTROL, KeyCode::Char('c')) => ModalOutcome::Close,
-        (m, KeyCode::Char('q')) if !m.contains(KeyModifiers::CONTROL) => ModalOutcome::Close,
-        _ => ModalOutcome::Continue,
-    }
+    let plain = !modifiers.contains(KeyModifiers::CONTROL);
+    let delta: i64 = match (modifiers, code) {
+        (_, KeyCode::Esc) => return ModalOutcome::Close,
+        (KeyModifiers::CONTROL, KeyCode::Char('c')) => return ModalOutcome::Close,
+        (_, KeyCode::Char('q')) if plain => return ModalOutcome::Close,
+        (_, KeyCode::Down) | (KeyModifiers::NONE, KeyCode::Char('j')) => 1,
+        (_, KeyCode::Up) | (KeyModifiers::NONE, KeyCode::Char('k')) => -1,
+        (_, KeyCode::PageDown) | (KeyModifiers::CONTROL, KeyCode::Char('d')) => 10,
+        (_, KeyCode::PageUp) | (KeyModifiers::CONTROL, KeyCode::Char('u')) => -10,
+        (_, KeyCode::Home) | (KeyModifiers::NONE, KeyCode::Char('g')) => i64::MIN / 2,
+        (_, KeyCode::End) | (_, KeyCode::Char('G')) => i64::MAX / 2,
+        _ => return ModalOutcome::Continue,
+    };
+    state.step(delta);
+    ModalOutcome::Continue
 }
 
 /// Hover-tooltip dismissal: explicit-close chords swallow the key

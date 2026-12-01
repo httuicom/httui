@@ -32,7 +32,7 @@ pub const ENV_PICKER: Hints = &[
     ("Enter", "activate"),
     ("Esc/q", "close"),
 ];
-pub const HELP: Hints = &[("Esc/q", "close")];
+pub const HELP: Hints = &[("j/k", "move"), ("g/G", "top/bottom"), ("Esc/q", "close")];
 pub const SETTINGS: Hints = &[
     ("Tab", "section"),
     ("j/k", "move"),

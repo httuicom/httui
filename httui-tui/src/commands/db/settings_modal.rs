@@ -702,9 +702,9 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn close_db_settings_noop_when_other_modal() {
         let (mut app, _d, _v) = app_with_doc("prose\n").await;
-        app.modal = Some(Modal::Help);
+        app.modal = Some(Modal::Help(Default::default()));
         close_db_settings_modal(&mut app);
-        assert!(matches!(app.modal, Some(Modal::Help)));
+        assert!(matches!(app.modal, Some(Modal::Help(_))));
     }
 
     #[tokio::test(flavor = "multi_thread")]

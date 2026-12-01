@@ -34,8 +34,7 @@ pub(crate) use source::{BlockMarks, DocMarks};
 pub type ConnectionNames = HashMap<String, String>;
 
 /// Block chords as the active input profile types them, for the card
-/// hints: vim's fixed `g` chords, or the `[keymap]` bindings of the
-/// standard profile (remaps included).
+/// hints, remaps included.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CardHints {
     pub run: String,
@@ -46,12 +45,12 @@ pub(crate) struct CardHints {
 
 impl CardHints {
     pub(crate) fn for_app(app: &crate::app::App) -> Self {
-        use crate::commands::hints::chord;
+        use crate::input::registry::hints::{first_key, key};
         Self {
-            run: chord(app, "r", "run_block"),
-            history: chord(app, "gh", "open_block_history"),
-            export: chord(app, "gx", "open_export_picker"),
-            settings: chord(app, "gs", "open_settings"),
+            run: key(app, "run_block"),
+            history: key(app, "open_block_history"),
+            export: key(app, "open_export_picker"),
+            settings: first_key(app, &["block_settings", "open_settings"]),
         }
     }
 }

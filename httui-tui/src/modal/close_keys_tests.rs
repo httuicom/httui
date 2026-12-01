@@ -57,7 +57,10 @@ fn q_closes_lists_pages_and_help_like_esc() {
     assert_eq!(emitted(vim_q(&mut picker)), Some(Action::CloseTabPicker));
     let mut log = Modal::GitLogPage(crate::git::GitLogPageState::new(Vec::new()));
     assert_eq!(emitted(vim_q(&mut log)), Some(Action::CloseGitLogPage));
-    assert!(matches!(vim_q(&mut Modal::Help), ModalOutcome::Close));
+    assert!(matches!(
+        vim_q(&mut Modal::Help(Default::default())),
+        ModalOutcome::Close
+    ));
     for editor in [EditorMode::Vim, EditorMode::Standard] {
         let mut settings = Modal::Settings(SettingsPageState::new("/tmp/c.toml".into()));
         let out = press(&mut settings, editor, Mode::Modal, key(Q));

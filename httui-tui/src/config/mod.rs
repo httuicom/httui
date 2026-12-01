@@ -1,7 +1,12 @@
+mod keymap;
+mod write;
+
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 use crate::error::{TuiError, TuiResult};
+
+pub use keymap::KeymapConfig;
 
 /// Persisted user configuration. Mirrors `docs/tui-design.md` §11.2.
 ///
@@ -122,55 +127,6 @@ impl Default for EditorConfig {
     }
 }
 
-/// `[keymap]` — per-action chord overrides for the Standard editing
-/// profile. Keys are action names (the `name` field of
-/// `crate::input::keymap::standard_actions`); values are chord strings
-/// in the `crate::input::keychord` grammar (`"ctrl+c"`, `"shift+up"`,
-/// `"alt+r"`, …).
-///
-/// An action absent from the map uses its built-in default, so a
-/// hand-edited partial `[keymap]` never disables the rest. The
-/// first-run config is written fully populated (`Default`) so users
-/// can see and edit every binding without consulting docs.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct KeymapConfig(std::collections::BTreeMap<String, String>);
-
-impl KeymapConfig {
-    /// The configured chord string for `action_name`, if the user set
-    /// one. `None` means "use the built-in default".
-    pub fn chord_for(&self, action_name: &str) -> Option<&str> {
-        self.0.get(action_name).map(String::as_str)
-    }
-
-    /// Overwrite (or insert) the chord for `action_name`. Used by
-    /// the legacy-default migration in `load_or_init` and by the
-    /// Settings page's rebind flow.
-    pub fn set(&mut self, action_name: &str, chord: String) {
-        self.0.insert(action_name.to_string(), chord);
-    }
-
-    /// Drop the entry for `action_name` so the resolver falls back
-    /// to the built-in default. Used by rename migrations and by
-    /// the Settings page's "Reset to default" action.
-    pub fn remove(&mut self, action_name: &str) {
-        self.0.remove(action_name);
-    }
-}
-
-impl Default for KeymapConfig {
-    /// Fully populated from `standard_actions` so the generated
-    /// config.toml lists every binding with its default.
-    fn default() -> Self {
-        Self(
-            crate::input::keymap::standard_actions()
-                .into_iter()
-                .map(|spec| (spec.name.to_string(), spec.default_chord.to_string()))
-                .collect(),
-        )
-    }
-}
-
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -230,11 +186,6 @@ pub fn log_dir() -> TuiResult<PathBuf> {
     Ok(dir.join("logs"))
 }
 
-/// Serialize a `Config` to its canonical TOML form.
-fn render_config(cfg: &Config) -> TuiResult<String> {
-    toml::to_string_pretty(cfg).map_err(|e| TuiError::Config(format!("serialize config: {e}")))
-}
-
 /// Legacy F-key defaults from tui-V03 keymap fase 2 + the initial input
 /// fix. When upgrading past fase 4, any user whose `[keymap]` still
 /// carries the exact old default gets bumped to the new `Alt+letter`
@@ -292,33 +243,38 @@ pub(crate) fn migrate_legacy_keymap(cfg: &mut Config) {
     }
 }
 
+/// Write `cfg` to `path`, merged into the file already there so the
+/// user's comments and ordering survive (see `write`).
 pub fn save_config(path: &Path, cfg: &Config) -> TuiResult<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(path, render_config(cfg)?)?;
+    let text = match std::fs::read_to_string(path) {
+        Ok(existing) => write::render_merged(&existing, cfg)?,
+        Err(_) => write::render_config(cfg)?,
+    };
+    std::fs::write(path, text)?;
     Ok(())
 }
 
 /// Load config from `path`, creating it with defaults on first run.
 ///
-/// On every load the file is re-written in canonical form: fields
-/// added since it was last saved (e.g. new `[keymap]` actions) appear
-/// with their defaults, so the user never has to consult docs to learn
-/// a binding name. The rewrite is best-effort — a write failure does
-/// not block startup, and it is skipped when the file is already
-/// canonical.
+/// On every load the canonical config is merged back into the file:
+/// fields added since it was last saved (e.g. new `[keymap]` actions)
+/// appear with their defaults, so the user never has to consult docs to
+/// learn a binding name, while comments and ordering are kept. The
+/// rewrite is best-effort — a write failure does not block startup, and
+/// it is skipped when nothing changed.
 ///
 /// `migrate_legacy_keymap` runs between parse and rewrite so legacy
-/// F-key defaults inherited from earlier tui-V03 builds are bumped to
-/// their new `Alt+letter` equivalents in place.
+/// F-key defaults are bumped to their `Alt+letter` equivalents in place.
 pub fn load_or_init(path: &Path) -> TuiResult<Config> {
     if !path.exists() {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
         let cfg = Config::default();
-        std::fs::write(path, render_config(&cfg)?)?;
+        std::fs::write(path, write::render_config(&cfg)?)?;
         return Ok(cfg);
     }
 
@@ -326,9 +282,9 @@ pub fn load_or_init(path: &Path) -> TuiResult<Config> {
     let mut cfg: Config =
         toml::from_str(&raw).map_err(|e| TuiError::Config(format!("parse {path:?}: {e}")))?;
     migrate_legacy_keymap(&mut cfg);
-    if let Ok(canonical) = render_config(&cfg) {
-        if canonical != raw {
-            let _ = std::fs::write(path, canonical);
+    if let Ok(merged) = write::render_merged(&raw, &cfg) {
+        if merged != raw {
+            let _ = std::fs::write(path, merged);
         }
     }
     Ok(cfg)

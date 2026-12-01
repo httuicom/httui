@@ -31,7 +31,7 @@ mod git_panel;
 mod git_panel_form;
 mod git_panel_history;
 mod git_set_upstream_confirm;
-mod help;
+pub mod help;
 mod hover_markdown;
 mod hover_popup;
 pub mod http_response_detail;

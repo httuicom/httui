@@ -937,22 +937,27 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn resolve_pane_key_routes_enter_in_header_key_to_advance() {
-        use crate::input::apply::blocks_view::keys::resolve_pane_key;
+    async fn one_line_cells_advance_instead_of_breaking_the_line() {
         let (mut app, _d, _v) = enter_blocks_on_first_http().await;
         apply_blocks_view(&mut app, Action::BlocksPaneJumpRegion(2));
         apply_blocks_view(&mut app, Action::BlocksTableInsertRow);
-        // Now in EDIT INSERT on a header key. Enter and Tab both advance.
-        assert!(matches!(
-            resolve_pane_key(&app, knone(KeyCode::Enter)),
-            Some(Action::BlocksFieldAdvanceNext)
-        ));
-        assert!(matches!(
-            resolve_pane_key(&app, knone(KeyCode::Tab)),
-            Some(Action::BlocksFieldAdvanceNext)
-        ));
-        // A plain character key still falls through to the engine (None here).
-        assert!(resolve_pane_key(&app, knone(KeyCode::Char('x'))).is_none());
+        let sub = effective_sub_mode(&app);
+        for code in [KeyCode::Enter, KeyCode::Tab] {
+            assert_eq!(
+                resolve_single_line_advance(&app, sub, knone(code)),
+                Some(Action::BlocksFieldAdvanceNext)
+            );
+        }
+        assert!(resolve_single_line_advance(&app, sub, knone(KeyCode::Char('x'))).is_none());
+        let normal = EditSubMode::Normal;
+        assert_eq!(
+            resolve_single_line_advance(&app, normal, knone(KeyCode::Char('o'))),
+            Some(Action::BlocksFieldOpenBelow)
+        );
+        assert_eq!(
+            resolve_single_line_advance(&app, normal, knone(KeyCode::Char('O'))),
+            Some(Action::BlocksFieldOpenAbove)
+        );
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -980,192 +985,161 @@ mod tests {
         KeyEvent::new(code, KeyModifiers::NONE)
     }
 
+    fn with(code: KeyCode, mods: KeyModifiers) -> KeyEvent {
+        KeyEvent::new(code, mods)
+    }
+
+    /// The default binding `key` resolves to in the given BLOCKS layers.
+    fn bound(profile: Profile, layers: &[Ctx], typing: bool, key: KeyEvent) -> Option<Action> {
+        let sit = Situation {
+            layers: layers.iter().map(|c| Layer::Ctx(*c)).collect(),
+            blocks_layers: layers.len(),
+            typing,
+            global_only: false,
+            insert: true,
+        };
+        match Keymap::defaults().lookup(profile, &sit, &[key]) {
+            Some((_, Hit::Exact(a))) => Some(a),
+            _ => None,
+        }
+    }
+
+    use crate::input::registry::keymap::{Hit, Keymap, Layer, Situation};
+    use crate::input::registry::{Ctx, Profile};
+
+    const NAV: &[Ctx] = &[Ctx::NAV];
+    const TABLE: &[Ctx] = &[Ctx::TABLE, Ctx::NAV];
+    const EDIT: &[Ctx] = &[Ctx::EDIT];
+
     #[test]
-    fn nav_keys_map_to_region_and_motion_actions() {
+    fn nav_keys_come_from_the_registry() {
         use Action::*;
-        assert!(matches!(
-            resolve_nav_key(knone(KeyCode::Tab), false, false),
-            Some(BlocksPaneNextRegion)
-        ));
-        assert!(matches!(
-            resolve_nav_key(
-                KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT),
-                false,
-                false
+        let std = Profile::Standard;
+        for (key, want) in [
+            (knone(KeyCode::Tab), BlocksPaneNextRegion),
+            (
+                with(KeyCode::BackTab, KeyModifiers::SHIFT),
+                BlocksPanePrevRegion,
             ),
-            Some(BlocksPanePrevRegion)
-        ));
-        assert!(matches!(
-            resolve_nav_key(knone(KeyCode::Char('2')), false, false),
+            (knone(KeyCode::Char('k')), BlocksPaneRowUp),
+            (knone(KeyCode::Char('j')), BlocksPaneRowDown),
+            (knone(KeyCode::Char('h')), BlocksPaneColLeft),
+            (knone(KeyCode::Char('l')), BlocksPaneColRight),
+            (knone(KeyCode::Up), BlocksPaneRowUp),
+            (knone(KeyCode::Enter), BlocksRegionEnterEdit),
+            (knone(KeyCode::PageDown), BlocksNextBlockMotion),
+            (knone(KeyCode::PageUp), BlocksPrevBlockMotion),
+            (
+                with(KeyCode::Char('s'), KeyModifiers::CONTROL),
+                BlocksSaveDraft,
+            ),
+            (
+                with(KeyCode::Char('t'), KeyModifiers::ALT),
+                BlocksResponseNextTab,
+            ),
+            (
+                with(KeyCode::Char('T'), KeyModifiers::ALT | KeyModifiers::SHIFT),
+                BlocksResponsePrevTab,
+            ),
+        ] {
+            assert_eq!(bound(std, NAV, false, key), Some(want), "{key:?}");
+        }
+        assert_eq!(bound(std, NAV, false, knone(KeyCode::Char('z'))), None);
+        assert_eq!(
+            region_digit(knone(KeyCode::Char('2'))),
             Some(BlocksPaneJumpRegion(2))
-        ));
-        assert!(matches!(
-            resolve_nav_key(knone(KeyCode::Char('k')), false, false),
-            Some(BlocksPaneRowUp)
-        ));
-        assert!(matches!(
-            resolve_nav_key(knone(KeyCode::Char('j')), false, false),
-            Some(BlocksPaneRowDown)
-        ));
-        assert!(matches!(
-            resolve_nav_key(knone(KeyCode::Char('h')), false, false),
-            Some(BlocksPaneColLeft)
-        ));
-        assert!(matches!(
-            resolve_nav_key(knone(KeyCode::Char('l')), false, false),
-            Some(BlocksPaneColRight)
-        ));
-        assert!(matches!(
-            resolve_nav_key(knone(KeyCode::Enter), false, false),
-            Some(BlocksRegionEnterEdit)
-        ));
-        assert!(matches!(
-            resolve_nav_key(knone(KeyCode::PageDown), false, false),
-            Some(BlocksNextBlockMotion)
-        ));
-        assert!(matches!(
-            resolve_nav_key(knone(KeyCode::PageUp), false, false),
-            Some(BlocksPrevBlockMotion)
-        ));
-        assert!(resolve_nav_key(knone(KeyCode::Char('z')), false, false).is_none());
+        );
+        assert_eq!(region_digit(knone(KeyCode::Char('0'))), None);
     }
 
     #[test]
-    fn nav_vim_only_and_headers_table_chords() {
+    fn vim_nav_and_table_keys() {
         use Action::*;
-        assert!(matches!(
-            resolve_nav_key(knone(KeyCode::Char('i')), true, false),
-            Some(BlocksRegionEnterEditInsert)
-        ));
-        assert!(matches!(
-            resolve_nav_key(knone(KeyCode::Char('a')), true, false),
-            Some(BlocksRegionEnterEditInsert)
-        ));
-        assert!(matches!(
-            resolve_nav_key(knone(KeyCode::Char(']')), true, false),
-            Some(BlocksNextBlockMotion)
-        ));
-        assert!(matches!(
-            resolve_nav_key(knone(KeyCode::Char('[')), true, false),
-            Some(BlocksPrevBlockMotion)
-        ));
-        assert!(matches!(
-            resolve_nav_key(knone(KeyCode::Char('o')), false, true),
-            Some(BlocksTableInsertRow)
-        ));
-        assert!(matches!(
-            resolve_nav_key(knone(KeyCode::Insert), false, true),
-            Some(BlocksTableInsertRow)
-        ));
-        assert!(matches!(
-            resolve_nav_key(knone(KeyCode::Char('d')), false, true),
-            Some(BlocksTableDeleteRow)
-        ));
-        assert!(matches!(
-            resolve_nav_key(knone(KeyCode::Delete), false, true),
-            Some(BlocksTableDeleteRow)
-        ));
-        assert!(matches!(
-            resolve_nav_key(knone(KeyCode::Char(' ')), false, true),
-            Some(BlocksTableToggleEnabled)
-        ));
-        assert!(resolve_nav_key(knone(KeyCode::Char(' ')), false, false).is_none());
+        let vim = Profile::Vim;
+        for (c, want) in [
+            ('i', BlocksRegionEnterEditInsert),
+            ('a', BlocksRegionEnterEditInsert),
+            ('o', BlocksRegionEnterEditInsert),
+            (']', BlocksNextBlockMotion),
+            ('[', BlocksPrevBlockMotion),
+        ] {
+            assert_eq!(
+                bound(vim, NAV, false, knone(KeyCode::Char(c))),
+                Some(want),
+                "{c}"
+            );
+        }
+        assert_eq!(
+            bound(Profile::Standard, NAV, false, knone(KeyCode::Char('i'))),
+            None
+        );
+        for (key, want) in [
+            (knone(KeyCode::Char('o')), BlocksTableInsertRow),
+            (knone(KeyCode::Insert), BlocksTableInsertRow),
+            (knone(KeyCode::Char('d')), BlocksTableDeleteRow),
+            (knone(KeyCode::Delete), BlocksTableDeleteRow),
+            (knone(KeyCode::Char(' ')), BlocksTableToggleEnabled),
+        ] {
+            assert_eq!(bound(vim, TABLE, false, key), Some(want), "{key:?}");
+        }
+        assert_eq!(bound(vim, NAV, false, knone(KeyCode::Char(' '))), None);
     }
 
     #[test]
-    fn nav_save_and_response_tab_chords() {
+    fn edit_keys_and_the_escape_rule() {
         use Action::*;
-        assert!(matches!(
-            resolve_nav_key(
-                KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL),
-                false,
-                false
-            ),
-            Some(BlocksSaveDraft)
-        ));
-        assert!(matches!(
-            resolve_nav_key(
-                KeyEvent::new(KeyCode::Char('t'), KeyModifiers::ALT),
-                false,
-                false
-            ),
-            Some(BlocksResponseNextTab)
-        ));
-        assert!(matches!(
-            resolve_nav_key(
-                KeyEvent::new(KeyCode::Char('T'), KeyModifiers::ALT | KeyModifiers::SHIFT),
-                false,
-                false
-            ),
-            Some(BlocksResponsePrevTab)
-        ));
-    }
-
-    #[test]
-    fn edit_key_lifecycle_chords() {
-        use Action::*;
-        assert!(resolve_edit_key(knone(KeyCode::Esc), EditSubMode::Insert, true).is_none());
-        assert!(matches!(
-            resolve_edit_key(knone(KeyCode::Esc), EditSubMode::Normal, true),
+        assert!(edit_escape(knone(KeyCode::Esc), EditSubMode::Insert, true).is_none());
+        assert_eq!(
+            edit_escape(knone(KeyCode::Esc), EditSubMode::Normal, true),
             Some(BlocksRegionCommitEdit)
-        ));
-        assert!(matches!(
-            resolve_edit_key(knone(KeyCode::Esc), EditSubMode::Insert, false),
+        );
+        assert_eq!(
+            edit_escape(knone(KeyCode::Esc), EditSubMode::Insert, false),
             Some(BlocksRegionCommitEdit)
-        ));
-        assert!(matches!(
-            resolve_edit_key(
-                KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
-                EditSubMode::Insert,
-                false
+        );
+        assert!(edit_escape(knone(KeyCode::Char('x')), EditSubMode::Normal, true).is_none());
+        let std = Profile::Standard;
+        for (key, want) in [
+            (
+                with(KeyCode::Char('c'), KeyModifiers::CONTROL),
+                BlocksRegionCancelEdit,
             ),
-            Some(BlocksRegionCancelEdit)
-        ));
-        assert!(matches!(
-            resolve_edit_key(
-                KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL),
-                EditSubMode::Insert,
-                false
+            (
+                with(KeyCode::Char('s'), KeyModifiers::CONTROL),
+                BlocksSaveDraft,
             ),
-            Some(BlocksSaveDraft)
-        ));
-        assert!(matches!(
-            resolve_edit_key(
-                KeyEvent::new(KeyCode::Char('r'), KeyModifiers::ALT),
-                EditSubMode::Insert,
-                false
+            (
+                with(KeyCode::Char('r'), KeyModifiers::ALT),
+                BlocksRunFocused,
             ),
+            (with(KeyCode::Char('.'), KeyModifiers::ALT), BlocksCancelRun),
+        ] {
+            assert_eq!(bound(std, EDIT, true, key), Some(want), "{key:?}");
+        }
+        assert_eq!(bound(std, EDIT, true, knone(KeyCode::Char('x'))), None);
+        let vim = Profile::Vim;
+        assert_eq!(
+            bound(vim, EDIT, false, knone(KeyCode::Char('r'))),
             Some(BlocksRunFocused)
-        ));
-        assert!(matches!(
-            resolve_edit_key(
-                KeyEvent::new(KeyCode::Char('.'), KeyModifiers::ALT),
-                EditSubMode::Insert,
-                false
-            ),
+        );
+        assert_eq!(
+            bound(vim, EDIT, false, knone(KeyCode::Char('.'))),
             Some(BlocksCancelRun)
-        ));
-        assert!(matches!(
-            resolve_edit_key(knone(KeyCode::Char('r')), EditSubMode::Normal, true),
-            Some(BlocksRunFocused)
-        ));
-        assert!(matches!(
-            resolve_edit_key(knone(KeyCode::Char('.')), EditSubMode::Normal, true),
-            Some(BlocksCancelRun)
-        ));
-        assert!(resolve_edit_key(knone(KeyCode::Char('x')), EditSubMode::Insert, false).is_none());
+        );
+        assert_eq!(bound(vim, EDIT, true, knone(KeyCode::Char('r'))), None);
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn resolve_pane_key_nav_modal_guard_and_submode() {
+    async fn blocks_view_situation_and_sub_mode() {
         let (mut app, _d, _v) = enter_blocks_on_first_http().await;
-        assert!(matches!(
-            resolve_pane_key(&app, knone(KeyCode::Tab)),
-            Some(Action::BlocksPaneNextRegion)
-        ));
+        app.vim.mode = Mode::Normal;
+        let sit = crate::input::registry::runtime::situation(&app);
+        assert_eq!(sit.layers.last(), Some(&Layer::Ctx(Ctx::EDITOR)));
+        assert!(sit.blocks_layers >= 1);
         assert_eq!(effective_sub_mode(&app), EditSubMode::Insert);
-        app.modal = Some(Modal::Help);
-        assert!(resolve_pane_key(&app, knone(KeyCode::Tab)).is_none());
+        app.config.editor.mode = EditorMode::Vim;
+        app.vim.mode = Mode::Normal;
+        assert_eq!(effective_sub_mode(&app), EditSubMode::Normal);
     }
 
     async fn app_with_mixed_blocks() -> (App, TempDir, TempDir) {

@@ -103,17 +103,19 @@ async fn blocks_view_cycles_the_selected_block() {
 #[test]
 fn vim_g_parens_map_to_result_set_actions() {
     use crate::input::action::Action;
+    use crate::input::registry::keymap::{Hit, Keymap, Layer, Situation};
+    use crate::input::registry::{Ctx, Profile};
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-    let mut vim = crate::vim::VimState::new();
     let key = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
-    crate::input::parser::normal::parse_normal(&mut vim, key('g'));
-    assert_eq!(
-        crate::input::parser::normal::parse_normal(&mut vim, key(')')),
-        Action::ResultSetNext
-    );
-    crate::input::parser::normal::parse_normal(&mut vim, key('g'));
-    assert_eq!(
-        crate::input::parser::normal::parse_normal(&mut vim, key('(')),
-        Action::ResultSetPrev
-    );
+    let sit = Situation {
+        layers: vec![Layer::Ctx(Ctx::EDITOR)],
+        blocks_layers: 0,
+        typing: false,
+        global_only: false,
+        insert: false,
+    };
+    let km = Keymap::defaults();
+    let hit = |c| km.lookup(Profile::Vim, &sit, &[key('g'), key(c)]);
+    assert_eq!(hit(')'), Some((0, Hit::Exact(Action::ResultSetNext))));
+    assert_eq!(hit('('), Some((0, Hit::Exact(Action::ResultSetPrev))));
 }

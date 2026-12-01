@@ -107,8 +107,7 @@ pub fn parse_tree_prompt(key: KeyEvent) -> Action {
 /// - `Enter` or `l` opens a file or expands a folder
 /// - `h` collapses
 /// - `R` refreshes
-/// - `Tab` returns focus to the editor (sidebar stays visible)
-/// - `Esc` or `Ctrl+E` does the same
+/// - `Esc` / `Ctrl+C` return focus to the editor (sidebar stays visible)
 pub fn parse_tree(key: KeyEvent) -> Action {
     let KeyEvent {
         code, modifiers, ..
@@ -116,8 +115,6 @@ pub fn parse_tree(key: KeyEvent) -> Action {
     match (modifiers, code) {
         (_, KeyCode::Esc) => Action::FocusSwap,
         (KeyModifiers::CONTROL, KeyCode::Char('c')) => Action::FocusSwap,
-        (KeyModifiers::CONTROL, KeyCode::Char('e')) => Action::TreeToggle,
-        (_, KeyCode::Tab) => Action::FocusSwap,
         (_, KeyCode::Char('j')) | (_, KeyCode::Down) => Action::TreeSelectNext,
         (_, KeyCode::Char('k')) | (_, KeyCode::Up) => Action::TreeSelectPrev,
         (_, KeyCode::Char('G')) => Action::TreeSelectLast,
@@ -357,8 +354,8 @@ mod tests {
         let cases = [
             (k(KeyCode::Esc), Action::FocusSwap),
             (ctrl('c'), Action::FocusSwap),
-            (ctrl('e'), Action::TreeToggle),
-            (k(KeyCode::Tab), Action::FocusSwap),
+            (ctrl('e'), Action::Noop),
+            (k(KeyCode::Tab), Action::Noop),
             (k(KeyCode::Down), Action::TreeSelectNext),
             (k(KeyCode::Up), Action::TreeSelectPrev),
             (

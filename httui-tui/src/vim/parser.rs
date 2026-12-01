@@ -222,12 +222,11 @@ mod tests {
     }
 
     #[test]
-    fn r_in_normal_emits_run_block() {
+    fn r_in_normal_is_the_run_binding_and_the_grammar_swallows_r_char() {
+        assert_eq!(registry(&[key(KeyCode::Char('r'))]), Some(Action::RunBlock));
         let mut s = VimState::new();
-        assert_eq!(
-            parse_normal(&mut s, key(KeyCode::Char('r'))),
-            Action::RunBlock
-        );
+        assert_eq!(parse_normal(&mut s, key(KeyCode::Char('r'))), Action::Noop);
+        assert_eq!(parse_normal(&mut s, key(KeyCode::Char('x'))), Action::Noop);
     }
 
     #[test]
@@ -359,73 +358,45 @@ mod tests {
         assert_eq!(parse_visual(&mut s, key(KeyCode::Esc)), Action::ExitVisual);
     }
 
-    #[test]
-    fn ctrl_w_v_splits_vertical() {
-        let mut s = VimState::new();
-        // First `Ctrl+W` arms the prefix without emitting an action.
-        assert_eq!(
-            parse_normal(&mut s, key_ctrl(KeyCode::Char('w'))),
-            Action::Noop
-        );
-        assert!(s.pending_window);
-        // The suffix resolves to a window command and clears the flag.
-        assert_eq!(
-            parse_normal(&mut s, key(KeyCode::Char('v'))),
-            Action::Window(WindowCmd::SplitVertical)
-        );
-        assert!(!s.pending_window);
-    }
-
-    #[test]
-    fn ctrl_w_hjkl_focus_moves() {
-        for (suffix, expected) in [
-            ('h', WindowCmd::FocusLeft),
-            ('l', WindowCmd::FocusRight),
-            ('k', WindowCmd::FocusUp),
-            ('j', WindowCmd::FocusDown),
-        ] {
-            let mut s = VimState::new();
-            parse_normal(&mut s, key_ctrl(KeyCode::Char('w')));
-            assert_eq!(
-                parse_normal(&mut s, key(KeyCode::Char(suffix))),
-                Action::Window(expected),
-            );
+    /// What the default vim keymap does with `keys` in NORMAL mode.
+    fn registry(keys: &[KeyEvent]) -> Option<Action> {
+        use crate::input::registry::keymap::{Hit, Keymap, Layer, Situation};
+        use crate::input::registry::{Ctx, Profile};
+        let sit = Situation {
+            layers: vec![Layer::Ctx(Ctx::EDITOR)],
+            blocks_layers: 0,
+            typing: false,
+            global_only: false,
+            insert: false,
+        };
+        match Keymap::defaults().lookup(Profile::Vim, &sit, keys) {
+            Some((_, Hit::Exact(a))) => Some(a),
+            _ => None,
         }
     }
 
     #[test]
-    fn ctrl_w_close_alias_q() {
+    fn ctrl_w_window_commands_are_registry_sequences() {
+        let w = key_ctrl(KeyCode::Char('w'));
+        for (suffix, expected) in [
+            (key(KeyCode::Char('v')), WindowCmd::SplitVertical),
+            (key(KeyCode::Char('s')), WindowCmd::SplitHorizontal),
+            (key(KeyCode::Char('h')), WindowCmd::FocusLeft),
+            (key(KeyCode::Char('l')), WindowCmd::FocusRight),
+            (key(KeyCode::Char('k')), WindowCmd::FocusUp),
+            (key(KeyCode::Char('j')), WindowCmd::FocusDown),
+            (key(KeyCode::Char('q')), WindowCmd::Close),
+            (key(KeyCode::Char('c')), WindowCmd::Close),
+            (key(KeyCode::Char('w')), WindowCmd::Cycle),
+            (key_ctrl(KeyCode::Char('w')), WindowCmd::Cycle),
+            (key(KeyCode::Char('=')), WindowCmd::Equalize),
+        ] {
+            assert_eq!(registry(&[w, suffix]), Some(Action::Window(expected)));
+        }
+        assert_eq!(registry(&[w, key(KeyCode::Char('z'))]), None);
+        // The grammar no longer claims Ctrl+W.
         let mut s = VimState::new();
-        parse_normal(&mut s, key_ctrl(KeyCode::Char('w')));
-        assert_eq!(
-            parse_normal(&mut s, key(KeyCode::Char('q'))),
-            Action::Window(WindowCmd::Close)
-        );
-        let mut s = VimState::new();
-        parse_normal(&mut s, key_ctrl(KeyCode::Char('w')));
-        assert_eq!(
-            parse_normal(&mut s, key(KeyCode::Char('c'))),
-            Action::Window(WindowCmd::Close)
-        );
-    }
-
-    #[test]
-    fn ctrl_w_ctrl_w_cycles() {
-        let mut s = VimState::new();
-        parse_normal(&mut s, key_ctrl(KeyCode::Char('w')));
-        assert_eq!(
-            parse_normal(&mut s, key_ctrl(KeyCode::Char('w'))),
-            Action::Window(WindowCmd::Cycle)
-        );
-    }
-
-    #[test]
-    fn ctrl_w_unknown_suffix_clears_prefix() {
-        let mut s = VimState::new();
-        parse_normal(&mut s, key_ctrl(KeyCode::Char('w')));
-        assert_eq!(parse_normal(&mut s, key(KeyCode::Char('z'))), Action::Noop);
-        assert!(!s.pending_window);
-        // After cancellation, normal motions resume immediately.
+        assert_eq!(parse_normal(&mut s, w), Action::Noop);
         assert_eq!(
             parse_normal(&mut s, key(KeyCode::Char('h'))),
             Action::Motion(Motion::Left, 1)
@@ -533,27 +504,18 @@ mod tests {
 
     #[test]
     fn ctrl_x_explains_focused_block() {
-        // `<C-x>` is wired to EXPLAIN against the DB block at the
-        // cursor. Plain `x` stays bound to delete-right (covered
-        // above) — only the CONTROL modifier changes the action.
-        // Replaces the old `:explain` ex command (per project
-        // directive: keymap > ex command).
-        let mut s = VimState::new();
         assert_eq!(
-            parse_normal(&mut s, key_ctrl(KeyCode::Char('x'))),
-            Action::ExplainBlock
+            registry(&[key_ctrl(KeyCode::Char('x'))]),
+            Some(Action::ExplainBlock)
         );
     }
 
     #[test]
     fn ctrl_f_opens_content_search() {
-        // <C-f> — global Find content. Bound on the normal-mode
-        // shortcut layer (not via g-prefix) because it competes
-        // with Quick-Open's <C-p> as a top-level finder.
-        use crossterm::event::{KeyEvent, KeyModifiers};
-        let mut s = VimState::new();
-        let key = KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL);
-        assert_eq!(parse_normal(&mut s, key), Action::OpenContentSearch);
+        assert_eq!(
+            registry(&[key_ctrl(KeyCode::Char('f'))]),
+            Some(Action::OpenContentSearch)
+        );
     }
 
     #[test]
@@ -620,67 +582,39 @@ mod tests {
 
     #[test]
     fn ctrl_shift_c_copies_as_curl() {
-        // <C-S-c> express path — bypasses the gx picker. Both the
-        // SHIFT-folded encoding (CTRL+SHIFT+'C') and the bare
-        // CTRL+'C' fallback some terminals send map to CopyAsCurl.
-        // A plain CTRL+'c' (lowercase) is NOT this chord — that
-        // stays as the cancel intercept at dispatch top-level.
         use crossterm::event::{KeyEvent, KeyModifiers};
-        let mut s = VimState::new();
         let shift_folded = KeyEvent::new(
             KeyCode::Char('C'),
             KeyModifiers::CONTROL | KeyModifiers::SHIFT,
         );
-        assert_eq!(parse_normal(&mut s, shift_folded), Action::CopyAsCurl);
-
-        let mut s = VimState::new();
+        assert_eq!(registry(&[shift_folded]), Some(Action::CopyAsCurl));
         let bare_upper = KeyEvent::new(KeyCode::Char('C'), KeyModifiers::CONTROL);
-        assert_eq!(parse_normal(&mut s, bare_upper), Action::CopyAsCurl);
-
-        // Plain <C-c> (lowercase) is reserved for cancel semantics
-        // at the dispatch level — must NOT route to CopyAsCurl.
-        let mut s = VimState::new();
+        assert_eq!(registry(&[bare_upper]), Some(Action::CopyAsCurl));
         let cancel = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
-        assert_ne!(parse_normal(&mut s, cancel), Action::CopyAsCurl);
+        assert_ne!(registry(&[cancel]), Some(Action::CopyAsCurl));
     }
 
     #[test]
     fn gh_opens_block_history() {
-        // `gh` chord — sibling of gd/ga/gx/gs. Read-only modal that
-        // lists the focused HTTP block's recent runs. Validation
-        // (HTTP-only + aliased + has-rows) is in the dispatch
-        // handler, not the parser.
-        let mut s = VimState::new();
-        assert_eq!(parse_normal(&mut s, key(KeyCode::Char('g'))), Action::Noop);
         assert_eq!(
-            parse_normal(&mut s, key(KeyCode::Char('h'))),
-            Action::OpenBlockHistory
+            registry(&[key(KeyCode::Char('g')), key(KeyCode::Char('h'))]),
+            Some(Action::OpenBlockHistory)
         );
     }
 
     #[test]
     fn gx_opens_export_picker() {
-        // `gx` chord — sibling of `gd` (display) and `ga` (alias).
-        // Sidesteps `<C-x>` (already bound to ExplainBlock) and `y`
-        // (yank chord prefix). Same `pending_g` plumbing.
-        let mut s = VimState::new();
-        assert_eq!(parse_normal(&mut s, key(KeyCode::Char('g'))), Action::Noop);
         assert_eq!(
-            parse_normal(&mut s, key(KeyCode::Char('x'))),
-            Action::OpenDbExportPicker
+            registry(&[key(KeyCode::Char('g')), key(KeyCode::Char('x'))]),
+            Some(Action::OpenDbExportPicker)
         );
     }
 
     #[test]
     fn gs_opens_settings_modal() {
-        // `gs` chord — sibling of gd/ga/gx. Stays in the g-prefix
-        // family per the chord-constraints memory; one chord opens
-        // a multi-input modal instead of one chord per field.
-        let mut s = VimState::new();
-        assert_eq!(parse_normal(&mut s, key(KeyCode::Char('g'))), Action::Noop);
         assert_eq!(
-            parse_normal(&mut s, key(KeyCode::Char('s'))),
-            Action::OpenDbSettingsModal
+            registry(&[key(KeyCode::Char('g')), key(KeyCode::Char('s'))]),
+            Some(Action::OpenDbSettingsModal)
         );
     }
 
@@ -1048,10 +982,9 @@ mod tests {
 
     #[test]
     fn ctrl_p_enters_quick_open() {
-        let mut s = VimState::new();
         assert_eq!(
-            parse_normal(&mut s, key_ctrl(KeyCode::Char('p'))),
-            Action::EnterQuickOpen
+            registry(&[key_ctrl(KeyCode::Char('p'))]),
+            Some(Action::EnterQuickOpen)
         );
     }
 
@@ -1069,17 +1002,15 @@ mod tests {
 
     #[test]
     fn ctrl_e_toggles_tree() {
-        let mut s = VimState::new();
         assert_eq!(
-            parse_normal(&mut s, key_ctrl(KeyCode::Char('e'))),
-            Action::TreeToggle
+            registry(&[key_ctrl(KeyCode::Char('e'))]),
+            Some(Action::TreeToggle)
         );
     }
 
     #[test]
-    fn tab_emits_focus_swap() {
-        let mut s = VimState::new();
-        assert_eq!(parse_normal(&mut s, key(KeyCode::Tab)), Action::FocusSwap);
+    fn tab_emits_tab_next() {
+        assert_eq!(registry(&[key(KeyCode::Tab)]), Some(Action::TabNext));
     }
 
     #[test]
@@ -1092,9 +1023,7 @@ mod tests {
         assert_eq!(parse_tree(key(KeyCode::Char('l'))), Action::TreeActivate);
         assert_eq!(parse_tree(key(KeyCode::Char('h'))), Action::TreeCollapse);
         assert_eq!(parse_tree(key(KeyCode::Char('R'))), Action::TreeRefresh);
-        assert_eq!(parse_tree(key(KeyCode::Tab)), Action::FocusSwap);
         assert_eq!(parse_tree(key(KeyCode::Esc)), Action::FocusSwap);
-        assert_eq!(parse_tree(key_ctrl(KeyCode::Char('e'))), Action::TreeToggle);
     }
 
     #[test]
@@ -1109,33 +1038,25 @@ mod tests {
 
     #[test]
     fn gt_emits_tab_next() {
-        let mut s = VimState::new();
-        parse_normal(&mut s, key(KeyCode::Char('g')));
         assert_eq!(
-            parse_normal(&mut s, key(KeyCode::Char('t'))),
-            Action::TabNext
+            registry(&[key(KeyCode::Char('g')), key(KeyCode::Char('t'))]),
+            Some(Action::TabNext)
         );
     }
 
     #[test]
     fn capital_gt_emits_tab_prev() {
-        let mut s = VimState::new();
-        parse_normal(&mut s, key(KeyCode::Char('g')));
         assert_eq!(
-            parse_normal(&mut s, key(KeyCode::Char('T'))),
-            Action::TabPrev
+            registry(&[key(KeyCode::Char('g')), key(KeyCode::Char('T'))]),
+            Some(Action::TabPrev)
         );
     }
 
     #[test]
-    fn count_gt_jumps_to_tab() {
+    fn count_before_g_stays_with_the_grammar() {
         let mut s = VimState::new();
         parse_normal(&mut s, key(KeyCode::Char('3')));
-        parse_normal(&mut s, key(KeyCode::Char('g')));
-        assert_eq!(
-            parse_normal(&mut s, key(KeyCode::Char('t'))),
-            Action::TabGoto(3)
-        );
+        assert_eq!(s.pending_count, Some(3));
     }
 
     #[test]
@@ -1200,9 +1121,10 @@ mod tests {
 
     #[test]
     fn enter_in_normal_opens_db_row_detail() {
-        let mut s = VimState::new();
-        let action = parse_normal(&mut s, key(KeyCode::Enter));
-        assert!(matches!(action, Action::OpenDbRowDetail));
+        assert_eq!(
+            registry(&[key(KeyCode::Enter)]),
+            Some(Action::OpenDbRowDetail)
+        );
     }
 
     #[test]

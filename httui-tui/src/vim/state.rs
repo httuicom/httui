@@ -54,12 +54,13 @@ pub struct VimState {
     /// new search executes.
     pub search_highlight: bool,
     pub unnamed: Register,
-    /// `Ctrl+W` was just seen and we're waiting for the window-command
-    /// suffix (`v`/`s`/`h`/`j`/`k`/`l`/`c`/`w`/`=` …).
-    pub pending_window: bool,
     /// `z` was just seen and we're waiting for the second key in a
     /// `zz` / `zt` / `zb` chord (cursor placement in viewport).
     pub pending_z: bool,
+    /// A command that takes one argument key httui does not implement
+    /// (`"{reg}`, `q{reg}`, `m{mark}`, `r{char}`, …) was seen; the next
+    /// key is swallowed so it never runs as a command of its own.
+    pub pending_arg: bool,
     /// Anchor cursor for [`Mode::Visual`] / [`Mode::VisualLine`] — the
     /// fixed end of the selection. The moving end is the document
     /// cursor itself. `None` outside visual modes.
@@ -101,8 +102,8 @@ impl VimState {
             last_search_forward: true,
             search_highlight: true,
             unnamed: Register::empty(),
-            pending_window: false,
             pending_z: false,
+            pending_arg: false,
             visual_anchor: None,
             visual_origin_mode: None,
             last_visual: None,
@@ -171,8 +172,8 @@ impl VimState {
         self.pending_operator = None;
         self.pending_textobj_inner = None;
         self.pending_find_kind = None;
-        self.pending_window = false;
         self.pending_z = false;
+        self.pending_arg = false;
         // `last_find` intentionally persists across resets — `;` and `,`
         // can repeat a find from any subsequent normal-mode state.
     }

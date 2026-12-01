@@ -167,8 +167,10 @@ pub(super) fn render_modals(
     // Help modal — opened by `g?`. Stateless overlay listing the
     // chord vocabulary grouped by section. Painted last so it
     // floats above any other modal that might still be on screen.
-    if matches!(app.modal, Some(crate::modal::Modal::Help)) {
-        help::render(frame, editor_area, app.config.editor.mode);
+    if let Some(crate::modal::Modal::Help(state)) = app.modal.as_ref() {
+        let profile = crate::input::registry::Profile::from(app.config.editor.mode);
+        let key = crate::input::registry::hints::key(app, "open_help");
+        help::render(frame, editor_area, state, &app.keymap, profile, &key);
     }
 
     // Hover from the language server, under the caret inside the
