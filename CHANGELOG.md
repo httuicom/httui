@@ -7,7 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Post-0.4.15 work lands here.
+### Added
+
+- **TUI**: every command is listed and remappable from one table. Settings › Keymaps shows each action by name, grouped by category, with its Standard and Vim keys side by side, a `/` search, and a detail line with the description, the exact config line, the default and any conflict; Enter records a new key (a sequence such as `g s` for Vim), `a` adds an alternate, `d` removes, `r` resets, and conflicting keys are refused. Vim's app commands (`g s`, `g h`, `g x`, `K`, BLOCKS keys, tabs and panes…) are now remappable through a new `[keymap.vim]` table in config.toml (a string or a list of alternates, keys separated by spaces); `[keymap]` keeps the Standard keys as before. The vim grammar (motions, operators, text objects) and dialog keys stay built in but are listed. The help (`g?`) and on-screen hints show your keys. Settings writes config.toml in place, keeping your comments and order.
+
+### Changed
+
+- **TUI**: in vim, a key or sequence that matches nothing does nothing and clears the pending count or operator — it used to run whatever its last key meant (`guu` undid twice, an unknown `g` chord ran its second key). `Ctrl` and `Alt` must match exactly (`Ctrl-A` no longer acts as `a`).
+- **TUI**: in Standard mode `Ctrl-E` no longer closes the file tree (`Ctrl-B` toggles it), and a capital `R` no longer runs a block in BLOCKS view.
 
 ## [0.4.15] - 2026-11-30
 
