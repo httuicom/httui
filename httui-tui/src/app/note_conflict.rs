@@ -46,11 +46,8 @@ impl App {
         }
         self.modal = Some(Modal::ConfirmPrompt(ConfirmPromptState {
             title: "File changed on disk".into(),
-            body: format!(
-                "{} changed on disk while you have unsaved edits. \
-                 y reloads it and drops your edits; n keeps them, and saving overwrites the file.",
-                rel.display()
-            ),
+            // One line: the prompt doesn't wrap. `n` keeps the edits.
+            body: format!("Reload {} and drop your unsaved edits?", rel.display()),
             on_confirm: Action::ReloadNoteDiscardingEdits,
             on_cancel: Action::KeepNoteEdits,
             payload: ConfirmPayload::NoteConflict,
