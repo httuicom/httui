@@ -251,6 +251,36 @@ async fn without_a_ready_server_no_popup_and_one_hint_on_request() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn standard_ctrl_space_lists_the_slot_before_anything_is_typed() {
+    let src = "__sql__\n\n```db-postgres alias=q\nSELECT \n```\n";
+    let mut h = Harness::ready(&[("note.md", src)]).await;
+    assert_eq!(h.app.config.editor.mode, EditorMode::Standard);
+    cursor_after(&mut h.app, "SELECT ");
+    press(&mut h.app, KeyCode::Char(' '), KeyModifiers::CONTROL);
+    popup_open(&mut h).await;
+    let popup = h.app.completion_popup().unwrap();
+    assert_eq!(popup.prefix, "");
+    assert!(popup_labels(&h.app).contains(&"settings".to_string()));
+    assert!(source(&h.app).contains("\nSELECT \n"), "nothing typed");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_standard_trigger_follows_its_keymap_binding() {
+    let src = "__sql__\n\n```db-postgres alias=q\nSELECT \n```\n";
+    let mut h = Harness::ready(&[("note.md", src)]).await;
+    h.app
+        .config
+        .keymap
+        .set("trigger_completion", "alt+c".into());
+    h.app.standard_keymap = crate::input::keymap::resolve_standard_keymap(&h.app.config.keymap);
+    cursor_after(&mut h.app, "SELECT ");
+    press(&mut h.app, KeyCode::Char(' '), KeyModifiers::CONTROL);
+    assert!(h.app.completion_popup().is_none(), "the old chord is free");
+    press(&mut h.app, KeyCode::Char('c'), KeyModifiers::ALT);
+    popup_open(&mut h).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_db_block_loads_its_schema_and_a_loaded_schema_refreshes_the_server() {
     let src = "__sql__\n\n```db-postgres alias=q connection=pg\nSELECT s\n```\n";
     let mut h = Harness::ready(&[("note.md", src)]).await;

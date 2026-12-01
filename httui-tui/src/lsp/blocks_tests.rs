@@ -172,6 +172,21 @@ async fn a_db_query_completes_sql_from_the_server() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn standard_ctrl_space_in_an_open_field_asks_without_typing() {
+    let mut h = ready_on(SQL_NOTE, "q", 1).await;
+    assert_eq!(
+        h.app.config.editor.mode,
+        crate::config::EditorMode::Standard
+    );
+    press(&mut h.app, KeyCode::Enter, KeyModifiers::NONE);
+    press(&mut h.app, KeyCode::Char(' '), KeyModifiers::CONTROL);
+    h.pump_until(|app| app.completion_popup().is_some()).await;
+    assert_eq!(h.app.completion_popup().unwrap().prefix, "se");
+    assert!(popup_labels(&h.app).contains(&"settings".to_string()));
+    assert_eq!(field_text(&h.app), "SELECT se", "the chord typed nothing");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_reply_for_a_caret_that_moved_opens_nothing() {
     let mut h = ready_on(REFS_NOTE, "me", 1).await;
     press(&mut h.app, KeyCode::Enter, KeyModifiers::NONE);

@@ -195,7 +195,8 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
         | Action::Paste(..) => {
             crate::input::apply::operator::apply_operator(app, action, recording)
         }
-        Action::CompletionNext
+        Action::TriggerCompletion
+        | Action::CompletionNext
         | Action::CompletionPrev
         | Action::CompletionAccept
         | Action::CompletionDismiss

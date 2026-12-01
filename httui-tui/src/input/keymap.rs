@@ -102,6 +102,11 @@ pub fn standard_actions() -> Vec<ActionSpec> {
         spec("insert_newline", "enter", Action::InsertNewline),
         spec("delete_back", "backspace", Action::DeleteBackwardStandard),
         spec("delete_forward", "delete", Action::DeleteForward),
+        spec(
+            "trigger_completion",
+            "ctrl+space",
+            Action::TriggerCompletion,
+        ),
         // Clipboard.
         spec("copy", "ctrl+c", Action::Copy),
         spec("cut", "ctrl+x", Action::Cut),
@@ -375,6 +380,17 @@ mod tests {
         assert_eq!(
             lookup(&keymap, ev(KeyCode::Up, KeyModifiers::SHIFT)),
             Some(Action::SelectExtend(Motion::Up)),
+        );
+    }
+
+    #[test]
+    fn ctrl_space_triggers_completion_and_is_not_global() {
+        let keymap = resolve_standard_keymap(&KeymapConfig::default());
+        let action = lookup(&keymap, ev(KeyCode::Char(' '), KeyModifiers::CONTROL));
+        assert_eq!(action, Some(Action::TriggerCompletion));
+        assert!(
+            !is_editor_global_shortcut(Action::TriggerCompletion),
+            "vim keeps its own insert-mode trigger"
         );
     }
 

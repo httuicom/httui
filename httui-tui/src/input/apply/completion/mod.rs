@@ -171,6 +171,7 @@ pub(crate) fn apply_completion_accept(app: &mut App) {
 /// so the `unreachable!` is a compile-time-backed invariant.
 pub(crate) fn apply_completion(app: &mut App, action: Action, _recording: bool) {
     match action {
+        Action::TriggerCompletion => force_open_completion_popup(app),
         Action::CompletionNext => apply_completion_next(app),
         Action::CompletionPrev => apply_completion_prev(app),
         Action::CompletionAccept => apply_completion_accept(app),

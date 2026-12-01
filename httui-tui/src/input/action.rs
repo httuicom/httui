@@ -464,5 +464,8 @@ pub enum Action {
     /// the language server's in DOC view, the `{{ref}}` preview of the
     /// field being edited in BLOCKS view.
     ShowRefPreview,
+    /// `Ctrl+Space`: open the completion popup for the slot under the
+    /// cursor even before any of the word is typed.
+    TriggerCompletion,
     Noop,
 }
