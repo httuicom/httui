@@ -25,6 +25,11 @@ pub enum ExCmd {
         path: String,
         force: bool,
     },
+    /// `:e` / `:e!` with no path: reload the current file from disk;
+    /// `!` discards unsaved edits.
+    Reload {
+        force: bool,
+    },
     /// `:noh` / `:nohlsearch` — clear the active search highlight.
     NoHighlight,
     /// `:%s/pattern/replacement[/]` — global, literal substitution
@@ -96,12 +101,7 @@ pub fn parse(buf: &str) -> Result<ExCmd, ParseError> {
 
     if matches!(head_no_bang, "e" | "edit") {
         if args.is_empty() {
-            // `:e` / `:edit` with no arg — reloading the current buffer
-            // is a vim convenience we don't support yet, so flag it as
-            // a missing argument.
-            return Err(ParseError::MissingArg(
-                if force { "e!" } else { "e" }.into(),
-            ));
+            return Ok(ExCmd::Reload { force });
         }
         return Ok(ExCmd::Edit {
             path: args.to_string(),
@@ -123,9 +123,6 @@ pub fn parse(buf: &str) -> Result<ExCmd, ParseError> {
 pub enum ParseError {
     Empty,
     Unknown(String),
-    /// Command recognized but its required argument is missing
-    /// (`:e` with no path, etc.).
-    MissingArg(String),
 }
 
 /// Parse the body of `:%s/<rest>` (the `%s/` prefix has been
@@ -221,6 +218,10 @@ pub fn execute(app: &mut App, cmd: ExCmd) -> ExResult {
             Ok(msg) => ExResult::Ok(msg),
             Err(msg) => ExResult::Err(msg),
         },
+        ExCmd::Reload { force } => match app.reload_document(force) {
+            Ok(msg) => ExResult::Ok(msg),
+            Err(msg) => ExResult::Err(msg),
+        },
         ExCmd::NoHighlight => {
             // Hide matches without losing the pattern — `n`/`N` keep
             // navigating; the next `/`-search re-arms `search_highlight`.
@@ -274,7 +275,8 @@ fn apply_substitute(app: &mut App, pattern: String, replacement: String) -> ExRe
     // an alias used in `{{alias.response.x}}` refs is reflected by the
     // dependency-resolution layer on the next run.
     match crate::buffer::Document::from_markdown(&after) {
-        Ok(new_doc) => {
+        Ok(mut new_doc) => {
+            new_doc.inherit_disk_text(doc);
             *doc = new_doc;
             // Mark dirty explicitly — `from_markdown` builds a clean
             // doc, but the in-memory state now diverges from disk
@@ -293,9 +295,6 @@ pub fn run(app: &mut App, buf: &str) -> ExResult {
         Ok(cmd) => execute(app, cmd),
         Err(ParseError::Empty) => ExResult::Empty,
         Err(ParseError::Unknown(s)) => ExResult::Unknown(s),
-        Err(ParseError::MissingArg(cmd)) => {
-            ExResult::Err(format!("E471: Argument required for :{cmd}"))
-        }
     }
 }
 
@@ -473,19 +472,10 @@ mod tests {
     }
 
     #[test]
-    fn parse_edit_missing_arg() {
-        match parse("e") {
-            Err(ParseError::MissingArg(s)) => assert_eq!(s, "e"),
-            other => panic!("expected missing arg, got {other:?}"),
-        }
-        match parse("e!") {
-            Err(ParseError::MissingArg(s)) => assert_eq!(s, "e!"),
-            other => panic!("expected missing arg, got {other:?}"),
-        }
-        match parse("edit") {
-            Err(ParseError::MissingArg(s)) => assert_eq!(s, "e"),
-            other => panic!("expected missing arg, got {other:?}"),
-        }
+    fn parse_bare_edit_is_a_reload() {
+        assert_eq!(parse("e"), Ok(ExCmd::Reload { force: false }));
+        assert_eq!(parse("e!"), Ok(ExCmd::Reload { force: true }));
+        assert_eq!(parse("edit"), Ok(ExCmd::Reload { force: false }));
     }
 
     #[test]

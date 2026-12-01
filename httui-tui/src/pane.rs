@@ -151,6 +151,12 @@ impl Pane {
         // construction since serialization is lossless.
         let document = self.document.as_ref().and_then(|src| {
             let mut new_doc = Document::from_markdown(&src.to_markdown()).ok()?;
+            // A split of an unsaved buffer holds that unsaved text: it
+            // must read dirty, or it would count as stale and reload.
+            new_doc.inherit_disk_text(src);
+            if src.is_dirty() {
+                new_doc.mark_dirty();
+            }
             let original_blocks: Vec<(
                 crate::buffer::block::ExecutionState,
                 Option<serde_json::Value>,

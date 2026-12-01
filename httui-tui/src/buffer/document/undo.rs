@@ -15,6 +15,13 @@ use crate::vim::undo::Snapshot;
 
 use super::Document;
 
+fn text_hash(text: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut h);
+    h.finish()
+}
+
 impl Document {
     /// Capture the current state onto the undo past stack. Called by
     /// the dispatch layer immediately before any undoable command —
@@ -67,6 +74,24 @@ impl Document {
     pub fn mark_clean(&mut self) {
         self.settle_revision();
         self.undo.mark_saved();
+    }
+
+    /// Record that this buffer matches the file text `disk`.
+    pub fn note_disk_text(&mut self, disk: &str) {
+        self.disk_hash = Some(text_hash(disk));
+    }
+
+    /// Whether the file now reads `disk` while this buffer was loaded
+    /// from, or saved as, something else. `false` when the buffer
+    /// never matched a file (built from a string), since there is no
+    /// baseline to compare with.
+    pub fn disk_changed(&self, disk: &str) -> bool {
+        self.disk_hash.is_some_and(|h| h != text_hash(disk))
+    }
+
+    /// Carry `other`'s file baseline over to a buffer rebuilt from it.
+    pub fn inherit_disk_text(&mut self, other: &Document) {
+        self.disk_hash = other.disk_hash;
     }
 
     /// Force the dirty flag to `true`. Used by edits that swap the
@@ -242,6 +267,20 @@ mod tests {
         assert!(d.is_dirty());
         d.mark_clean();
         assert!(!d.is_dirty());
+    }
+
+    #[test]
+    fn disk_changed_compares_against_the_last_matched_text() {
+        let mut d = doc();
+        // Built from a string: no baseline, so never "changed".
+        assert!(!d.disk_changed("anything"));
+        d.note_disk_text(NOTE);
+        assert!(!d.disk_changed(NOTE));
+        assert!(d.disk_changed("rewritten"));
+        let mut rebuilt = doc();
+        rebuilt.inherit_disk_text(&d);
+        assert!(rebuilt.disk_changed("rewritten"));
+        assert!(!rebuilt.disk_changed(NOTE));
     }
 
     #[test]

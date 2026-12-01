@@ -12,8 +12,6 @@ pub mod schema;
 use std::path::{Path, PathBuf};
 
 pub use capture::capture;
-pub(crate) use capture::cursor_snapshot;
-pub(crate) use restore::clamp_cursor;
 pub use restore::restore;
 use schema::{SessionFile, VaultSession};
 

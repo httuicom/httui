@@ -130,11 +130,11 @@ pub struct App {
     /// Cycled via `gt`/`gT` (or `Tab`/`Shift+Tab`) while the cursor
     /// is on a result row.
     pub result_tabs: std::collections::HashMap<crate::buffer::block::BlockId, ResultPanelTab>,
-    /// Filesystem watcher for the active document. `None` until
+    /// Filesystem watcher for every open document. `None` until
     /// `wire_event_sender` runs (unit-test paths skip the watcher
-    /// since there's no main loop to receive its events). Updated
-    /// whenever the active document changes (load, tab switch,
-    /// `:e <path>`).
+    /// since there's no main loop to receive its events). Re-synced
+    /// after every key, so opening or closing a document takes effect
+    /// (`App::sync_file_watcher`).
     pub file_watcher: Option<crate::fs_watch::FileWatcher>,
     /// V3 P6 (2026-05-23): dedicated watcher for `<vault>/connections.toml`.
     /// Fires `AppEvent::FileChangedExternally` when an external tool
@@ -198,6 +198,9 @@ pub struct App {
     /// The DOC-view completion request in flight and the items the
     /// open popup filters.
     pub lsp_completion: crate::input::apply::completion::LspCompletion,
+    /// What the focused pane showed after the last key; see
+    /// `App::check_shown_document`.
+    pub shown_doc: Option<note_sync::ShownDoc>,
 }
 
 impl App {
@@ -268,6 +271,7 @@ impl App {
             shell_trusted: std::collections::HashSet::new(),
             lsp: crate::lsp::LspHost::default(),
             lsp_completion: Default::default(),
+            shown_doc: None,
         };
         app.load_initial_document();
         app.refresh_active_env_name();
@@ -337,7 +341,7 @@ impl App {
     // fase 2 p2-file_crud) as a sibling `impl App {}` block.
 }
 
-// `run` + `main_loop` + `handle_file_changed_externally` live in
+// `run` + `main_loop` live in
 // `app/event_loop.rs` (tui-v2 vertical 1, fase 2 p1-event_loop).
 // `run` is re-exported from this module so `crate::app::run` keeps
 // resolving for `main.rs`. `handle_key` deliberately STAYS here — it
