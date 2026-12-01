@@ -60,6 +60,8 @@ pub enum AppEvent {
         segment_idx: usize,
         outcome: Result<httui_core::executor::shell::ShellResponse, String>,
     },
+    /// A block of another note, run headless as a dependency, finished.
+    ForeignRunResult(Box<crate::commands::xref::ForeignOutcome>),
     /// A backgrounded schema introspection finished. Spawned by
     /// `App::ensure_schema_loaded` (typically right after the user
     /// confirms a connection in the picker). The main loop folds the

@@ -7,9 +7,8 @@ use crate::buffer::block::ExecutionState;
 use crate::buffer::Segment;
 
 use super::{
-    derive_db_history_stats, load_active_env_vars, record_db_history_async, resolve_block_refs,
-    resolve_connection_id, save_db_cache_async, snapshot_db_history_meta, spawn_db_query,
-    summarize_db_response,
+    derive_db_history_stats, record_db_history_async, resolve_block_refs, resolve_connection_id,
+    save_db_cache_async, snapshot_db_history_meta, spawn_db_query, summarize_db_response,
 };
 
 /// Fold the outcome of a backgrounded DB query (kicked off by
@@ -48,112 +47,34 @@ pub fn handle_db_block_result(
     // chain. `None` for LoadMore / Explain (chain ignores them).
     let mut run_success: Option<bool> = None;
     match kind {
-        DbBlockResultKind::Run => match outcome {
-            Ok(response) => {
-                let first_was_error =
-                    matches!(response.results.first(), Some(DbResult::Error { .. }));
-                let summary = summarize_db_response(&response);
-                let value = serde_json::to_value(&response).ok();
-                if let Some(doc) = app.run_target_document_mut(doc_key.as_deref()) {
-                    if let Some(b) = doc.block_at_mut(segment_idx) {
-                        b.state = if first_was_error {
-                            ExecutionState::Error(summary.clone())
-                        } else {
-                            ExecutionState::Success
-                        };
-                        b.cached_result = value.clone();
-                    }
-                }
-                // Save to cache only on success — error responses
-                // shouldn't poison subsequent runs (user fixes the
-                // query and re-runs; we don't want to serve the old
-                // error). Mirrors desktop behavior.
-                if !first_was_error {
-                    let alias = history_meta.as_ref().map(|m| m.block_alias.clone());
-                    match (cache_key, value) {
-                        (Some((file_path, hash)), Some(value)) => {
-                            let saved = save_db_cache_async(
-                                app.pool_manager.app_pool().clone(),
-                                file_path,
-                                hash,
-                                alias,
-                                value,
-                                response.stats.elapsed_ms,
-                                &response.results,
-                            );
-                            crate::lsp::refresh_after(saved, app.lsp.refresh_handle());
-                        }
-                        (None, Some(value)) => save_shape(app, doc_key.as_deref(), alias, &value),
-                        _ => {}
-                    }
-                }
-                // Record run history (metadata only — never the
-                // result rows). Outcome distinguishes a SELECT/
-                // mutation success from a per-statement error.
-                if let Some(meta) = history_meta.as_ref() {
-                    let elapsed = response.stats.elapsed_ms;
-                    let (status, response_size) = derive_db_history_stats(&response);
-                    let outcome_str = if first_was_error { "error" } else { "success" };
-                    record_db_history_async(
-                        app.pool_manager.app_pool().clone(),
-                        meta.clone(),
-                        Some(elapsed as i64),
-                        status,
-                        response_size,
-                        outcome_str,
-                    );
-                }
-
-                if first_was_error {
-                    app.set_status(StatusKind::Error, summary);
-                } else {
-                    app.set_status(StatusKind::Info, summary);
-                }
-                run_success = Some(!first_was_error);
+        DbBlockResultKind::Run => {
+            let folded = DbFold::of(&outcome);
+            if let Some(b) = app
+                .run_target_document_mut(doc_key.as_deref())
+                .and_then(|d| d.block_at_mut(segment_idx))
+            {
+                b.state = folded.state.clone();
+                b.cached_result = folded.value.clone();
             }
-            Err(msg) => {
-                // Without a synthetic result the panel stays empty and
-                // the error is only on the status bar — which scrolls
-                // off on the next keystroke.
-                let synthetic = httui_core::executor::db::types::DbResponse {
-                    results: vec![httui_core::executor::db::types::DbResult::Error {
-                        message: msg.clone(),
-                        line: None,
-                        column: None,
-                    }],
-                    messages: Vec::new(),
-                    plan: None,
-                    stats: httui_core::executor::db::types::DbStats {
-                        elapsed_ms: 0,
-                        rows_streamed: None,
-                    },
-                };
-                let value = serde_json::to_value(&synthetic).ok();
-                if let Some(doc) = app.run_target_document_mut(doc_key.as_deref()) {
-                    if let Some(b) = doc.block_at_mut(segment_idx) {
-                        b.state = ExecutionState::Error(msg.clone());
-                        b.cached_result = value;
-                    }
-                }
-                if let Some(meta) = history_meta.as_ref() {
-                    let outcome_str = if msg.to_lowercase().contains("cancel") {
-                        "cancelled"
-                    } else {
-                        "error"
-                    };
-                    record_db_history_async(
-                        app.pool_manager.app_pool().clone(),
-                        meta.clone(),
-                        None,
-                        None,
-                        None,
-                        outcome_str,
-                    );
-                }
-                app.set_status(StatusKind::Error, msg);
-                run_success = Some(false);
+            let saved = persist_db_run(
+                app,
+                cache_key,
+                doc_key.as_deref(),
+                history_meta.as_ref(),
+                &outcome,
+                folded.value.as_ref(),
+            );
+            if let Some(saved) = saved {
+                crate::lsp::refresh_after(saved, app.lsp.refresh_handle());
             }
-        },
+            let kind = if folded.success {
+                StatusKind::Info
+            } else {
+                StatusKind::Error
+            };
+            app.set_status(kind, folded.summary);
+            run_success = Some(folded.success);
+        }
         DbBlockResultKind::LoadMore => match outcome {
             Ok(response) => {
                 let (new_rows, new_has_more) = match response.results.first() {
@@ -236,8 +157,10 @@ pub fn handle_db_block_result(
                         .run_target_document_mut(doc_key.as_deref())
                         .and_then(|d| d.block_at(segment_idx))
                         .and_then(|b| Some((b.alias.clone(), b.cached_result.clone()?)));
-                    if let Some((alias, value)) = merged {
-                        save_shape(app, doc_key.as_deref(), alias, &value);
+                    if let Some(saved) = merged.and_then(|(alias, value)| {
+                        save_shape(app, doc_key.as_deref(), alias, &value)
+                    }) {
+                        crate::lsp::refresh_after(saved, app.lsp.refresh_handle());
                     }
                     // Auto-switch to the Plan tab so the user sees the
                     // result without an extra `gt`-cycle through tabs.
@@ -351,14 +274,8 @@ pub(crate) fn load_more_db_block(app: &mut App, segment_idx: usize) -> Result<()
         .unwrap_or(100);
     let timeout_ms = block.params.get("timeout_ms").and_then(|v| v.as_u64());
 
-    let env_vars: std::collections::HashMap<String, String> = tokio::task::block_in_place(|| {
-        tokio::runtime::Handle::current().block_on(load_active_env_vars(&app.environments_store))
-    })
-    .unwrap_or_default();
-    let (query, bind_values) = match app.document() {
-        Some(d) => resolve_block_refs(d.segments(), segment_idx, &raw_query, &env_vars)?,
-        None => (raw_query.clone(), Vec::new()),
-    };
+    let inputs = crate::commands::xref::RefInputs::for_active(app, segment_idx);
+    let (query, bind_values) = resolve_block_refs(&inputs.scope(segment_idx), &raw_query)?;
     let store = app.connections_store.clone();
     let connection_id = tokio::task::block_in_place(|| {
         tokio::runtime::Handle::current()
@@ -389,22 +306,134 @@ pub(crate) fn load_more_db_block(app: &mut App, segment_idx: usize) -> Result<()
 
 /// A result that gets no row (EXPLAIN, a session override) still
 /// records its inferred shape, so the language server types refs to it.
+/// Resolves to whether it landed.
 fn save_shape(
     app: &App,
     doc_key: Option<&std::path::Path>,
     alias: Option<String>,
     value: &serde_json::Value,
-) {
+) -> Option<tokio::task::JoinHandle<bool>> {
     let (Some(file), Some(alias)) = (doc_key, alias.filter(|a| !a.is_empty())) else {
-        return;
+        return None;
     };
-    let saved = super::save_db_shape_async(
+    Some(super::save_db_shape_async(
         app.pool_manager.app_pool().clone(),
         file.to_string_lossy().into_owned(),
         alias,
         value.clone(),
-    );
-    crate::lsp::refresh_after(saved, app.lsp.refresh_handle());
+    ))
+}
+
+/// What a finished run leaves on its block and says in the status bar.
+pub(crate) struct DbFold {
+    pub state: ExecutionState,
+    /// The serialized response; for a failed run a synthetic one holding
+    /// the error, so the panel shows it after the status line moved on.
+    pub value: Option<serde_json::Value>,
+    pub summary: String,
+    /// Ran and its first statement didn't error.
+    pub success: bool,
+}
+
+impl DbFold {
+    pub(crate) fn of(
+        outcome: &Result<httui_core::executor::db::types::DbResponse, String>,
+    ) -> Self {
+        use httui_core::executor::db::types::{DbResponse, DbResult, DbStats};
+        match outcome {
+            Ok(response) => {
+                let first_was_error =
+                    matches!(response.results.first(), Some(DbResult::Error { .. }));
+                let summary = summarize_db_response(response);
+                Self {
+                    state: if first_was_error {
+                        ExecutionState::Error(summary.clone())
+                    } else {
+                        ExecutionState::Success
+                    },
+                    value: serde_json::to_value(response).ok(),
+                    summary,
+                    success: !first_was_error,
+                }
+            }
+            Err(msg) => {
+                let synthetic = DbResponse {
+                    results: vec![DbResult::Error {
+                        message: msg.clone(),
+                        line: None,
+                        column: None,
+                    }],
+                    messages: Vec::new(),
+                    plan: None,
+                    stats: DbStats {
+                        elapsed_ms: 0,
+                        rows_streamed: None,
+                    },
+                };
+                Self {
+                    state: ExecutionState::Error(msg.clone()),
+                    value: serde_json::to_value(&synthetic).ok(),
+                    summary: msg.clone(),
+                    success: false,
+                }
+            }
+        }
+    }
+}
+
+/// Store a finished run: a metadata-only history row (never the result
+/// rows) and, when it succeeded, its result under `cache_key` — or only
+/// its inferred shape when it gets no row (a session override). Error
+/// responses are never stored: the user fixes the query and re-runs.
+/// Resolves to whether the save landed.
+pub(crate) fn persist_db_run(
+    app: &App,
+    cache_key: Option<(String, String)>,
+    doc_key: Option<&std::path::Path>,
+    history: Option<&super::DbHistoryMeta>,
+    outcome: &Result<httui_core::executor::db::types::DbResponse, String>,
+    value: Option<&serde_json::Value>,
+) -> Option<tokio::task::JoinHandle<bool>> {
+    use httui_core::executor::db::types::DbResult;
+    let pool = app.pool_manager.app_pool().clone();
+    let response = match outcome {
+        Ok(response) => response,
+        Err(msg) => {
+            if let Some(meta) = history {
+                let outcome = if msg.to_lowercase().contains("cancel") {
+                    "cancelled"
+                } else {
+                    "error"
+                };
+                record_db_history_async(pool, meta.clone(), None, None, None, outcome);
+            }
+            return None;
+        }
+    };
+    let first_was_error = matches!(response.results.first(), Some(DbResult::Error { .. }));
+    if let Some(meta) = history {
+        let (status, size) = derive_db_history_stats(response);
+        let outcome = if first_was_error { "error" } else { "success" };
+        let elapsed = Some(response.stats.elapsed_ms as i64);
+        record_db_history_async(pool.clone(), meta.clone(), elapsed, status, size, outcome);
+    }
+    if first_was_error {
+        return None;
+    }
+    let alias = history.map(|m| m.block_alias.clone());
+    match (cache_key, value) {
+        (Some((file_path, hash)), Some(value)) => Some(save_db_cache_async(
+            pool,
+            file_path,
+            hash,
+            alias,
+            value.clone(),
+            response.stats.elapsed_ms,
+            &response.results,
+        )),
+        (None, Some(value)) => save_shape(app, doc_key, alias, value),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

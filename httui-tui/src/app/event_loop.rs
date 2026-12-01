@@ -231,6 +231,9 @@ pub(super) fn handle_app_event(app: &mut App, ev: AppEvent) -> bool {
         } => {
             crate::commands::shell::handle_shell_block_result(app, segment_idx, outcome);
         }
+        AppEvent::ForeignRunResult(done) => {
+            crate::commands::xref::handle_foreign_result(app, *done);
+        }
         AppEvent::SchemaLoaded {
             connection_id,
             result,
@@ -436,6 +439,52 @@ mod tests {
             app.running_query.is_none(),
             "the db handler always clears running_query"
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn streamed_chunks_shell_results_and_config_changes_route_and_continue() {
+        let (mut app, _d, _v) = app_fixture("body\n").await;
+        let chunk = httui_core::executor::http::types::HttpChunk::BodyChunk {
+            offset: 0,
+            bytes: vec![1],
+        };
+        let shell_chunk = httui_core::executor::shell::ShellChunk {
+            stream: httui_core::executor::shell::ShellStream::Stdout,
+            text: "hi".into(),
+        };
+        let events = vec![
+            AppEvent::HttpBlockChunk {
+                segment_idx: 9,
+                chunk,
+            },
+            AppEvent::ShellBlockChunk {
+                segment_idx: 9,
+                chunk: shell_chunk,
+            },
+            AppEvent::ShellBlockResult {
+                segment_idx: 9,
+                outcome: Err("cancelled".into()),
+            },
+            AppEvent::FileChangedExternally {
+                path: app.vault_path.join("connections.toml"),
+            },
+            AppEvent::FileChangedExternally {
+                path: app.vault_path.join("envs").join("dev.toml"),
+            },
+        ];
+        for ev in events {
+            assert!(handle_app_event(&mut app, ev));
+        }
+        assert!(app.running_query.is_none() && !app.should_quit);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_foreign_run_result_routes_to_the_cross_note_handler() {
+        let (mut app, _d, _v) = app_fixture("body\n").await;
+        let done = crate::commands::xref::ForeignOutcome::http_failure("a.md", "x", "boom");
+        let cont = handle_app_event(&mut app, AppEvent::ForeignRunResult(Box::new(done)));
+        assert!(cont, "ForeignRunResult is non-terminal");
+        assert_eq!(app.status_message.unwrap().text, "x in a.md failed: boom");
     }
 
     #[tokio::test(flavor = "multi_thread")]

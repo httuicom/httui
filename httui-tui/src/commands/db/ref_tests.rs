@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use super::{resolve_block_refs, resolve_one_ref};
 use crate::buffer::{Document, Segment};
 use crate::commands::http::refs::resolve_text_refs;
+use crate::commands::xref::RefScope;
 
 /// The note's segments, each block's cache set from `results` in
 /// block order (`None` leaves a block unrun).
@@ -34,7 +35,10 @@ fn last_block(segments: &[Segment]) -> usize {
 }
 
 fn resolve(segments: &[Segment], inner: &str) -> Result<Value, String> {
-    resolve_one_ref(segments, last_block(segments), inner, &HashMap::new())
+    resolve_one_ref(
+        &RefScope::local(segments, last_block(segments), &HashMap::new()),
+        inner,
+    )
 }
 
 const HTTP_NOTE: &str = "```http alias=req\nGET /a\n```\n\n```http alias=use\nGET /b\n```\n";
@@ -77,9 +81,16 @@ fn http_text_substitution_rejects_the_short_form() {
     let segs = segments(HTTP_NOTE, &[Some(http_result())]);
     let at = last_block(&segs);
     let env = HashMap::new();
-    let ok = resolve_text_refs("/users/{{req.response.body.id}}", &segs, at, &env);
+    let ok = resolve_text_refs(
+        "/users/{{req.response.body.id}}",
+        &RefScope::local(&segs, at, &env),
+    );
     assert_eq!(ok.as_deref(), Ok("/users/7"));
-    let err = resolve_text_refs("/users/{{ req.body.id }}", &segs, at, &env).unwrap_err();
+    let err = resolve_text_refs(
+        "/users/{{ req.body.id }}",
+        &RefScope::local(&segs, at, &env),
+    )
+    .unwrap_err();
     assert!(err.contains("use `{{req.response.body.id}}`"), "{err}");
 }
 
@@ -107,15 +118,16 @@ fn db_refs_go_through_response_and_its_view() {
         "`{{q.results.0.rows.0.id}}` needs `response`: use `{{q.response.results.0.rows.0.id}}`"
     );
     let (sql, binds) = resolve_block_refs(
-        &segs,
-        last_block(&segs),
+        &RefScope::local(&segs, last_block(&segs), &HashMap::new()),
         "SELECT {{q.response.id}}",
-        &HashMap::new(),
     )
     .unwrap();
     assert_eq!((sql.as_str(), binds), ("SELECT ?", vec![json!(9)]));
-    let err = resolve_block_refs(&segs, last_block(&segs), "SELECT {{q.id}}", &HashMap::new())
-        .unwrap_err();
+    let err = resolve_block_refs(
+        &RefScope::local(&segs, last_block(&segs), &HashMap::new()),
+        "SELECT {{q.id}}",
+    )
+    .unwrap_err();
     assert!(err.contains("use `{{q.response.id}}`"), "{err}");
 }
 

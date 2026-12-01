@@ -3,7 +3,7 @@
 
 use crate::app::{App, StatusKind};
 use crate::buffer::{Cursor, Segment};
-use crate::commands::db::load_active_env_vars;
+use crate::commands::xref::RefInputs;
 
 use super::refs::resolve_in_http_params;
 
@@ -50,18 +50,9 @@ pub fn copy_as_curl(app: &mut App) {
 
     // Resolve refs the same way the run path does. Failure stays
     // soft — surface it via the status line, don't crash.
-    let env_vars = tokio::task::block_in_place(|| {
-        tokio::runtime::Handle::current().block_on(load_active_env_vars(&app.environments_store))
-    })
-    .unwrap_or_default();
-    let segments_snapshot: Vec<Segment> = app
-        .document()
-        .map(|d| d.segments().to_vec())
-        .unwrap_or_default();
+    let inputs = RefInputs::for_active(app, segment_idx);
     let mut resolved = block.params.clone();
-    if let Err(msg) =
-        resolve_in_http_params(&mut resolved, &segments_snapshot, segment_idx, &env_vars)
-    {
+    if let Err(msg) = resolve_in_http_params(&mut resolved, &inputs.scope(segment_idx)) {
         let msg = crate::commands::hints::missing_ref(app, msg);
         app.set_status(StatusKind::Error, format!("ref resolution failed: {msg}"));
         return;

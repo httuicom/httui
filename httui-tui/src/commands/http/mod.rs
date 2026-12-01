@@ -1,6 +1,11 @@
 //! HTTP block execution. Mirrors the DB module's flow:
 //! `apply_run_http_block` → resolve refs → spawn task → AppEvent →
 //! `handle_http_block_result` folds the response into the block.
+//!
+//! Building the request (`prepare_http_run`), sending it (`spawn_http`)
+//! and storing the outcome (`persist_http_run`) are separate steps, so a
+//! run of another note's block (`commands::xref`) goes through the same
+//! ones.
 
 mod cache;
 mod codegen;
@@ -9,24 +14,143 @@ pub mod refs;
 mod result;
 
 pub(crate) use cache::http_cache_inputs_of;
-use cache::{http_block_cache_inputs, persist_http_cache_async};
-use result::{
-    active_file_path_string, http_response_to_json, record_history_async, snapshot_block_meta,
-};
+use cache::persist_http_cache_async;
+use result::{active_file_path_string, http_response_to_json, record_history_async, request_meta};
 
 pub use codegen::copy_as_curl;
 pub use history::{close_block_history, move_block_history_cursor, open_block_history};
-pub use refs::resolve_in_http_params;
+pub(crate) use refs::resolve_in_http_params;
 
 use std::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use crate::app::{App, RunningKind, RunningQuery, StatusKind};
-use crate::buffer::block::ExecutionState;
+use crate::app::{App, HttpRunCacheMeta, RunningKind, RunningQuery, StatusKind};
+use crate::buffer::block::{BlockNode, ExecutionState};
 use crate::buffer::Segment;
-use crate::commands::db::load_active_env_vars;
-use httui_core::executor::http::types::HttpResponse;
+use crate::commands::xref::{RefInputs, RefScope};
+use crate::event::AppEvent;
+use httui_core::executor::http::types::{HttpChunk, HttpResponse};
 use httui_core::executor::http::HttpExecutor;
+
+/// An HTTP block's run, built before dispatch: the request with its refs
+/// resolved, and what storing the outcome needs.
+pub(crate) struct HttpRun {
+    pub resolved: serde_json::Value,
+    pub meta: HttpRunCacheMeta,
+}
+
+/// Resolve `block`'s refs against `scope` and snapshot what its result
+/// is stored under (`file_path`: its vault-relative note).
+pub(crate) fn prepare_http_run(
+    block: &BlockNode,
+    scope: &RefScope<'_>,
+    file_path: Option<String>,
+) -> Result<HttpRun, String> {
+    let mut resolved = block.params.clone();
+    resolve_in_http_params(&mut resolved, scope)?;
+    let url_ok = resolved
+        .get("url")
+        .and_then(|v| v.as_str())
+        .is_some_and(|s| !s.trim().is_empty());
+    if !url_ok {
+        return Err("empty URL".into());
+    }
+    let (method, url, params, headers, body) = http_cache_inputs_of(block);
+    let (url_canonical, request_size) = request_meta(block);
+    Ok(HttpRun {
+        resolved,
+        meta: HttpRunCacheMeta {
+            file_path,
+            alias: block.alias.clone(),
+            method,
+            url,
+            params,
+            headers,
+            body,
+            url_canonical,
+            request_size,
+        },
+    })
+}
+
+/// Send `resolved` on a task; `done` turns the outcome into the event the
+/// main loop folds. With `progress`, headers and body chunks stream back
+/// as `HttpBlockChunk` for that segment (the status bar's counter).
+pub(crate) fn spawn_http(
+    app: &App,
+    resolved: serde_json::Value,
+    token: CancellationToken,
+    progress: Option<usize>,
+    done: impl FnOnce(Result<HttpResponse, String>) -> AppEvent + Send + 'static,
+) -> Result<(), String> {
+    let sender = app
+        .event_sender
+        .clone()
+        .ok_or_else(|| crate::commands::NO_EVENT_SENDER.to_string())?;
+    let chunks = sender.clone();
+    tokio::spawn(async move {
+        let outcome = HttpExecutor::new()
+            .execute_streamed(resolved, token, move |chunk| {
+                let Some(segment_idx) = progress else { return };
+                if matches!(
+                    chunk,
+                    HttpChunk::Headers { .. } | HttpChunk::BodyChunk { .. }
+                ) {
+                    let _ = chunks.send(AppEvent::HttpBlockChunk { segment_idx, chunk });
+                }
+            })
+            .await
+            .map_err(|e| format!("{e}"));
+        let _ = sender.send(done(outcome));
+    });
+    Ok(())
+}
+
+/// What a finished run leaves on its block: the renderer's JSON on
+/// success, nothing on failure.
+pub(crate) fn fold_http_outcome(block: &mut BlockNode, outcome: &Result<HttpResponse, String>) {
+    match outcome {
+        Ok(response) => {
+            block.cached_result = Some(http_response_to_json(response));
+            block.state = ExecutionState::Success;
+        }
+        Err(msg) => {
+            block.state = ExecutionState::Error(msg.clone());
+            block.cached_result = None;
+        }
+    }
+}
+
+/// Store a finished run: a metadata-only history row (keyed by note and
+/// alias, so anonymous blocks have none) and, on success, the result row
+/// reopening the note and refs read. Every method is kept: a run always
+/// executes, the row is only the result shown on reopen. Resolves to
+/// whether the row landed.
+pub(crate) fn persist_http_run(
+    app: &App,
+    meta: &HttpRunCacheMeta,
+    outcome: &Result<HttpResponse, String>,
+) -> Option<tokio::task::JoinHandle<bool>> {
+    record_history_async(app, meta, outcome);
+    let (Ok(response), Some(file_path)) = (outcome, meta.file_path.clone()) else {
+        return None;
+    };
+    let inputs = (
+        meta.method.clone(),
+        meta.url.clone(),
+        meta.params.clone(),
+        meta.headers.clone(),
+        meta.body.clone(),
+    );
+    Some(persist_http_cache_async(
+        app,
+        file_path,
+        meta.alias.clone(),
+        inputs,
+        http_response_to_json(response),
+        response.elapsed_ms as i64,
+    ))
+}
 
 pub fn apply_run_http_block(app: &mut App, segment_idx: usize) {
     let Some(doc) = app.document() else { return };
@@ -38,130 +162,35 @@ pub fn apply_run_http_block(app: &mut App, segment_idx: usize) {
         app.set_status(StatusKind::Info, "not an HTTP block");
         return;
     }
-
-    // Pre-flight: env vars + ref resolution. Fast (in-memory + a
-    // couple of SQLite reads), so we keep them on the dispatch
-    // thread.
-    let env_vars = tokio::task::block_in_place(|| {
-        tokio::runtime::Handle::current().block_on(load_active_env_vars(&app.environments_store))
-    })
-    .unwrap_or_default();
-
-    let mut segments_snapshot: Vec<Segment> = doc.segments().to_vec();
-    // Refresh cached_result on every upstream block from SQLite so a
-    // `{{alias.response.body.…}}` resolves against the latest captured
-    // response — without this, a sibling pane (or another session) that
-    // just re-ran the alias would be invisible here. Same alias-keyed
-    // lookup the ref popup uses.
-    if let Some(abs) = app.active_pane().and_then(|p| p.document_path.clone()) {
-        crate::block_hydrate::hydrate_segments_blocking(
-            app.pool_manager.app_pool(),
-            &mut segments_snapshot,
-            &env_vars,
-            &app.vault_path,
-            &abs,
-        );
-    }
-    let mut resolved = block.params.clone();
-    if let Err(msg) =
-        resolve_in_http_params(&mut resolved, &segments_snapshot, segment_idx, &env_vars)
-    {
-        let msg = crate::commands::hints::missing_ref(app, msg);
-        if let Some(doc) = app.tabs.active_document_mut() {
-            if let Some(b) = doc.block_at_mut(segment_idx) {
-                b.state = ExecutionState::Error(msg.clone());
-                b.cached_result = None;
-            }
+    let inputs = RefInputs::for_active(app, segment_idx);
+    let file_path = active_file_path_string(app);
+    let run = match prepare_http_run(&block, &inputs.scope(segment_idx), file_path) {
+        Ok(run) => run,
+        Err(msg) => {
+            let msg = crate::commands::hints::missing_ref(app, msg);
+            mark(app, segment_idx, ExecutionState::Error(msg.clone()));
+            app.set_status(StatusKind::Error, msg);
+            return;
         }
-        app.set_status(StatusKind::Error, msg);
-        return;
-    }
-
-    // Validate URL is non-empty after resolution.
-    let url_ok = resolved
-        .get("url")
-        .and_then(|v| v.as_str())
-        .map(|s| !s.trim().is_empty())
-        .unwrap_or(false);
-    if !url_ok {
-        let msg = "empty URL".to_string();
-        if let Some(doc) = app.tabs.active_document_mut() {
-            if let Some(b) = doc.block_at_mut(segment_idx) {
-                b.state = ExecutionState::Error(msg.clone());
-                b.cached_result = None;
-            }
-        }
-        app.set_status(StatusKind::Error, msg);
-        return;
-    }
-
-    // Mark Running on the block + record running query slot for
-    // Ctrl-C cancel.
-    if let Some(doc) = app.tabs.active_document_mut() {
-        if let Some(b) = doc.block_at_mut(segment_idx) {
-            b.state = ExecutionState::Running;
-        }
-    }
-
-    let token = CancellationToken::new();
-    let Some(sender) = app.event_sender.clone() else {
-        app.set_status(
-            StatusKind::Error,
-            "internal: no event sender wired (spawn aborted)",
-        );
-        return;
     };
-    let token_for_task = token.clone();
-    let segment_idx_for_task = segment_idx;
-    let sender_for_chunks = sender.clone();
-    tokio::spawn(async move {
-        let executor = HttpExecutor::new();
-        let outcome = executor
-            .execute_streamed(resolved, token_for_task, move |chunk| {
-                use httui_core::executor::http::types::HttpChunk;
-                if matches!(
-                    chunk,
-                    HttpChunk::Headers { .. } | HttpChunk::BodyChunk { .. }
-                ) {
-                    let _ = sender_for_chunks.send(crate::event::AppEvent::HttpBlockChunk {
-                        segment_idx: segment_idx_for_task,
-                        chunk,
-                    });
-                }
-            })
-            .await
-            .map_err(|e| format!("{e}"));
-        let _ = sender.send(crate::event::AppEvent::HttpBlockResult {
-            segment_idx: segment_idx_for_task,
+    let token = CancellationToken::new();
+    let spawned = spawn_http(
+        app,
+        run.resolved,
+        token.clone(),
+        Some(segment_idx),
+        move |outcome| AppEvent::HttpBlockResult {
+            segment_idx,
             outcome,
-        });
-    });
-
-    // Snapshot the cache-meta now, while `app.active_pane()` still
-    // points at the originating pane and the block's segment_idx is
-    // still valid in that pane's document. By the time the response
-    // event lands, the user may have moved focus.
-    let http_cache_meta =
-        http_block_cache_inputs(app, segment_idx).map(|(method, url, params, headers, body)| {
-            let file_path = active_file_path_string(app).unwrap_or_default();
-            let alias = app
-                .document()
-                .and_then(|d| d.segments().get(segment_idx))
-                .and_then(|s| match s {
-                    Segment::Block(b) => b.alias.clone(),
-                    _ => None,
-                });
-            crate::app::HttpRunCacheMeta {
-                file_path,
-                alias,
-                method,
-                url,
-                params,
-                headers,
-                body,
-            }
-        });
-
+        },
+    );
+    if let Err(msg) = spawned {
+        app.set_status(StatusKind::Error, msg);
+        return;
+    }
+    mark(app, segment_idx, ExecutionState::Running);
+    // The store snapshot rides on the running query: by the time the
+    // response lands the user may have moved focus to another pane.
     app.running_query = Some(RunningQuery {
         segment_idx,
         cancel: token,
@@ -170,21 +199,32 @@ pub fn apply_run_http_block(app: &mut App, segment_idx: usize) {
         cache_key: None,
         doc_key: app.active_doc_key(),
         bytes_received: 0,
-        http_cache_meta,
+        http_cache_meta: Some(run.meta),
     });
     app.record_run_anchor(segment_idx);
+}
+
+/// Flag the focused document's block; a failed pre-flight also drops the
+/// previous result so the panel doesn't pass it off as this run's.
+fn mark(app: &mut App, segment_idx: usize, state: ExecutionState) {
+    let Some(b) = app
+        .tabs
+        .active_document_mut()
+        .and_then(|d| d.block_at_mut(segment_idx))
+    else {
+        return;
+    };
+    if matches!(state, ExecutionState::Error(_)) {
+        b.cached_result = None;
+    }
+    b.state = state;
 }
 
 /// Update `app.running_query.bytes_received` from a streamed chunk.
 /// Ignores terminal variants (Complete/Error/Cancelled are folded
 /// via `handle_http_block_result`). The status bar reads
 /// `bytes_received` to paint the download counter.
-pub fn handle_http_block_chunk(
-    app: &mut App,
-    segment_idx: usize,
-    chunk: httui_core::executor::http::types::HttpChunk,
-) {
-    use httui_core::executor::http::types::HttpChunk;
+pub fn handle_http_block_chunk(app: &mut App, segment_idx: usize, chunk: HttpChunk) {
     let Some(rq) = app.running_query.as_mut() else {
         return;
     };
@@ -201,56 +241,24 @@ pub fn handle_http_block_result(
     segment_idx: usize,
     outcome: Result<HttpResponse, String>,
 ) {
-    // Take the running query (clears the running slot) and consume
-    // the pre-spawn cache snapshot — that's the source of truth for
-    // file_path/alias/inputs at the moment the run was dispatched.
-    let (http_cache_meta, doc_key) = match app.running_query.take() {
+    // The running query carries the pre-spawn snapshot: the source of
+    // truth for file_path/alias/inputs at the moment of dispatch.
+    let (meta, doc_key) = match app.running_query.take() {
         Some(rq) => (rq.http_cache_meta, rq.doc_key),
         None => (None, None),
     };
-
-    // History insert still uses live `app` state — alias/url/size
-    // here are for the run-history table, not the response cache.
-    let file_path = active_file_path_string(app);
-    let (block_alias, method, url_canonical, request_size) =
-        snapshot_block_meta(app, segment_idx).unwrap_or_default();
-
-    let Some(doc) = app.run_target_document_mut(doc_key.as_deref()) else {
+    let Some(b) = app
+        .run_target_document_mut(doc_key.as_deref())
+        .and_then(|d| d.block_at_mut(segment_idx))
+    else {
         return;
     };
-    let Some(b) = doc.block_at_mut(segment_idx) else {
-        return;
-    };
+    fold_http_outcome(b, &outcome);
     match &outcome {
+        // In BLOCKS view the response summary lives inside the
+        // `[4] Response` region (200 OK · 937ms · 2.1kb on its first
+        // line), so the global status bar stays for app-wide signals.
         Ok(response) => {
-            let response_json = http_response_to_json(response);
-            b.cached_result = Some(response_json.clone());
-            b.state = ExecutionState::Success;
-            // Persist so reopening the file shows the last response.
-            // Every method is kept: a run always executes, the stored
-            // row is only the result shown on reopen (and the desktop
-            // never serves a mutation from it either).
-            if let Some(meta) = http_cache_meta.as_ref() {
-                persist_http_cache_async(
-                    app,
-                    meta.file_path.clone(),
-                    meta.alias.clone(),
-                    (
-                        meta.method.clone(),
-                        meta.url.clone(),
-                        meta.params.clone(),
-                        meta.headers.clone(),
-                        meta.body.clone(),
-                    ),
-                    response_json,
-                    response.elapsed_ms as i64,
-                );
-            }
-            // In BLOCKS view the response summary lives inside the
-            // `[4] Response` region (200 OK · 937ms · 2.1kb on its
-            // first line), so suppress the global toast there — the
-            // global status bar is for app-wide signals, not block
-            // output.
             if !matches!(app.view(), crate::app::AppView::Blocks) {
                 app.set_status(
                     StatusKind::Info,
@@ -261,30 +269,12 @@ pub fn handle_http_block_result(
                 );
             }
         }
-        Err(msg) => {
-            b.state = ExecutionState::Error(msg.clone());
-            b.cached_result = None;
-            app.set_status(StatusKind::Error, msg.clone());
-        }
+        Err(msg) => app.set_status(StatusKind::Error, msg.clone()),
     }
-
-    let success = outcome.is_ok();
-
-    // Persist a metadata-only history row when the block has both a
-    // file path on disk and an alias — without an alias the history
-    // table has no stable key to group runs under, so anonymous
-    // blocks intentionally have no history.
-    record_history_async(
-        app,
-        file_path,
-        block_alias,
-        method,
-        url_canonical,
-        request_size,
-        outcome,
-    );
-
-    crate::commands::refs::on_block_complete(app, segment_idx, success);
+    if let Some(meta) = meta.as_ref() {
+        let _ = persist_http_run(app, meta, &outcome);
+    }
+    crate::commands::refs::on_block_complete(app, segment_idx, outcome.is_ok());
 }
 
 #[cfg(test)]
@@ -618,22 +608,39 @@ mod tests {
         assert!(app.status_message.is_some());
     }
 
-    #[tokio::test(flavor = "multi_thread")]
-    async fn snapshot_block_meta_builds_canonical_url_with_params_and_size() {
+    #[test]
+    fn a_prepared_run_carries_its_store_and_history_snapshot() {
         let md = "```http alias=a\nGET https://x.com?existing=1\nContent-Type: text/plain\n\nhello\n```\n";
-        let (app, idx, _d, _v) = app_with_block(md).await;
-        let (alias, method, canonical, size) = snapshot_block_meta(&app, idx).expect("some");
-        assert_eq!(alias.as_deref(), Some("a"));
-        assert_eq!(method, "GET");
-        assert!(canonical.contains("?existing=1"), "got {canonical}");
-        assert!(size.unwrap() > 0);
-    }
+        let doc = Document::from_markdown(md).unwrap();
+        let idx = doc
+            .segments()
+            .iter()
+            .position(|s| matches!(s, Segment::Block(_)))
+            .unwrap();
+        let env = HashMap::new();
+        let scope = RefScope::local(doc.segments(), idx, &env);
+        let block = doc.block_at(idx).unwrap();
+        let run = prepare_http_run(block, &scope, Some("api.md".into())).unwrap();
+        let meta = run.meta;
+        assert_eq!(meta.file_path.as_deref(), Some("api.md"));
+        assert_eq!(meta.alias.as_deref(), Some("a"));
+        assert_eq!(meta.method, "GET");
+        assert!(
+            meta.url_canonical.contains("?existing=1"),
+            "{}",
+            meta.url_canonical
+        );
+        assert!(meta.request_size.unwrap() > 0);
 
-    #[tokio::test(flavor = "multi_thread")]
-    async fn snapshot_block_meta_non_http_returns_none() {
-        let md = "```db-sqlite alias=q\nSELECT 1;\n```\n";
-        let (app, idx, _d, _v) = app_with_block(md).await;
-        assert!(snapshot_block_meta(&app, idx).is_none());
+        let empty = Document::from_markdown("```http alias=a\n\n```\n").unwrap();
+        let eidx = empty
+            .segments()
+            .iter()
+            .position(|s| matches!(s, Segment::Block(_)))
+            .unwrap();
+        let scope = RefScope::local(empty.segments(), eidx, &env);
+        let err = prepare_http_run(empty.block_at(eidx).unwrap(), &scope, None).err();
+        assert_eq!(err.as_deref(), Some("empty URL"));
     }
 
     #[tokio::test(flavor = "multi_thread")]

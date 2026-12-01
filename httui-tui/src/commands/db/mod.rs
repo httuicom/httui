@@ -19,6 +19,7 @@
 
 use crate::app::{App, StatusKind};
 use crate::buffer::{Cursor, Segment};
+use crate::commands::xref::RefScope;
 
 mod alias_rename;
 mod export_picker;
@@ -109,15 +110,13 @@ pub fn run_explain(app: &mut App) {
 /// `'7; DROP TABLE x'` lands as a single literal string parameter,
 /// not as injected SQL.
 ///
-/// The function is pure: callers thread the document's segment slice
-/// in. That keeps tests free of `App` plumbing and matches how
-/// `apply_run_block` / `load_more_db_block` already split the
-/// pre-flight (read-only) phase from the spawn (mutates `app`).
-pub fn resolve_block_refs(
-    segments: &[crate::buffer::Segment],
-    current_segment: usize,
+/// The function is pure: callers gather the scope (segments, variables,
+/// other notes' blocks) in. That keeps tests free of `App` plumbing and
+/// matches how the run paths split the read-only pre-flight from the
+/// spawn (mutates `app`).
+pub(crate) fn resolve_block_refs(
+    scope: &RefScope<'_>,
     query: &str,
-    env_vars: &std::collections::HashMap<String, String>,
 ) -> Result<(String, Vec<serde_json::Value>), String> {
     let mut out = String::with_capacity(query.len());
     let mut binds: Vec<serde_json::Value> = Vec::new();
@@ -136,7 +135,7 @@ pub fn resolve_block_refs(
             };
             out.push_str(&query[verbatim_from..i]);
             let inner = query[i + 2..close].trim();
-            let value = resolve_one_ref(segments, current_segment, inner, env_vars)?;
+            let value = resolve_one_ref(scope, inner)?;
             out.push('?');
             binds.push(value);
             i = close + 2;
@@ -188,11 +187,13 @@ pub(crate) fn prev_block_index(
 }
 
 pub(crate) fn resolve_one_ref(
-    segments: &[crate::buffer::Segment],
-    current_segment: usize,
+    scope: &RefScope<'_>,
     inner: &str,
-    env_vars: &std::collections::HashMap<String, String>,
 ) -> Result<serde_json::Value, String> {
+    if let Some(cross) = crate::commands::xref::parse(inner) {
+        return crate::commands::xref::resolve(scope, &cross?);
+    }
+    let (segments, current_segment) = (scope.segments, scope.current);
     let parts: Vec<&str> = inner.split('.').map(str::trim).collect();
     let head = parts.first().copied().unwrap_or("").trim();
     if head.is_empty() {
@@ -228,33 +229,41 @@ pub(crate) fn resolve_one_ref(
             .cached_result
             .as_ref()
             .ok_or_else(|| format!("block `{head}` hasn't run yet — execute it first"))?;
-        let nav = &parts[1..];
-        // HTTP and DB results sit under `response` in the envelope the
-        // desktop and the language server resolve against; shell results
-        // are read directly (`{{sh.stdout}}`).
-        if block.is_shell() || nav.is_empty() {
-            return resolve_in_result(block, cached, nav, head);
-        }
-        return match nav.split_first() {
-            Some((&"response", rest)) => resolve_in_result(block, cached, rest, head),
-            _ => Err(format!(
-                "`{{{{{}}}}}` needs `response`: use `{{{{{head}.response.{}}}}}`",
-                parts.join("."),
-                nav.join(".")
-            )),
-        };
+        return resolve_named(block, cached, head, &parts[1..]);
     }
     // No matching block. A dotted reference can only be a block, so
     // fail loudly. Single-segment refs try env vars next.
     if parts.len() > 1 {
         return Err(format!("block `{head}` not found above this one"));
     }
-    if let Some(v) = env_vars.get(head) {
+    if let Some(v) = scope.env_vars.get(head) {
         // Env values bind as plain strings — same shape every other
         // value gets, so the driver decides numeric coercion.
         return Ok(serde_json::Value::String(v.clone()));
     }
     Err(format!("`{head}` {NOT_ALIAS_OR_ENV}"))
+}
+
+/// Walk `nav` from an aliased block's result, written `{{head.nav…}}`.
+/// HTTP and DB results sit under `response` in the envelope the desktop
+/// and the language server resolve against; shell results are read
+/// directly (`{{sh.stdout}}`).
+pub(crate) fn resolve_named(
+    block: &crate::buffer::block::BlockNode,
+    cached: &serde_json::Value,
+    head: &str,
+    nav: &[&str],
+) -> Result<serde_json::Value, String> {
+    if block.is_shell() || nav.is_empty() {
+        return resolve_in_result(block, cached, nav, head);
+    }
+    match nav.split_first() {
+        Some((&"response", rest)) => resolve_in_result(block, cached, rest, head),
+        _ => Err(format!(
+            "`{{{{{head}.{0}}}}}` needs `response`: use `{{{{{head}.response.{0}}}}}`",
+            nav.join(".")
+        )),
+    }
 }
 
 /// Tail of the error for a single-segment ref that is neither an alias
@@ -406,6 +415,15 @@ pub async fn load_active_env_vars(
     let env_name = store.active_env().await.ok().flatten()?;
     let vars = store.list_vars_resolved(&env_name).await.ok()?;
     Some(vars.into_iter().map(|v| (v.key, v.value)).collect())
+}
+
+/// [`load_active_env_vars`] from the dispatch thread; empty without an
+/// active environment.
+pub(crate) fn active_env_vars(app: &App) -> std::collections::HashMap<String, String> {
+    tokio::task::block_in_place(|| {
+        tokio::runtime::Handle::current().block_on(load_active_env_vars(&app.environments_store))
+    })
+    .unwrap_or_default()
 }
 
 /// Resolve a fence's `connection=` value to the connection key the

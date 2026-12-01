@@ -44,6 +44,58 @@ impl App {
             .find(|&i| find_doc(&self.tabs.tabs[i].root, &is_target))?;
         find_doc_mut(&mut self.tabs.tabs[idx].root, &is_target)
     }
+
+    /// The open buffer of note `key` (vault-relative) a run of one of its
+    /// blocks reads: the focused pane's when it shows the note, else the
+    /// first copy in tab order. `None` when the note isn't open.
+    pub fn note_document(&self, key: &Path) -> Option<&Document> {
+        let vault = &self.vault_path;
+        let is_target = |p: &Option<PathBuf>| {
+            p.as_deref()
+                .is_some_and(|p| vault_relative(vault, p) == key)
+        };
+        if let Some(pane) = self.active_pane().filter(|p| is_target(&p.document_path)) {
+            return pane.document.as_ref();
+        }
+        let active = self.tabs.active;
+        std::iter::once(active)
+            .chain((0..self.tabs.tabs.len()).filter(|&i| i != active))
+            .filter_map(|i| self.tabs.tabs.get(i))
+            .find_map(|tab| find_doc_ref(&tab.root, &is_target))
+    }
+
+    /// Visit every open copy of note `key`: panes in any tab and the
+    /// documents parked in inactive BLOCKS tabs.
+    pub fn for_each_note_copy(&mut self, key: &Path, mut f: impl FnMut(&mut Document)) {
+        let vault = self.vault_path.clone();
+        super::note_sync::for_each_copy(&mut self.tabs, &mut |copy| {
+            if copy.path.is_some_and(|p| vault_relative(&vault, p) == key) {
+                if let Some(doc) = copy.document.as_mut() {
+                    f(doc);
+                }
+            }
+        });
+    }
+}
+
+fn find_doc_ref<'a>(
+    node: &'a PaneNode,
+    is_target: &impl Fn(&Option<PathBuf>) -> bool,
+) -> Option<&'a Document> {
+    match node {
+        PaneNode::Leaf(p) => {
+            if p.document.is_some() && is_target(&p.document_path) {
+                return p.document.as_ref();
+            }
+            p.block_tabs
+                .iter()
+                .find(|t| t.document.is_some() && is_target(&t.document_path))
+                .and_then(|t| t.document.as_ref())
+        }
+        PaneNode::Split { first, second, .. } => {
+            find_doc_ref(first, is_target).or_else(|| find_doc_ref(second, is_target))
+        }
+    }
 }
 
 fn find_doc(node: &PaneNode, is_target: &impl Fn(&Option<PathBuf>) -> bool) -> bool {

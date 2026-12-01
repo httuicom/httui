@@ -164,6 +164,12 @@ pub(crate) fn apply_completion_accept(app: &mut App) {
     for ch in item.label.chars() {
         doc.insert_char_at_cursor(ch);
     }
+    // A folder or note of a ref's note path ends in `/`: what comes next
+    // (the folder's entries, the note's aliases) is offered right away,
+    // as typing the `/` would.
+    if item.label.ends_with('/') {
+        refresh_completion_popup(app);
+    }
 }
 
 /// `apply_action` sub-match for the completion-popup + DB-confirm

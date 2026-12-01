@@ -1,13 +1,14 @@
 //! DB block run-history snapshot + insert helper.
 
 use crate::app::App;
+use crate::buffer::block::BlockNode;
 use crate::buffer::Segment;
 
 /// Snapshot of the bits we need to write a `block_run_history` row
 /// for a DB block run. Captured up-front (before the result handler
 /// mutates state) so the Ok and Err arms can share a single insert
 /// path without re-walking the segment list.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct DbHistoryMeta {
     pub file_path: String,
     pub block_alias: String,
@@ -27,10 +28,15 @@ pub fn snapshot_db_history_meta(app: &App, segment_idx: usize) -> Option<DbHisto
     let file_path = tab.active_leaf().document_path.as_ref()?;
     let file_path = file_path.to_string_lossy().to_string();
     let doc = app.document()?;
-    let block = match doc.segments().get(segment_idx)? {
-        Segment::Block(b) => b,
-        _ => return None,
-    };
+    match doc.segments().get(segment_idx)? {
+        Segment::Block(b) => db_history_meta(file_path, b),
+        _ => None,
+    }
+}
+
+/// History snapshot of a DB `block` of the note `file_path`; `None` for
+/// another kind of block or one without an alias (no key to group by).
+pub(crate) fn db_history_meta(file_path: String, block: &BlockNode) -> Option<DbHistoryMeta> {
     if !block.is_db() {
         return None;
     }

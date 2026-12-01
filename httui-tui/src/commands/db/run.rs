@@ -1,14 +1,21 @@
 //! DB block run pipeline: executor params, summary, and the apply→inner→spawn chain.
+//!
+//! Building the run (`prepare_db_run`) and sending it (`spawn_db_task`)
+//! are separate steps, so a run of another note's block
+//! (`commands::xref`) goes through the same ones.
 
 use tokio_util::sync::CancellationToken;
 
 use crate::app::{App, StatusKind};
-use crate::buffer::block::ExecutionState;
+use crate::buffer::block::{BlockNode, ExecutionState};
 use crate::buffer::Segment;
+use crate::commands::xref::{RefInputs, RefScope};
+use crate::event::AppEvent;
+use httui_core::executor::db::types::DbResponse;
 
 use super::{
-    compute_db_cache_hash, is_unscoped_destructive, is_writing_query, load_active_env_vars,
-    resolve_block_refs, resolve_connection_id, writing_statement_verb,
+    compute_db_cache_hash, is_unscoped_destructive, is_writing_query, resolve_block_refs,
+    resolve_connection_id, writing_statement_verb,
 };
 
 // ───────────── executor params + response summary ─────────────
@@ -98,6 +105,87 @@ pub fn apply_run_block(app: &mut App) {
     crate::commands::refs::apply_run_block(app);
 }
 
+/// A DB block's run, resolved before dispatch.
+pub(crate) struct DbRun {
+    pub connection_id: String,
+    /// The SQL as written (or the override), refs unresolved: what the
+    /// gates read and the cache hash covers.
+    pub raw_query: String,
+    /// `raw_query` with every ref turned into a `?` bind.
+    pub query: String,
+    pub bind_values: Vec<serde_json::Value>,
+    pub limit: u64,
+    pub timeout_ms: Option<u64>,
+}
+
+/// Why a DB run can't start. `mark` also flags the block: a ref or a
+/// connection that doesn't resolve, as opposed to a block missing its
+/// connection or SQL, which the status line alone explains.
+pub(crate) struct DbRunError {
+    pub msg: String,
+    pub mark: bool,
+}
+
+/// Resolve `block`'s connection and refs (against `scope`) into the run
+/// the executor gets. `query_override` replaces the SQL sent while the
+/// block's own text stays untouched (EXPLAIN).
+pub(crate) fn prepare_db_run(
+    app: &App,
+    block: &BlockNode,
+    scope: &RefScope<'_>,
+    query_override: Option<String>,
+) -> Result<DbRun, DbRunError> {
+    let fail = |msg: String, mark: bool| DbRunError { msg, mark };
+    // The fence parser accepts both `connection` (info-string) and
+    // `connection_id` (legacy JSON body); we accept either.
+    let connection_raw = block
+        .params
+        .get("connection_id")
+        .or_else(|| block.params.get("connection"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    if connection_raw.is_empty() {
+        return Err(fail(
+            "no connection set on this block (add `connection=<id>` to the fence)".into(),
+            false,
+        ));
+    }
+    let raw_query = query_override.unwrap_or_else(|| {
+        block
+            .params
+            .get("query")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string()
+    });
+    if raw_query.is_empty() {
+        return Err(fail("empty SQL".into(), false));
+    }
+    let (query, bind_values) =
+        resolve_block_refs(scope, &raw_query).map_err(|msg| fail(msg, true))?;
+    let store = app.connections_store.clone();
+    let connection_id = tokio::task::block_in_place(|| {
+        tokio::runtime::Handle::current().block_on(resolve_connection_id(&store, &connection_raw))
+    })
+    .map_err(|msg| fail(msg, true))?;
+    Ok(DbRun {
+        connection_id,
+        raw_query,
+        query,
+        bind_values,
+        limit: block
+            .params
+            .get("limit")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(100),
+        // Per-query timeout opt-in via `timeout=` (parser writes
+        // `timeout_ms`). `None` → the connection's default, then 30s.
+        timeout_ms: block.params.get("timeout_ms").and_then(|v| v.as_u64()),
+    })
+}
+
 /// Run the DB block at `segment_idx`. Shared entry for the
 /// cursor-based `r` keypress, the confirm-modal `y`, and `<C-x>`.
 /// The `force_unscoped` flag bypasses the unscoped-destructive gate
@@ -140,106 +228,18 @@ pub fn run_db_block_inner(
         return;
     }
 
-    // Build DbParams from the block's params blob. The fence parser
-    // accepts both `connection` (info-string) and `connection_id`
-    // (legacy JSON body); we accept either.
-    let connection_id_raw = block
-        .params
-        .get("connection_id")
-        .or_else(|| block.params.get("connection"))
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-    if connection_id_raw.is_empty() {
-        app.set_status(
-            StatusKind::Error,
-            "no connection set on this block (add `connection=<id>` to the fence)",
-        );
-        return;
-    }
-    let raw_query = query_override.unwrap_or_else(|| {
-        block
-            .params
-            .get("query")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim()
-            .to_string()
-    });
-    if raw_query.is_empty() {
-        app.set_status(StatusKind::Error, "empty SQL");
-        return;
-    }
     // Pre-flight resolves env vars + block refs + connection name.
     // These are fast (in-memory + a couple of SQLite reads) so we
     // keep them on the dispatch thread; only the actual query goes
     // async. If any pre-flight step fails the run never spawns —
     // surface the error and bail.
-    let env_vars: std::collections::HashMap<String, String> = tokio::task::block_in_place(|| {
-        tokio::runtime::Handle::current().block_on(load_active_env_vars(&app.environments_store))
-    })
-    .unwrap_or_default();
-    // Refresh cached_result on upstream blocks from SQLite so the
-    // resolver sees the latest persisted response (alias-keyed). The
-    // local `pane.document` may be stale if another pane just re-ran
-    // a sibling alias.
-    let abs_path = app.active_pane().and_then(|p| p.document_path.clone());
-    let mut segments_snapshot: Vec<crate::buffer::Segment> = app
-        .document()
-        .map(|d| d.segments().to_vec())
-        .unwrap_or_default();
-    if let Some(abs) = abs_path.as_ref() {
-        crate::block_hydrate::hydrate_segments_blocking(
-            app.pool_manager.app_pool(),
-            &mut segments_snapshot,
-            &env_vars,
-            &app.vault_path,
-            abs,
-        );
-    }
-    let resolved = if segments_snapshot.is_empty() {
-        Ok((raw_query.clone(), Vec::new()))
-    } else {
-        resolve_block_refs(&segments_snapshot, segment_idx, &raw_query, &env_vars)
-    };
-    let (query, bind_values) = match resolved {
-        Ok(qb) => qb,
-        Err(msg) => {
-            let msg = crate::commands::hints::missing_ref(app, msg);
-            if let Some(doc) = app.tabs.active_document_mut() {
-                if let Some(b) = doc.block_at_mut(segment_idx) {
-                    b.state = ExecutionState::Error(msg.clone());
-                    b.cached_result = None;
-                }
-            }
-            app.set_status(StatusKind::Error, msg);
-            return;
-        }
-    };
-    let limit = block
-        .params
-        .get("limit")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(100);
-    // Per-query timeout opt-in via `timeout=` token in the fence
-    // (parser writes `timeout_ms`). `None` → executor falls back to
-    // the connection's default timeout, then to 30s if the
-    // connection has no override either.
-    let timeout_ms = block.params.get("timeout_ms").and_then(|v| v.as_u64());
-
-    let store = app.connections_store.clone();
-    let resolved = tokio::task::block_in_place(|| {
-        tokio::runtime::Handle::current()
-            .block_on(resolve_connection_id(&store, &connection_id_raw))
-    });
-    let connection_id = match resolved {
-        Ok(id) => id,
-        Err(msg) => {
-            if let Some(doc) = app.tabs.active_document_mut() {
-                if let Some(b) = doc.block_at_mut(segment_idx) {
-                    b.state = ExecutionState::Error(msg.clone());
-                    b.cached_result = None;
-                }
+    let inputs = RefInputs::for_active(app, segment_idx);
+    let run = match prepare_db_run(app, &block, &inputs.scope(segment_idx), query_override) {
+        Ok(run) => run,
+        Err(e) => {
+            let msg = crate::commands::hints::missing_ref(app, e.msg);
+            if e.mark {
+                fail_block(app, segment_idx, &msg);
             }
             app.set_status(StatusKind::Error, msg);
             return;
@@ -249,46 +249,31 @@ pub fn run_db_block_inner(
     // Read-only gate: when the connection is flagged `is_readonly`,
     // any write statement is blocked outright. There's no confirm
     // path here — the user has to either flip the conn's flag or
-    // pick a different connection. Sync lookup via `block_in_place`,
-    // matching the rest of `apply_run_block` (already on the
-    // dispatch thread; small SQLite read). Skipped for EXPLAIN —
-    // the wrapped query is a read by definition.
-    if !as_explain {
-        let store = app.connections_store.clone();
-        let conn_meta = tokio::task::block_in_place(|| {
-            tokio::runtime::Handle::current().block_on(store.get(&connection_id))
-        });
-        let is_readonly_conn = matches!(
-            &conn_meta,
-            Ok(Some(c)) if c.is_readonly
-        );
-        if is_readonly_conn && is_writing_query(&raw_query) {
-            let msg =
-                "connection is read-only — flip the flag or pick a writable connection".to_string();
-            if let Some(doc) = app.tabs.active_document_mut() {
-                if let Some(b) = doc.block_at_mut(segment_idx) {
-                    b.state = ExecutionState::Error(msg.clone());
-                    b.cached_result = None;
-                }
-            }
-            app.set_status(StatusKind::Error, msg);
-            return;
-        }
+    // pick a different connection. Skipped for EXPLAIN — the wrapped
+    // query is a read by definition.
+    if !as_explain
+        && is_readonly_connection(app, &run.connection_id)
+        && is_writing_query(&run.raw_query)
+    {
+        let msg = "connection is read-only — flip the flag or pick a writable connection";
+        fail_block(app, segment_idx, msg);
+        app.set_status(StatusKind::Error, msg);
+        return;
     }
 
     // Confirm gate: ANY write (INSERT/UPDATE/DELETE/CREATE/DROP/
     // ALTER/TRUNCATE/GRANT/REVOKE/VACUUM/REPLACE/MERGE). Pops a y/n
-    // modal so the user explicitly OKs every mutation — V6 audit
-    // decision, prevents accidental writes on r-spam in a DB block.
-    // The `reason` differentiates unscoped destructive (UPDATE/DELETE
-    // without WHERE) with a stronger message; other writes get a
-    // neutral confirm. Skipped when `force_unscoped` is true (the
-    // user already said yes from the previous popup) — and EXPLAIN
-    // calls always pass force_unscoped, so this branch is also a
-    // no-op for the side-channel.
-    if !force_unscoped && is_writing_query(&raw_query) {
-        let kind = writing_statement_verb(&raw_query).unwrap_or_default();
-        let reason = if is_unscoped_destructive(&raw_query) {
+    // modal so the user explicitly OKs every mutation — prevents
+    // accidental writes on r-spam in a DB block. The `reason`
+    // differentiates unscoped destructive (UPDATE/DELETE without
+    // WHERE) with a stronger message; other writes get a neutral
+    // confirm. Skipped when `force_unscoped` is true (the user already
+    // said yes from the previous popup) — and EXPLAIN calls always
+    // pass force_unscoped, so this branch is also a no-op for the
+    // side-channel.
+    if !force_unscoped && is_writing_query(&run.raw_query) {
+        let kind = writing_statement_verb(&run.raw_query).unwrap_or_default();
+        let reason = if is_unscoped_destructive(&run.raw_query) {
             format!("{kind} without WHERE will affect every row")
         } else {
             format!("{kind} mutates the database — confirm before running")
@@ -316,17 +301,15 @@ pub fn run_db_block_inner(
     // session override changes the target server (staging vs prod must
     // not share a slot): neither gets a row, only the inferred shape
     // (see `handle_db_block_result`).
-    let has_override = app.session_overrides.is_active(&connection_id);
+    let has_override = app.session_overrides.is_active(&run.connection_id);
     let cache_key: Option<(String, String)> = if as_explain || has_override {
         None
     } else {
-        app.active_pane()
-            .and_then(|p| p.document_path.as_ref())
-            .map(|p| {
-                let fp = crate::app::vault_relative(&app.vault_path, p);
-                let hash = compute_db_cache_hash(&raw_query, Some(&connection_id), &env_vars);
-                (fp.to_string_lossy().into_owned(), hash)
-            })
+        app.active_doc_key().map(|fp| {
+            let hash =
+                compute_db_cache_hash(&run.raw_query, Some(&run.connection_id), &inputs.env_vars);
+            (fp.to_string_lossy().into_owned(), hash)
+        })
     };
     // Flip state to `Running` so the renderer paints the spinner /
     // yellow border. Skipped for EXPLAIN — the original query's
@@ -353,23 +336,77 @@ pub fn run_db_block_inner(
         segment_idx,
         kind,
         token,
-        connection_id,
-        query,
-        bind_values,
-        limit,
+        run.connection_id,
+        run.query,
+        run.bind_values,
+        run.limit,
         0,
-        timeout_ms,
+        run.timeout_ms,
         cache_key,
     );
 }
 
+fn is_readonly_connection(app: &App, connection_id: &str) -> bool {
+    let store = app.connections_store.clone();
+    let meta = tokio::task::block_in_place(|| {
+        tokio::runtime::Handle::current().block_on(store.get(connection_id))
+    });
+    matches!(meta, Ok(Some(c)) if c.is_readonly)
+}
+
+fn fail_block(app: &mut App, segment_idx: usize, msg: &str) {
+    if let Some(b) = app
+        .tabs
+        .active_document_mut()
+        .and_then(|d| d.block_at_mut(segment_idx))
+    {
+        b.state = ExecutionState::Error(msg.to_string());
+        b.cached_result = None;
+    }
+}
+
+/// Send `params` to the executor on a task; `done` turns the outcome
+/// into the event the main loop folds.
+pub(crate) fn spawn_db_task(
+    app: &App,
+    params: serde_json::Value,
+    token: CancellationToken,
+    done: impl FnOnce(Result<DbResponse, String>) -> AppEvent + Send + 'static,
+) -> Result<(), String> {
+    let sender = app
+        .event_sender
+        .clone()
+        .ok_or_else(|| crate::commands::NO_EVENT_SENDER.to_string())?;
+    let executor = httui_core::executor::db::DbExecutor::new(app.pool_manager.clone());
+    tokio::spawn(async move {
+        let outcome = executor
+            .execute_with_cancel(params, token)
+            .await
+            .map_err(|e| format!("{e}"));
+        let _ = sender.send(done(outcome));
+    });
+    Ok(())
+}
+
+/// Executor params for `run`, under the connection's session override.
+pub(crate) fn db_run_params(app: &App, run: &DbRun, offset: u64) -> serde_json::Value {
+    build_db_executor_params(
+        &run.connection_id,
+        &run.query,
+        &run.bind_values,
+        offset,
+        run.limit,
+        run.timeout_ms,
+        app.session_overrides.get(&run.connection_id),
+    )
+}
+
 /// Common spawn path for both initial runs and load-more pages.
-/// Captures the executor params, fires `tokio::spawn`, stores the
-/// cancel handle on `App.running_query`, and arranges for the
-/// completion `AppEvent::DbBlockResult` to land back in the main
-/// loop. Caller is responsible for setting the block's state to
-/// `ExecutionState::Running` before calling — this function only
-/// owns the async dispatch.
+/// Fires the query, stores the cancel handle on `App.running_query`,
+/// and arranges for the completion `AppEvent::DbBlockResult` to land
+/// back in the main loop. Caller is responsible for setting the
+/// block's state to `ExecutionState::Running` before calling — this
+/// function only owns the async dispatch.
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_db_query(
     app: &mut App,
@@ -384,15 +421,6 @@ pub fn spawn_db_query(
     timeout_ms: Option<u64>,
     cache_key: Option<(String, String)>,
 ) {
-    let Some(sender) = app.event_sender.clone() else {
-        app.set_status(
-            StatusKind::Error,
-            "internal: no event sender wired (spawn aborted)",
-        );
-        return;
-    };
-    let executor = httui_core::executor::db::DbExecutor::new(app.pool_manager.clone());
-    let session_override = app.session_overrides.get(&connection_id).cloned();
     let params = build_db_executor_params(
         &connection_id,
         &query,
@@ -400,26 +428,24 @@ pub fn spawn_db_query(
         offset,
         limit,
         timeout_ms,
-        session_override.as_ref(),
+        app.session_overrides.get(&connection_id),
     );
-    let token_for_task = token.clone();
-    let kind_for_task = kind;
-    tokio::spawn(async move {
-        let outcome = executor
-            .execute_with_cancel(params, token_for_task)
-            .await
-            .map_err(|e| format!("{e}"));
-        let result_kind = match kind_for_task {
-            crate::app::RunningKind::Run => crate::event::DbBlockResultKind::Run,
-            crate::app::RunningKind::LoadMore => crate::event::DbBlockResultKind::LoadMore,
-            crate::app::RunningKind::Explain => crate::event::DbBlockResultKind::Explain,
-        };
-        let _ = sender.send(crate::event::AppEvent::DbBlockResult {
+    let result_kind = match kind {
+        crate::app::RunningKind::Run => crate::event::DbBlockResultKind::Run,
+        crate::app::RunningKind::LoadMore => crate::event::DbBlockResultKind::LoadMore,
+        crate::app::RunningKind::Explain => crate::event::DbBlockResultKind::Explain,
+    };
+    let spawned = spawn_db_task(app, params, token.clone(), move |outcome| {
+        AppEvent::DbBlockResult {
             segment_idx,
             kind: result_kind,
             outcome,
-        });
+        }
     });
+    if let Err(msg) = spawned {
+        app.set_status(StatusKind::Error, msg);
+        return;
+    }
     app.running_query = Some(crate::app::RunningQuery {
         segment_idx,
         cancel: token,

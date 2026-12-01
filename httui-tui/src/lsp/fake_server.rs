@@ -9,9 +9,10 @@
 //!   A change whose text holds `__die__` makes it exit 3 instead; text
 //!   holding `__ask__` first sends a `workspace/configuration` request.
 //! - completion → the items in [`REF_ITEMS`], or [`SQL_ITEMS`] /
-//!   [`FIELD_ITEMS`] while the last synced text holds `__sql__` /
-//!   `__fields__`, whatever the position (like the real server, it
-//!   leaves filtering by the typed word to the client)
+//!   [`FIELD_ITEMS`] / [`PATH_ITEMS`] while the last synced text holds
+//!   `__sql__` / `__fields__` / `__paths__`, whatever the position
+//!   (like the real server, it leaves filtering by the typed word to
+//!   the client)
 //! - hover → [`HOVER_MARKDOWN`], or `null` for a URI holding `nohover`
 //! - semanticTokens/full → a fixed reply
 //! - references → one location in the asked document, over
@@ -42,6 +43,9 @@ pub(super) const REFERENCE_RANGE: (u32, u32, u32) = (8, 27, 32);
 pub(super) const RENAME_RANGES: [(u32, u32, u32); 2] = [(0, 14, 17), (5, 21, 24)];
 /// Typed fields of an alias's result, as after `{{alias.`.
 pub(super) const FIELD_ITEMS: &str = r#"[{"label":"status","kind":5,"detail":"number"},{"label":"body","kind":5,"detail":"object"},{"label":"headers","kind":5,"detail":"object"}]"#;
+/// A vault folder and a note, as after `{{notes/`: their text ends in
+/// `/` to keep the path going.
+pub(super) const PATH_ITEMS: &str = r#"[{"label":"api","kind":19,"detail":"folder","insertText":"api/"},{"label":"auth.md","kind":17,"detail":"note","insertText":"auth.md/"}]"#;
 
 const SCRIPT: &str = r##"
 log="$1"; mode="$2"
@@ -71,6 +75,7 @@ while IFS= read -r line; do
           case "$body" in
             *__sql__*) items="$SQL_ITEMS" ;;
             *__fields__*) items="$FIELD_ITEMS" ;;
+            *__paths__*) items="$PATH_ITEMS" ;;
             *) items="$REF_ITEMS" ;;
           esac
           case "$body" in
@@ -166,7 +171,7 @@ impl FakeServer {
         let rename_edits = rename_edits();
         let script = format!(
             "REF_ITEMS='{REF_ITEMS}'\nSQL_ITEMS='{SQL_ITEMS}'\nFIELD_ITEMS='{FIELD_ITEMS}'\n\
-             RENAME_EDITS='{rename_edits}'\nrename=yes\n{script}"
+             PATH_ITEMS='{PATH_ITEMS}'\nRENAME_EDITS='{rename_edits}'\nrename=yes\n{script}"
         );
         std::fs::write(dir.path().join("fake-lsp.sh"), script).unwrap();
         Self { dir }
