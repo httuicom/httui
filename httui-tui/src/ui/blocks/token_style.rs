@@ -12,11 +12,12 @@ use crate::ui::palette;
 pub(crate) fn token_style(token_type: &str, modifiers: &[String], text: &str) -> Style {
     let fg = |c| Style::default().fg(c);
     let mut style = match token_type {
-        "keyword" | "httui.sql_keyword" | "httui.fence_lang" => {
+        // JSON literals read as keywords, like the response body viewer.
+        "keyword" | "boolean" | "httui.sql_keyword" | "httui.fence_lang" => {
             fg(palette::syntax_keyword()).add_modifier(Modifier::BOLD)
         }
         "string" | "httui.sql_string" | "httui.http_header_value" => fg(palette::syntax_string()),
-        "number" | "boolean" | "httui.sql_number" => fg(palette::syntax_number()),
+        "number" | "httui.sql_number" => fg(palette::syntax_number()),
         "comment" | "httui.sql_comment" => fg(palette::muted()).add_modifier(Modifier::ITALIC),
         "function" => fg(palette::syntax_function()),
         "variable" | "httui.alias" | "httui.env_var" => {
@@ -76,7 +77,7 @@ mod tests {
             ("httui.sql_string", palette::syntax_string()),
             ("httui.http_header_value", palette::syntax_string()),
             ("httui.sql_number", palette::syntax_number()),
-            ("boolean", palette::syntax_number()),
+            ("boolean", palette::syntax_keyword()),
             ("httui.sql_comment", palette::muted()),
             ("function", palette::syntax_function()),
             ("httui.alias", palette::syntax_variable()),

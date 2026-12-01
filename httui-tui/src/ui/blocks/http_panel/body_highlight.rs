@@ -3,9 +3,11 @@
 //! block source is colored from its semantic tokens instead.
 
 use ratatui::{
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::Span,
 };
+
+use crate::ui::palette;
 
 /// Cheap per-line XML/HTML highlighter: angle brackets + tag names in
 /// cyan, attribute names in yellow, attribute values in green, text
@@ -15,10 +17,10 @@ pub(super) fn highlight_xml_line(line: &str) -> Vec<Span<'static>> {
     let mut spans: Vec<Span<'static>> = Vec::new();
     let bytes = line.as_bytes();
     let mut i = 0usize;
-    let punct = Style::default().fg(Color::DarkGray);
-    let tag = Style::default().fg(Color::Cyan);
-    let attr = Style::default().fg(Color::Yellow);
-    let val = Style::default().fg(Color::Green);
+    let punct = Style::default().fg(palette::muted());
+    let tag = Style::default().fg(palette::syntax_type());
+    let attr = Style::default().fg(palette::syntax_property());
+    let val = Style::default().fg(palette::syntax_string());
     while i < bytes.len() {
         if bytes[i] == b'<' {
             spans.push(Span::styled("<".to_string(), punct));
@@ -89,13 +91,13 @@ pub(super) fn highlight_xml_line(line: &str) -> Vec<Span<'static>> {
 /// renders default.
 pub(crate) fn highlight_json_line(line: &str) -> Vec<Span<'static>> {
     let mut spans: Vec<Span<'static>> = Vec::new();
-    let key_style = Style::default().fg(Color::Cyan);
-    let str_style = Style::default().fg(Color::Green);
-    let num_style = Style::default().fg(crate::ui::palette::syntax_number());
+    let key_style = Style::default().fg(palette::syntax_property());
+    let str_style = Style::default().fg(palette::syntax_string());
+    let num_style = Style::default().fg(palette::syntax_number());
     let kw_style = Style::default()
-        .fg(Color::Magenta)
+        .fg(palette::syntax_keyword())
         .add_modifier(Modifier::BOLD);
-    let punct_style = Style::default().fg(Color::DarkGray);
+    let punct_style = Style::default().fg(palette::muted());
 
     let bytes = line.as_bytes();
     let mut i = 0usize;
@@ -213,6 +215,25 @@ mod tests {
         assert!(text.contains("true"));
         assert!(text.contains("null"));
         assert!(text.contains("1"));
+    }
+
+    #[test]
+    fn json_colors_follow_the_theme_like_request_tokens() {
+        let spans = highlight_json_line("{\"a\": \"s\", \"b\": true}");
+        let fg = |text: &str| {
+            spans
+                .iter()
+                .find(|s| s.content == text)
+                .and_then(|s| s.style.fg)
+        };
+        assert_eq!(fg("\"a\""), Some(palette::syntax_property()));
+        assert_eq!(fg("\"s\""), Some(palette::syntax_string()));
+        assert_eq!(fg("true"), Some(palette::syntax_keyword()));
+        assert_eq!(
+            crate::ui::blocks::token_style::token_style("boolean", &[], "true").fg,
+            fg("true"),
+            "a request body literal matches the response body"
+        );
     }
 
     #[test]
