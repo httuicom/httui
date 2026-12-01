@@ -18,7 +18,7 @@ const REFS_NOTE: &str = "```http alias=login\nPOST https://x.test/login\n```\n\n
 
 /// `login` is referenced on line 8, where the fake's one reference sits.
 const FOOTER_NOTE: &str = "```http alias=login\nPOST https://x.test/login\n```\n\n\
-prose\n\nmore prose\n```http alias=me\nGET https://x.test/users/{{login.body.id}}\n```\n";
+prose\n\nmore prose\n```http alias=me\nGET https://x.test/users/{{login.response.body.id}}\n```\n";
 
 const SQL_NOTE: &str = "__sql__\n\n```db-sqlite alias=q\nSELECT se\n```\n";
 
@@ -202,7 +202,7 @@ async fn hover_asks_about_the_caret_of_an_open_field() {
     let uri = blocks_uri(&h.uri("note.md"));
     press(&mut h.app, KeyCode::Enter, KeyModifiers::NONE);
     press(&mut h.app, KeyCode::Char('k'), KeyModifiers::ALT);
-    let end = "GET https://x.test/users/{{login.body.id}}".len() as u32;
+    let end = "GET https://x.test/users/{{login.response.body.id}}".len() as u32;
     asked(&h, "textDocument/hover", &uri, 8, end).await;
     h.pump_until(|app| matches!(app.modal, Some(Modal::Hover(_))))
         .await;
@@ -223,20 +223,20 @@ async fn hover_on_a_focused_field_asks_about_its_first_ref() {
         .await;
     let screen = screen(&mut h.app);
     assert!(screen.contains("hover"), "{screen}");
-    assert_opens_below(&screen, "{{login.body.id}}");
+    assert_opens_below(&screen, "{{login.response.body.id}}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn hover_on_a_focused_header_opens_under_its_row() {
     let note = "```http alias=login\nPOST https://x.test/login\n```\n\n\
-```http alias=me\nGET https://x.test/users\nX-Ref: {{login.body.id}}\n```\n";
+```http alias=me\nGET https://x.test/users\nX-Ref: {{login.response.body.id}}\n```\n";
     let mut h = ready_on(note, "me", 1).await;
     let uri = blocks_uri(&h.uri("note.md"));
     press(&mut h.app, KeyCode::Char('k'), KeyModifiers::ALT);
     asked(&h, "textDocument/hover", &uri, 6, 9).await;
     h.pump_until(|app| matches!(app.modal, Some(Modal::Hover(_))))
         .await;
-    assert_opens_below(&screen(&mut h.app), "{{login.body.id}}");
+    assert_opens_below(&screen(&mut h.app), "{{login.response.body.id}}");
 }
 
 /// The hover popup leaves the focused field's text readable and opens
@@ -271,7 +271,7 @@ async fn the_footer_lists_where_the_alias_is_referenced() {
         (Position::new(line, start), Position::new(line, end))
     );
     let screen = screen(&mut h.app);
-    assert!(screen.contains("↓ body.id used by L9"), "{screen}");
+    assert!(screen.contains("↓ response.body.id used by L9"), "{screen}");
 
     let asked_once = log
         .iter()

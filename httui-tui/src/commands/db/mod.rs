@@ -161,6 +161,30 @@ fn find_close_marker(b: &[u8]) -> Option<usize> {
     None
 }
 
+/// Head of the positional ref `{{$prev.path}}`.
+pub(crate) const PREV_ALIAS: &str = "$prev";
+
+/// The block `{{$prev…}}` names from `current`: the closest block above
+/// that can run and has an alias, as the language server picks it.
+pub(crate) fn prev_block_index(
+    segments: &[crate::buffer::Segment],
+    current: usize,
+) -> Option<usize> {
+    segments
+        .iter()
+        .take(current)
+        .enumerate()
+        .rev()
+        .find_map(|(i, s)| match s {
+            crate::buffer::Segment::Block(b)
+                if b.alias.is_some() && (b.is_http() || b.is_db() || b.is_shell()) =>
+            {
+                Some(i)
+            }
+            _ => None,
+        })
+}
+
 pub(crate) fn resolve_one_ref(
     segments: &[crate::buffer::Segment],
     current_segment: usize,
@@ -171,6 +195,20 @@ pub(crate) fn resolve_one_ref(
     let head = parts.first().copied().unwrap_or("").trim();
     if head.is_empty() {
         return Err("empty reference".into());
+    }
+    if head == PREV_ALIAS {
+        let block = prev_block_index(segments, current_segment)
+            .and_then(|i| match segments.get(i) {
+                Some(crate::buffer::Segment::Block(b)) => Some(b),
+                _ => None,
+            })
+            .ok_or("`{{$prev}}` needs an aliased block above this one")?;
+        let alias = block.alias.as_deref().unwrap_or_default();
+        let cached = block
+            .cached_result
+            .as_ref()
+            .ok_or_else(|| format!("previous block `{alias}` hasn't run yet — execute it first"))?;
+        return resolve_in_result(block, cached, &parts[1..], head);
     }
     // Block refs are dotted (`alias.field…`); when missing, fall back
     // to env vars only for single-segment keys (`{{TOKEN}}`). This
@@ -188,30 +226,21 @@ pub(crate) fn resolve_one_ref(
             .cached_result
             .as_ref()
             .ok_or_else(|| format!("block `{head}` hasn't run yet — execute it first"))?;
-        let nav: Vec<&str> = parts[1..].to_vec();
-
-        // DB blocks get the multi-result shim that mirrors desktop's
-        // `makeDbResponseView` (`src/lib/blocks/references.ts:174-223`):
-        // the `response.*` namespace exposes three access patterns
-        // (passthrough / numeric / legacy column). Non-DB blocks keep
-        // the simple "strip `response` and dot-navigate" behavior.
-        if block.is_db() && nav.first().copied() == Some("response") && is_db_response_shape(cached)
-        {
-            return resolve_db_response_path(cached, &nav[1..]);
+        let nav = &parts[1..];
+        // HTTP and DB results sit under `response` in the envelope the
+        // desktop and the language server resolve against; shell results
+        // are read directly (`{{sh.stdout}}`).
+        if block.is_shell() || nav.is_empty() {
+            return resolve_in_result(block, cached, nav, head);
         }
-
-        // Skip a literal `response` segment for desktop-compat:
-        // `{{alias.response.path}}` ≡ `{{alias.path}}`.
-        let mut nav = nav;
-        if nav.first().copied() == Some("response") {
-            nav.remove(0);
-        }
-        let mut value = cached;
-        for part in &nav {
-            value = navigate_json(value, part)
-                .ok_or_else(|| format!("path `{part}` not found in `{head}`"))?;
-        }
-        return value_for_bind(value);
+        return match nav.split_first() {
+            Some((&"response", rest)) => resolve_in_result(block, cached, rest, head),
+            _ => Err(format!(
+                "`{{{{{}}}}}` needs `response`: use `{{{{{head}.response.{}}}}}`",
+                parts.join("."),
+                nav.join(".")
+            )),
+        };
     }
     // No matching block. A dotted reference can only be a block, so
     // fail loudly. Single-segment refs try env vars next.
@@ -231,6 +260,31 @@ pub(crate) fn resolve_one_ref(
 /// it to add the no-active-environment hint.
 pub(crate) const NOT_ALIAS_OR_ENV: &str = "is not a block alias above or an env var";
 
+/// Walk `nav` from a block's result itself: what `response` names in a
+/// named ref, and where `$prev` starts. A DB result goes through the
+/// multi-result view; a shell result skips a leading `response` it has
+/// no field for, as the language server does.
+fn resolve_in_result(
+    block: &crate::buffer::block::BlockNode,
+    cached: &serde_json::Value,
+    nav: &[&str],
+    head: &str,
+) -> Result<serde_json::Value, String> {
+    if block.is_db() && is_db_response_shape(cached) {
+        return resolve_db_response_path(cached, nav);
+    }
+    let nav = match nav.split_first() {
+        Some((&"response", rest)) if block.is_shell() && cached.get("response").is_none() => rest,
+        _ => nav,
+    };
+    let mut value = cached;
+    for part in nav {
+        value = navigate_json(value, part)
+            .ok_or_else(|| format!("path `{part}` not found in `{head}`"))?;
+    }
+    value_for_bind(value)
+}
+
 /// Quick check: does this cached value carry the shape of a serialized
 /// `DbResponse` (top-level `results` array)? Used to gate the DB-only
 /// ref shim so older / non-DB cached blobs keep navigating raw.
@@ -239,7 +293,8 @@ fn is_db_response_shape(v: &serde_json::Value) -> bool {
 }
 
 /// Navigate the part of a `{{alias.response.…}}` ref that comes
-/// *after* the literal `response` segment. Three access patterns,
+/// *after* the literal `response` segment (all of a `{{$prev.…}}`
+/// one). Three access patterns,
 /// dispatched on the first remaining segment:
 ///
 /// - `response.results` / `response.messages` / `response.stats` /
@@ -373,5 +428,7 @@ pub async fn resolve_connection_id(
     Err(format!("Connection '{key}' not found"))
 }
 
+#[cfg(test)]
+mod ref_tests;
 #[cfg(test)]
 mod tests;

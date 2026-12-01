@@ -34,7 +34,7 @@ pub enum ExCmd {
     /// scope is always document-global. The substitution serializes
     /// the doc to markdown, replaces the literal substring, and
     /// re-parses — works uniformly across prose and block bodies
-    /// so renaming an alias used in `{{alias.x}}` refs Just Works.
+    /// so renaming an alias used in `{{alias.response.x}}` refs Just Works.
     Substitute {
         pattern: String,
         replacement: String,
@@ -271,7 +271,7 @@ fn apply_substitute(app: &mut App, pattern: String, replacement: String) -> ExRe
     }
     let after = before.replace(&pattern, &replacement);
     // `Document::from_markdown` re-parses block fences, so renaming
-    // an alias used in `{{alias.x}}` refs is reflected by the
+    // an alias used in `{{alias.response.x}}` refs is reflected by the
     // dependency-resolution layer on the next run.
     match crate::buffer::Document::from_markdown(&after) {
         Ok(new_doc) => {

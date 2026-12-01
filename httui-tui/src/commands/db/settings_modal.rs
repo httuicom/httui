@@ -306,7 +306,7 @@ pub fn confirm_db_settings_modal(app: &mut App) {
 
 /// The value a field saves: `None` clears the key. Choices save as
 /// picked (`auto` clears); the alias must be unique in the note and
-/// usable in `{{alias.path}}`; cwd is required; the rest are
+/// usable in `{{alias.response.path}}`; cwd is required; the rest are
 /// non-negative integers.
 fn parse_field(
     app: &App,
@@ -332,7 +332,7 @@ fn parse_field(
     }
 }
 
-/// An alias goes in the info string and in `{{alias.path}}`, so it is
+/// An alias goes in the info string and in `{{alias.response.path}}`, so it is
 /// letters, digits, `_` and `-`; and it is unique in the note, since a
 /// duplicate would shadow the other block's results.
 fn validate_alias(app: &App, segment_idx: usize, alias: &str) -> Result<(), String> {

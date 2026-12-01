@@ -46,6 +46,8 @@ mod modal_style_flow_tests;
 #[cfg(test)]
 mod popups_flow_tests;
 #[cfg(test)]
+mod ref_runtime_flow_tests;
+#[cfg(test)]
 mod shell_block_flow_tests;
 #[cfg(test)]
 mod shell_results_flow_tests;

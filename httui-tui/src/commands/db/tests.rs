@@ -224,7 +224,7 @@ fn resolve_block_refs_replaces_refs_with_question_marks() {
     let (sql, binds) = resolve_block_refs(
         doc.segments(),
         blocks[1],
-        "SELECT * FROM users WHERE id = {{upstream.id}}",
+        "SELECT * FROM users WHERE id = {{upstream.response.id}}",
         &empty_env(),
     )
     .expect("resolves");
@@ -241,7 +241,7 @@ fn resolve_block_refs_keeps_non_ascii_sql_intact() {
     let (sql, binds) = resolve_block_refs(
         doc.segments(),
         blocks[1],
-        "SELECT 'São Paulo', 'ação' WHERE id = {{upstream.id}} -- ç {{ unclosed",
+        "SELECT 'São Paulo', 'ação' WHERE id = {{upstream.response.id}} -- ç {{ unclosed",
         &empty_env(),
     )
     .expect("resolves");
@@ -288,7 +288,7 @@ fn resolve_block_refs_blocks_sql_injection_via_string_value() {
     let (sql, binds) = resolve_block_refs(
         doc.segments(),
         blocks[1],
-        "SELECT * FROM users WHERE id = {{evil.id}}",
+        "SELECT * FROM users WHERE id = {{evil.response.id}}",
         &empty_env(),
     )
     .expect("resolves");
@@ -315,7 +315,7 @@ fn resolve_block_refs_emits_one_bind_per_placeholder_in_order() {
     let (sql, binds) = resolve_block_refs(
         doc.segments(),
         blocks[1],
-        "SELECT {{src.a}}, {{src.b}}, {{src.c}}",
+        "SELECT {{src.response.a}}, {{src.response.b}}, {{src.response.c}}",
         &empty_env(),
     )
     .expect("resolves");
@@ -345,7 +345,7 @@ fn resolve_block_refs_preserves_value_types() {
     let (_, binds) = resolve_block_refs(
         doc.segments(),
         blocks[1],
-        "SELECT {{src.n}}, {{src.f}}, {{src.z}}",
+        "SELECT {{src.response.n}}, {{src.response.f}}, {{src.response.z}}",
         &empty_env(),
     )
     .expect("resolves");
@@ -383,7 +383,7 @@ fn resolve_block_refs_rejects_array_or_object_value() {
     let err = resolve_block_refs(
         doc.segments(),
         blocks[1],
-        "SELECT * FROM x WHERE y = {{src.items}}",
+        "SELECT * FROM x WHERE y = {{src.response.items}}",
         &empty_env(),
     )
     .expect_err("array values can't bind");
@@ -398,7 +398,7 @@ fn resolve_block_refs_unknown_alias_errors() {
     let err = resolve_block_refs(
         doc.segments(),
         blocks[0],
-        "SELECT * FROM x WHERE y = {{ghost.id}}",
+        "SELECT * FROM x WHERE y = {{ghost.response.id}}",
         &empty_env(),
     )
     .expect_err("ghost alias has no upstream block");

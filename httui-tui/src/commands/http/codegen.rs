@@ -175,7 +175,7 @@ mod tests {
     async fn copy_as_curl_ref_resolution_failure_surfaces_error() {
         // Unresolvable ref — alias `ghost` doesn't exist above; the
         // resolver returns an error.
-        let md = "```http alias=a\nGET https://example.com/x?id={{ghost.body.id}}\n```\n";
+        let md = "```http alias=a\nGET https://example.com/x?id={{ghost.response.body.id}}\n```\n";
         let (mut app, _d, _v) = app_with_doc(md).await;
         place_cursor_in_first_block(&mut app);
         copy_as_curl(&mut app);

@@ -130,7 +130,7 @@ pub(crate) fn run_focused_block(app: &mut App) {
         // Load + hydrate via the shared helper so the loaded document
         // carries any persisted `cached_result` for blocks above the
         // focused one — the BLOCKS view Response card paints
-        // immediately and `{{alias.body.…}}` resolves on first use.
+        // immediately and `{{alias.response.body.…}}` resolves on first use.
         let doc = match crate::document_loader::load_and_hydrate(
             &app.vault_path,
             &file_path_rel,

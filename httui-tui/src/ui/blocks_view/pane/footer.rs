@@ -85,8 +85,8 @@ pub(super) fn compute_footer_lines(
 }
 
 /// Line of the reference whose alias token spans chars `start..end` of
-/// `text`, and the path written after the alias (`body.id` in
-/// `{{alias.body.id}}`, empty for `{{alias}}`).
+/// `text`, and the path written after the alias (`response.body.id` in
+/// `{{alias.response.body.id}}`, empty for `{{alias}}`).
 fn consumer(text: &str, start: usize, end: usize) -> (usize, String) {
     let byte = |n: usize| text.char_indices().nth(n).map_or(text.len(), |(i, _)| i);
     let line = text[..byte(start)].matches('\n').count();

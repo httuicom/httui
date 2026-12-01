@@ -766,7 +766,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn run_db_block_inner_ref_resolution_failure_errors() {
         // Reference an unknown alias — resolve_block_refs errors before connection resolution.
-        let md = "```db-sqlite alias=q connection=c\nSELECT {{ghost.body.id}};\n```\n";
+        let md = "```db-sqlite alias=q connection=c\nSELECT {{ghost.response.body.id}};\n```\n";
         let (mut app, idx, _d, _v) = app_with_block(md).await;
         run_db_block_inner(&mut app, idx, false, None, false);
         let s = app.status_message.expect("status");

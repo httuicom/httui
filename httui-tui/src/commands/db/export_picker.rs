@@ -500,7 +500,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn confirm_export_picker_http_with_unresolvable_ref_surfaces_error() {
-        let md = "```http alias=a\nGET https://x.com/{{ghost.body.id}}\n```\n";
+        let md = "```http alias=a\nGET https://x.com/{{ghost.response.body.id}}\n```\n";
         let (mut app, _d, _v) = app_with_doc(md).await;
         place_cursor_in_first_block(&mut app);
         open_export_picker(&mut app).unwrap();

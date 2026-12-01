@@ -280,7 +280,7 @@ async fn cancelling_keeps_what_was_printed() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_shell_dependency_never_runs_on_its_own() {
-    let note = "```shell alias=tok cwd=.\necho t\n```\n\n```http alias=call\nGET https://x.test/{{tok.output}}\n```\n";
+    let note = "```shell alias=tok cwd=.\necho t\n```\n\n```http alias=call\nGET https://x.test/{{tok.stdout}}\n```\n";
     let (mut app, _rx, _d, _v) = app_on(note).await;
     let blocks = block_indices(&app);
     crate::commands::refs::start_run_chain(&mut app, blocks[1]);

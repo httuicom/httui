@@ -6,9 +6,9 @@ use serde_json::json;
 
 const URI: &str = "file:///v/n.md#blocks";
 const NOTE: &str = "```http alias=login\nPOST https://x.test/login\n```\n\n\
-```http alias=me\nGET https://x.test/users/{{login.body.id}}\n\
-X-Session: {{login.body.session}}\n```\n\n\
-```shell alias=s\necho {{login}} {{login.body.id}}\n```\n";
+```http alias=me\nGET https://x.test/users/{{login.response.body.id}}\n\
+X-Session: {{login.response.body.session}}\n```\n\n\
+```shell alias=s\necho {{login}} {{login.response.body.id}}\n```\n";
 
 /// Range of the `n`-th `{{login` alias token of `text`, as the server
 /// sends it.
@@ -55,8 +55,8 @@ fn consumers_group_by_path_on_their_note_lines() {
         got,
         [
             ("", Some(r#"{"body":{"id":"usr_1","session":…"#), &[11][..]),
-            ("body.id", Some("usr_1"), &[6, 11][..]),
-            ("body.session", Some("s"), &[7][..]),
+            ("response.body.id", Some("usr_1"), &[6, 11][..]),
+            ("response.body.session", Some("s"), &[7][..]),
         ]
     );
 }
@@ -103,7 +103,10 @@ fn references_about_another_alias_show_nothing() {
 
 #[test]
 fn references_after_an_edit_shift_with_their_text() {
-    let old = NOTE.replace("{{login.body.id}}\nX", "{{login.body.id}}\n\nX");
+    let old = NOTE.replace(
+        "{{login.response.body.id}}\nX",
+        "{{login.response.body.id}}\n\nX",
+    );
     let lsp = host(&old, vec![alias_range(&old, 0), alias_range(&old, 1)]);
     let source = doc();
     let lines = compute_footer_lines(Some(&source), &lsp, &ParsedView::empty());

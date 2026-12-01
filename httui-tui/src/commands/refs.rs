@@ -2,6 +2,7 @@
 
 use crate::app::{App, StatusKind};
 use crate::buffer::{Cursor, Segment};
+use crate::commands::db::{prev_block_index, PREV_ALIAS};
 use httui_core::references;
 use std::collections::HashSet;
 
@@ -59,16 +60,20 @@ fn walk_deps(
             Some(a) if !a.is_empty() => a,
             _ => continue,
         };
-        let dep_idx = segments
-            .iter()
-            .take(idx)
-            .enumerate()
-            .filter_map(|(i, s)| match s {
-                Segment::Block(b) => Some((i, b)),
-                _ => None,
-            })
-            .find(|(_, b)| b.alias.as_deref() == Some(alias))
-            .map(|(i, _)| i);
+        let dep_idx = if alias == PREV_ALIAS {
+            prev_block_index(segments, idx)
+        } else {
+            segments
+                .iter()
+                .take(idx)
+                .enumerate()
+                .filter_map(|(i, s)| match s {
+                    Segment::Block(b) => Some((i, b)),
+                    _ => None,
+                })
+                .find(|(_, b)| b.alias.as_deref() == Some(alias))
+                .map(|(i, _)| i)
+        };
         let Some(dep_idx) = dep_idx else {
             continue;
         };
@@ -80,8 +85,9 @@ fn walk_deps(
             continue;
         }
         if dep_block.is_shell() {
+            let name = dep_block.alias.as_deref().unwrap_or(alias);
             return Err(format!(
-                "run `{alias}` first: shell blocks never run on their own"
+                "run `{name}` first: shell blocks never run on their own"
             ));
         }
         walk_deps(segments, dep_idx, out, seen, in_progress, depth + 1)?;
@@ -218,7 +224,7 @@ mod tests {
     #[test]
     fn collect_returns_dep_when_target_cites_uncached_upstream() {
         let md =
-            "```http alias=a\nGET /upstream\n```\n\n```http alias=b\nGET /x?id={{a.body.id}}\n```\n";
+            "```http alias=a\nGET /upstream\n```\n\n```http alias=b\nGET /x?id={{a.response.body.id}}\n```\n";
         let d = doc_from(md);
         let idxs = block_idxs(&d);
         let deps = collect_unrun_deps(d.segments(), idxs[1]).unwrap();
@@ -229,7 +235,7 @@ mod tests {
     fn collect_skips_dep_already_cached() {
         // The dedup story: cached deps are not re-run.
         let md =
-            "```http alias=a\nGET /upstream\n```\n\n```http alias=b\nGET /x?id={{a.body.id}}\n```\n";
+            "```http alias=a\nGET /upstream\n```\n\n```http alias=b\nGET /x?id={{a.response.body.id}}\n```\n";
         let mut d = doc_from(md);
         let idxs = block_idxs(&d);
         set_cache(&mut d, idxs[0], serde_json::json!({"body": {"id": 7}}));
@@ -246,11 +252,11 @@ GET /a
 ```
 
 ```http alias=b
-GET /b?x={{a.body.x}}
+GET /b?x={{a.response.body.x}}
 ```
 
 ```http alias=c
-GET /c?y={{b.body.y}}
+GET /c?y={{b.response.body.y}}
 ```
 ";
         let d = doc_from(md);
@@ -269,15 +275,15 @@ GET /a
 ```
 
 ```http alias=b
-GET /b?x={{a.body.x}}
+GET /b?x={{a.response.body.x}}
 ```
 
 ```http alias=c
-GET /c?x={{a.body.x}}
+GET /c?x={{a.response.body.x}}
 ```
 
 ```http alias=d
-GET /d?b={{b.body.y}}&c={{c.body.y}}
+GET /d?b={{b.response.body.y}}&c={{c.response.body.y}}
 ```
 ";
         let d = doc_from(md);
@@ -322,11 +328,44 @@ GET /d?b={{b.body.y}}&c={{c.body.y}}
 
     #[test]
     fn collect_skips_dep_with_no_matching_alias() {
-        let md = "```http alias=a\nGET /x?t={{ghost.id}}\n```\n";
+        let md = "```http alias=a\nGET /x?t={{ghost.response.id}}\n```\n";
         let d = doc_from(md);
         let idxs = block_idxs(&d);
         let deps = collect_unrun_deps(d.segments(), idxs[0]).unwrap();
         assert!(deps.is_empty());
+    }
+
+    #[test]
+    fn prev_runs_the_closest_aliased_block_above_first() {
+        let md = "\
+```http alias=a
+GET /a
+```
+
+```http
+GET /anonymous
+```
+
+```http alias=b
+GET /b?x={{$prev.body.id}}
+```
+";
+        let d = doc_from(md);
+        let idxs = block_idxs(&d);
+        let deps = collect_unrun_deps(d.segments(), idxs[2]).unwrap();
+        assert_eq!(deps, vec![idxs[0]], "the anonymous block is skipped");
+        assert!(collect_unrun_deps(d.segments(), idxs[0])
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn prev_on_an_unrun_shell_block_names_its_alias() {
+        let md = "```shell alias=sh cwd=.\necho 1\n```\n\n```http alias=b\nGET /b?x={{$prev.stdout}}\n```\n";
+        let d = doc_from(md);
+        let idxs = block_idxs(&d);
+        let err = collect_unrun_deps(d.segments(), idxs[1]).unwrap_err();
+        assert!(err.contains("run `sh` first"), "{err}");
     }
 
     use crate::app::{App, RunningKind, RunningQuery};
@@ -534,7 +573,7 @@ GET /d?b={{b.body.y}}&c={{c.body.y}}
         md.push_str("```http alias=a0\nGET /a\n```\n\n");
         for i in 1..=55usize {
             md.push_str(&format!(
-                "```http alias=a{i}\nGET /a?x={{{{a{}.body.id}}}}\n```\n\n",
+                "```http alias=a{i}\nGET /a?x={{{{a{}.response.body.id}}}}\n```\n\n",
                 i - 1
             ));
         }
