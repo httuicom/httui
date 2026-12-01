@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **TUI**: a ref can read a block of another note of the vault: the note's vault-relative path, then the alias, then the usual path — `{{notes/api/auth.md/login.response.body.token}}`, `{{auth.md/login.response.status}}` for a note at the root, `{{notes/ops/deploy.md/build.stdout}}` for a shell block. Any aliased block of that note can be named (not only the ones above), HTTP and DB results go through `response` as in local refs, and the value is the block's latest saved result, read from its open buffer when the note is open and from disk otherwise. When a run (DOC or BLOCKS, any block type) needs such a block and it has no saved result yet, that block runs first — with its own dependencies, in its note and in further notes — its result is saved under its note and shown in every open copy of it, and the run goes on; the status bar says what is running (`running login in notes/api/auth.md…`) and cancel stops the whole chain. Shell blocks and DB writes are never run for you (`run build in notes/ops/deploy.md first: shell blocks never run on their own`), a loop across notes is refused with its hops (`a.md/x → b.md/y → a.md/x`), and a missing note or alias, or a path to the note the ref is in, says so. With httui-lsp's cross-note support, ref completion walks a note path in both input profiles — `/` offers the folder's subfolders and notes, accepting one goes on to the next level or the note's aliases — and the note path is drawn as a path (the new `httui.note` token).
 
+### Fixed
+
+- **TUI**: on the very first run, after picking a vault, `Cmd` and `Ctrl-Shift` keys work and hints show `Cmd-Enter` — the picker's leftover key reader used to make the editor think the terminal couldn't report them.
+
 ## [0.4.16] - 2026-12-01
 
 ### Added
