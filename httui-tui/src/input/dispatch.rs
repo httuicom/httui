@@ -45,7 +45,7 @@ pub fn dispatch(app: &mut App, key: KeyEvent) {
     let in_form = app.form_input_active();
     let action = match app.vim.mode {
         Mode::Normal => parse_normal(&mut app.vim, key),
-        Mode::Insert => parse_insert(key),
+        Mode::Insert => insert_key(app, key),
         Mode::CommandLine => parse_cmdline(key),
         Mode::Search => parse_search(key),
         Mode::QuickOpen => parse_quickopen(key),
@@ -90,10 +90,12 @@ pub fn dispatch(app: &mut App, key: KeyEvent) {
     } else {
         None
     };
+    let marks_before = marked_text(app, &action);
     apply_action(app, action, /* recording = */ true);
     if let Some(s) = swap {
         s.exit(app);
     }
+    after_vim_action(app, action, marks_before);
 
     // ExitInsert from genuine prose: the user might have just typed a
     // closing fence, so re-scan the prose for newly complete blocks
@@ -117,6 +119,53 @@ pub fn dispatch(app: &mut App, key: KeyEvent) {
     // the cursor; everything else is a no-op for the popup.
     if matches!(action, Action::InsertChar(_) | Action::DeleteBackward) && !in_form {
         refresh_completion_popup(app);
+    }
+}
+
+/// Insert-mode keys: `Ctrl-R` waits for a register name, then types it.
+fn insert_key(app: &mut App, key: KeyEvent) -> Action {
+    use crossterm::event::{KeyCode, KeyModifiers};
+    if std::mem::take(&mut app.vim.pending_insert_reg) {
+        return match key.code {
+            KeyCode::Char(c) if crate::vim::register::is_valid_name(c) => Action::InsertRegister(c),
+            _ => Action::Noop,
+        };
+    }
+    if key.modifiers == KeyModifiers::CONTROL && key.code == KeyCode::Char('r') {
+        app.vim.pending_insert_reg = true;
+        return Action::Noop;
+    }
+    parse_insert(key)
+}
+
+/// The source text before an action, when the buffer holds marks that
+/// an edit may shift. A macro's keys adjust them one by one.
+fn marked_text(app: &App, action: &Action) -> Option<String> {
+    if matches!(action, Action::PlayMacro(..)) {
+        return None;
+    }
+    let doc = app.document()?;
+    (!doc.marks().is_empty()).then(|| doc.source_text())
+}
+
+/// Vim bookkeeping after a key's action: normal mode never rests past
+/// a line's last char, a `"{reg}` lives for one command only, and marks
+/// follow the lines an edit moved.
+fn after_vim_action(app: &mut App, action: Action, marks_before: Option<String>) {
+    if action != Action::Noop {
+        app.vim.register = None;
+    }
+    let normal = app.vim.mode == Mode::Normal;
+    if let Some(doc) = app.document_mut() {
+        if normal {
+            crate::input::apply::vim_edit::clamp_normal_cursor(doc);
+        }
+        if let Some(old) = marks_before {
+            let new = doc.source_text();
+            if new != old {
+                doc.marks_mut().adjust(&old, &new);
+            }
+        }
     }
 }
 
@@ -349,6 +398,13 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
         | Action::BlocksTabNew
         | Action::BlocksTabClose => {
             crate::input::apply::blocks_view::apply_blocks_view(app, action)
+        }
+        Action::SetMark(_)
+        | Action::RecordMacro(_)
+        | Action::StopRecording
+        | Action::PlayMacro(..)
+        | Action::InsertRegister(_) => {
+            crate::input::apply::marks_macros::apply_marks_macros(app, action)
         }
         Action::ShowRefPreview => crate::lsp::show_hover(app),
         Action::ResultSetNext => crate::input::apply::result_set::cycle_result_set(app, 1),

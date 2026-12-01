@@ -31,7 +31,18 @@ pub enum Action {
     Paste(PastePos, usize),
     Undo,
     Redo,
+    /// `.`; a non-zero count replaces the repeated change's count.
     RepeatChange(usize),
+    /// `m{mark}`.
+    SetMark(char),
+    /// `q{reg}`: start recording typed keys into a register.
+    RecordMacro(char),
+    /// `q` while recording.
+    StopRecording,
+    /// `[count]@{reg}` (`@@` = the last one played).
+    PlayMacro(char, usize),
+    /// `Ctrl-R {reg}` in insert mode: type the register's text.
+    InsertRegister(char),
     EnterSearch(bool),
     SearchChar(char),
     SearchBackspace,

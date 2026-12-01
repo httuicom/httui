@@ -174,7 +174,7 @@ async fn vim_j_and_k_keep_the_column() {
     let (mut app, _d, _v) = app_on(PROSE, EditorMode::Vim).await;
     park_prose(&mut app, 8);
     keys(&mut app, "j");
-    assert_eq!(line_col(&app), (1, 2));
+    assert_eq!(line_col(&app), (1, 1), "normal mode rests on the last char");
     keys(&mut app, "j");
     assert_eq!(line_col(&app), (2, 8));
     keys(&mut app, "kk");

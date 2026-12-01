@@ -25,6 +25,8 @@ pub mod git_conflict_resolver;
 pub mod git_log_page;
 pub mod git_panel;
 pub mod git_share;
+/// Marks, macros and insert-mode `Ctrl-R`.
+pub mod marks_macros;
 pub mod misc;
 pub mod modal_detail;
 pub mod navigation;
@@ -57,4 +59,6 @@ pub mod tree_nav;
 pub mod typing;
 /// Vault picker + sub-modals (create / clone / open / missing).
 pub mod vault_modals;
+/// Vim insert counts / autoindent, undo cursor and motion rules.
+pub mod vim_edit;
 pub mod window;

@@ -24,10 +24,8 @@ pub fn parse_normal(state: &mut VimState, key: KeyEvent) -> Action {
         return Action::Noop;
     }
 
-    // The argument of an unimplemented command: swallowed with it.
-    if state.pending_arg {
-        state.reset_pending();
-        return Action::Noop;
+    if let Some(cmd) = state.pending_arg.take() {
+        return super::normal_args::resolve(state, cmd, key);
     }
 
     // Modifiers match exactly: a Ctrl / Alt / Super chord on a letter is
@@ -162,6 +160,7 @@ pub fn parse_normal(state: &mut VimState, key: KeyEvent) -> Action {
         return Action::Noop;
     }
 
+    let explicit_count = state.pending_count;
     let count = state.take_count();
 
     // Operator-pending branch. `d`/`c`/`y` set state.pending_operator;
@@ -215,6 +214,14 @@ pub fn parse_normal(state: &mut VimState, key: KeyEvent) -> Action {
                 return Action::OperatorMotion(op, m, op_count.max(1) * count.max(1));
             }
             state.pending_operator = None;
+            return Action::Noop;
+        }
+        // Mark motion — `d'a`, `` y`a ``: the mark name comes next.
+        if let KeyCode::Char(c @ ('\'' | '`')) = code {
+            state.pending_operator = Some((op, op_count.max(1) * count.max(1)));
+            state.pending_arg = Some(crate::vim::state::ArgCmd::JumpMark {
+                linewise: c == '\'',
+            });
             return Action::Noop;
         }
         // Text-object prefix. `i` or `a` starts the trigram; the next
@@ -296,13 +303,18 @@ pub fn parse_normal(state: &mut VimState, key: KeyEvent) -> Action {
             }
         }
 
-        // Insert variants.
-        (_, KeyCode::Char('i')) => Action::EnterInsert(InsertPos::Current),
-        (_, KeyCode::Char('a')) => Action::EnterInsert(InsertPos::After),
-        (_, KeyCode::Char('I')) => Action::EnterInsert(InsertPos::LineStart),
-        (_, KeyCode::Char('A')) => Action::EnterInsert(InsertPos::LineEnd),
-        (_, KeyCode::Char('o')) => Action::EnterInsert(InsertPos::LineBelow),
-        (_, KeyCode::Char('O')) => Action::EnterInsert(InsertPos::LineAbove),
+        // Insert variants; the count repeats the typed text on `<Esc>`.
+        (_, KeyCode::Char(c @ ('i' | 'a' | 'I' | 'A' | 'o' | 'O'))) => {
+            state.insert_count = count;
+            Action::EnterInsert(match c {
+                'i' => InsertPos::Current,
+                'a' => InsertPos::After,
+                'I' => InsertPos::LineStart,
+                'A' => InsertPos::LineEnd,
+                'o' => InsertPos::LineBelow,
+                _ => InsertPos::LineAbove,
+            })
+        }
 
         // Operator shortcuts (uppercase). All of these decompose into
         // `<op><motion>` or `<op><op>` so the operator engine handles them.
@@ -328,7 +340,9 @@ pub fn parse_normal(state: &mut VimState, key: KeyEvent) -> Action {
         // History.
         (KeyModifiers::NONE, KeyCode::Char('u')) => Action::Undo,
         (KeyModifiers::CONTROL, KeyCode::Char('r')) => Action::Redo,
-        (KeyModifiers::NONE, KeyCode::Char('.')) => Action::RepeatChange(count),
+        (KeyModifiers::NONE, KeyCode::Char('.')) => {
+            Action::RepeatChange(explicit_count.unwrap_or(0))
+        }
 
         // Search entry + repeat.
         (KeyModifiers::NONE | KeyModifiers::SHIFT, KeyCode::Char('/')) => Action::EnterSearch(true),
@@ -344,12 +358,10 @@ pub fn parse_normal(state: &mut VimState, key: KeyEvent) -> Action {
         // Emergency quit.
         (KeyModifiers::CONTROL, KeyCode::Char('c')) => Action::Quit,
 
-        // Commands that take one argument key and are not implemented:
-        // registers, macros, marks, replace-char. The argument is
-        // swallowed with them.
-        (_, KeyCode::Char('"' | 'q' | 'm' | '\'' | '`' | '@' | 'r')) => {
-            state.pending_arg = true;
-            Action::Noop
+        // Commands that take one argument key: registers, marks, macros
+        // (and replace-char, whose argument is swallowed).
+        (_, KeyCode::Char(c @ ('"' | 'q' | 'm' | '\'' | '`' | '@' | 'r'))) => {
+            super::normal_args::begin(state, c, count).unwrap_or(Action::Noop)
         }
 
         _ => Action::Noop,

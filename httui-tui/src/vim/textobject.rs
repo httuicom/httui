@@ -139,57 +139,55 @@ fn word_range(rope: &Rope, cursor: usize, around: bool) -> Option<(usize, usize)
 
 // ───────────── quote ─────────────
 
+/// Vim's quote object on the cursor's line (a backslash escapes a
+/// quote): off a quote, the nearest quotes before and after the cursor
+/// pair up, or the first two ahead when none is before it; on a quote,
+/// counting from the line start tells opening from closing. `a"` takes
+/// the white space after the closing quote, or before the opening one
+/// when none follows.
 fn quote_range(rope: &Rope, cursor: usize, delim: char, around: bool) -> Option<(usize, usize)> {
     let total = rope.len_chars();
     if total == 0 {
         return None;
     }
-
-    // Search left including the cursor's own char.
-    let mut left = None;
-    let mut i = cursor;
-    loop {
-        let c = rope.char(i);
-        if c == '\n' {
-            break;
-        }
-        if c == delim {
-            left = Some(i);
-            break;
-        }
-        if i == 0 {
-            break;
-        }
-        i -= 1;
+    let cursor = cursor.min(total - 1);
+    let line = rope.char_to_line(cursor);
+    let start = rope.line_to_char(line);
+    let mut end = start;
+    while end < total && rope.char(end) != '\n' {
+        end += 1;
     }
-    let left = left?;
-
-    // Search right strictly after `left`.
-    let mut right = None;
-    let mut j = if cursor > left { cursor } else { left + 1 };
-    // Step over the cursor itself if cursor was on `left` already, to avoid
-    // matching the same delimiter twice.
-    if j == left {
-        j += 1;
-    }
-    while j < total {
-        let c = rope.char(j);
-        if c == '\n' {
-            break;
+    let quotes: Vec<usize> = (start..end)
+        .filter(|&i| rope.char(i) == delim && (i == start || rope.char(i - 1) != '\\'))
+        .collect();
+    let before = quotes.iter().filter(|&&q| q < cursor).count();
+    let pair = if quotes.contains(&cursor) {
+        if before % 2 == 0 {
+            (cursor, *quotes.get(before + 1)?)
+        } else {
+            (quotes[before - 1], cursor)
         }
-        if c == delim {
-            right = Some(j);
-            break;
-        }
-        j += 1;
-    }
-    let right = right?;
-
-    if around {
-        Some((left, right + 1))
+    } else if before > 0 {
+        (quotes[before - 1], *quotes.get(before)?)
     } else {
-        Some((left + 1, right))
+        (*quotes.first()?, *quotes.get(1)?)
+    };
+    let (left, right) = pair;
+    if !around {
+        return Some((left + 1, right));
     }
+    let blank = |i: usize| matches!(rope.char(i), ' ' | '\t');
+    let mut hi = right + 1;
+    while hi < end && blank(hi) {
+        hi += 1;
+    }
+    let mut lo = left;
+    if hi == right + 1 {
+        while lo > start && blank(lo - 1) {
+            lo -= 1;
+        }
+    }
+    Some((lo, hi))
 }
 
 // ───────────── pair ─────────────
@@ -354,7 +352,35 @@ mod tests {
             &d,
         )
         .unwrap();
-        assert_eq!(slice(&d, s, e), "\"hello\"");
+        assert_eq!(slice(&d, s, e), "\"hello\" ", "takes the trailing blank");
+    }
+
+    #[test]
+    fn quotes_pair_from_the_line_start_and_seek_forward() {
+        let q = |text: &str, cursor: usize, around: bool| {
+            let d = doc_with_cursor(text, cursor);
+            let obj = TextObject::Quote { delim: '"', around };
+            compute_range(obj, &d).map(|(_, s, e)| slice(&d, s, e))
+        };
+        assert_eq!(q("say \"hi\" x", 0, true).as_deref(), Some("\"hi\" "));
+        assert_eq!(q("a == \"s t\")", 7, true).as_deref(), Some(" \"s t\""));
+        assert_eq!(
+            q("\"a\" x \"b\"", 2, false).as_deref(),
+            Some("a"),
+            "on a closing quote"
+        );
+        assert_eq!(
+            q("\"a\" x \"b\"", 4, false).as_deref(),
+            Some(" x "),
+            "between pairs"
+        );
+        assert_eq!(
+            q("x \\\"y\" \"z\"", 0, false).as_deref(),
+            Some(" "),
+            "escaped quote skipped"
+        );
+        assert_eq!(q("\"open", 0, false), None);
+        assert_eq!(q("a \"b", 3, false), None);
     }
 
     #[test]

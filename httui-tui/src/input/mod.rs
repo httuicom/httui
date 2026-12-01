@@ -53,4 +53,10 @@ mod undo_flow_tests;
 #[cfg(test)]
 mod view_flow_tests;
 #[cfg(test)]
+mod vim_diff_tests;
+#[cfg(test)]
+pub(crate) mod vim_flow_test;
+#[cfg(test)]
+mod vim_operator_flow_tests;
+#[cfg(test)]
 mod vim_unknown_keys_flow_tests;

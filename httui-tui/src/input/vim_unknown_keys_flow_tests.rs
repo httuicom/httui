@@ -80,7 +80,7 @@ async fn r_is_the_run_key_and_r_char_is_a_noop_when_unbound() {
     let (mut app, _d, _v) = vim_app("").await;
     keys(&mut app, "r");
     assert!(app.status_message.is_some(), "r ran the block command");
-    assert!(!app.vim.pending_arg, "the binding consumed r");
+    assert!(app.vim.pending_arg.is_none(), "the binding consumed r");
 
     let (mut app, _d, _v) = vim_app("[vim]\nrun_block = \"alt+r\"\n").await;
     let before = md(&app);
@@ -90,10 +90,19 @@ async fn r_is_the_run_key_and_r_char_is_a_noop_when_unbound() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn register_macro_mark_and_replace_commands_swallow_their_argument() {
-    for text in ["R", "\"a", "qa", "qx", "ma", "mx", "'a", "`a", "@a", "3R"] {
+async fn register_macro_mark_and_replace_commands_take_their_argument() {
+    for text in ["R", "qa", "qx", "ma", "mx", "'a", "`a", "@a", "3R"] {
         assert_noop(text).await;
     }
+    let (mut app, _d, _v) = vim_app("").await;
+    keys(&mut app, "\"a");
+    assert_eq!(
+        app.vim.register,
+        Some('a'),
+        "a register waits for its command"
+    );
+    press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+    assert_eq!(app.vim.register, None);
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -917,7 +917,7 @@ mod tests {
         let mut s = VimState::new();
         assert_eq!(
             parse_normal(&mut s, key(KeyCode::Char('.'))),
-            Action::RepeatChange(1)
+            Action::RepeatChange(0)
         );
     }
 

@@ -9,6 +9,7 @@ pub mod insert;
 pub mod lineedit;
 pub mod modals;
 pub mod normal;
+mod normal_args;
 pub mod visual;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};

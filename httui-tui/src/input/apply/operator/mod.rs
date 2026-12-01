@@ -1,13 +1,15 @@
 //! Operator / paste / visual-operator appliers (snapshot + record).
 
+pub(crate) mod registers;
 mod visual;
 
-use crate::app::{App, StatusKind};
+use crate::app::App;
 use crate::buffer::Cursor;
 use crate::input::action::Action;
 use crate::input::types::{Motion, Operator, PastePos, TextObject};
 use crate::vim::change::{ChangeOrigin, ChangeRecord};
-use crate::vim::operator;
+use crate::vim::operator::{self, OpOutcome};
+use crate::vim::register::Register;
 
 // ───────────── operator wrappers (snapshot + record) ─────────────
 
@@ -19,37 +21,33 @@ pub(crate) fn apply_op_motion(
     recording: bool,
 ) {
     let viewport = app.viewport_height();
-    let mut outcome = operator::OpOutcome::default();
-    let mut unnamed = std::mem::take(&mut app.vim.unnamed);
+    let name = app.vim.register.take();
+    let target = crate::input::apply::marks_macros::mark_target(app, motion);
+    let mut outcome = OpOutcome::default();
+    let mut scratch = Register::empty();
     if let Some(doc) = app.document_mut() {
         if op_mutates(op) {
             doc.snapshot();
         }
-        outcome = operator::apply_motion(op, motion, count, doc, &mut unnamed, viewport);
+        outcome = operator::apply_motion_to(op, motion, count, doc, &mut scratch, viewport, target);
     }
-    app.vim.unnamed = unnamed;
-    sync_yank_to_clipboard(app, op);
     if motion.is_find() {
         app.vim.last_find = Some(motion);
     }
-    if outcome.enter_insert {
-        app.vim.enter_insert();
-        app.vim.insert_session.start_change(ChangeOrigin::Motion {
-            motion,
-            op_count: count,
-        });
-    } else if recording && op_mutates(op) {
-        app.vim.last_change = Some(ChangeRecord::OperatorMotion(op, motion, count));
-    }
-    app.refresh_viewport_for_cursor();
+    let origin = ChangeOrigin::Motion {
+        motion,
+        op_count: count,
+    };
+    let record = ChangeRecord::OperatorMotion(op, motion, count);
+    finish_op(app, name, op, scratch, outcome, origin, record, recording);
 }
 
 pub(crate) fn apply_op_linewise(app: &mut App, op: Operator, count: usize, recording: bool) {
+    let name = app.vim.register.take();
     // Block-on-cursor short-circuit: `dd`/`yy`/`cc` on a Block (or
     // its result panel) treats the whole segment as one logical
     // line. The yanked text is the canonical fence markdown — paste
-    // anywhere else + re-parse rebuilds the block. CM6-equivalent
-    // cut/paste without needing visible fence delimiters.
+    // anywhere else + re-parse rebuilds the block.
     let block_idx = match app.document().map(|d| d.cursor()) {
         Some(Cursor::InBlock { segment_idx, .. })
         | Some(Cursor::InBlockResult { segment_idx, .. }) => Some(segment_idx),
@@ -66,41 +64,28 @@ pub(crate) fn apply_op_linewise(app: &mut App, op: Operator, count: usize, recor
                 Operator::Delete | Operator::Change => doc.delete_block_at(idx),
             };
         }
-        if let Some(text) = yanked {
-            app.vim.unnamed.set_linewise(text);
-        }
-        sync_yank_to_clipboard(app, op);
-        if matches!(op, Operator::Change) {
-            app.vim.enter_insert();
-            app.vim
-                .insert_session
-                .start_change(ChangeOrigin::Linewise { op_count: count });
-        } else if recording && op_mutates(op) {
-            app.vim.last_change = Some(ChangeRecord::OperatorLinewise(op, count));
-        }
-        app.refresh_viewport_for_cursor();
+        let scratch = Register::new(yanked.unwrap_or_default(), true);
+        let outcome = OpOutcome {
+            enter_insert: op == Operator::Change,
+            ..OpOutcome::default()
+        };
+        let origin = ChangeOrigin::Linewise { op_count: count };
+        let record = ChangeRecord::OperatorLinewise(op, count);
+        finish_op(app, name, op, scratch, outcome, origin, record, recording);
         return;
     }
 
-    let mut outcome = operator::OpOutcome::default();
-    let mut unnamed = std::mem::take(&mut app.vim.unnamed);
+    let mut outcome = OpOutcome::default();
+    let mut scratch = Register::empty();
     if let Some(doc) = app.document_mut() {
         if op_mutates(op) {
             doc.snapshot();
         }
-        outcome = operator::apply_linewise(op, count, doc, &mut unnamed);
+        outcome = operator::apply_linewise(op, count, doc, &mut scratch);
     }
-    app.vim.unnamed = unnamed;
-    sync_yank_to_clipboard(app, op);
-    if outcome.enter_insert {
-        app.vim.enter_insert();
-        app.vim
-            .insert_session
-            .start_change(ChangeOrigin::Linewise { op_count: count });
-    } else if recording && op_mutates(op) {
-        app.vim.last_change = Some(ChangeRecord::OperatorLinewise(op, count));
-    }
-    app.refresh_viewport_for_cursor();
+    let origin = ChangeOrigin::Linewise { op_count: count };
+    let record = ChangeRecord::OperatorLinewise(op, count);
+    finish_op(app, name, op, scratch, outcome, origin, record, recording);
 }
 
 pub(crate) fn apply_op_textobject(
@@ -110,50 +95,84 @@ pub(crate) fn apply_op_textobject(
     count: usize,
     recording: bool,
 ) {
-    let mut outcome = operator::OpOutcome::default();
-    let mut unnamed = std::mem::take(&mut app.vim.unnamed);
+    let name = app.vim.register.take();
+    let mut outcome = OpOutcome::default();
+    let mut scratch = Register::empty();
     if let Some(doc) = app.document_mut() {
         if op_mutates(op) {
             doc.snapshot();
         }
-        outcome = operator::apply_text_object(op, textobj, count, doc, &mut unnamed);
+        outcome = operator::apply_text_object(op, textobj, count, doc, &mut scratch);
     }
-    app.vim.unnamed = unnamed;
-    sync_yank_to_clipboard(app, op);
-    if outcome.enter_insert {
+    let origin = ChangeOrigin::TextObject {
+        textobj,
+        op_count: count,
+    };
+    let record = ChangeRecord::OperatorTextObject(op, textobj, count);
+    finish_op(app, name, op, scratch, outcome, origin, record, recording);
+}
+
+/// Shared tail of the operator appliers: store the register, drop the
+/// undo step of an operator whose motion failed, and either enter
+/// insert (`c`, re-indenting a changed line under autoindent) or record
+/// the change for `.`. A failed motion records nothing.
+#[allow(clippy::too_many_arguments)]
+fn finish_op(
+    app: &mut App,
+    name: Option<char>,
+    op: Operator,
+    scratch: Register,
+    outcome: OpOutcome,
+    origin: ChangeOrigin,
+    record: ChangeRecord,
+    recording: bool,
+) {
+    // A failed motion never ran the operator: no undo step, no `.`.
+    // An empty delete still counts as a change in vim.
+    let changed_nothing = outcome.failed;
+    if op_mutates(op) {
+        if let Some(doc) = app.document_mut() {
+            if changed_nothing {
+                doc.drop_last_snapshot();
+            } else if let Some(c) = outcome.undo_cursor {
+                doc.set_undo_cursor(c);
+            }
+        }
+    }
+    // An empty change still empties the unnamed register, like vim.
+    let empty_change = op == Operator::Change && scratch.is_empty() && !outcome.failed;
+    if empty_change && matches!(name, None | Some('"')) {
+        app.vim.unnamed = Register::empty();
+    }
+    registers::commit(app, name, op, scratch);
+    if outcome.failed {
+        app.vim.failed = true;
+    } else if outcome.enter_insert {
         app.vim.enter_insert();
-        app.vim
-            .insert_session
-            .start_change(ChangeOrigin::TextObject {
-                textobj,
-                op_count: count,
-            });
-    } else if recording && op_mutates(op) {
-        app.vim.last_change = Some(ChangeRecord::OperatorTextObject(op, textobj, count));
+        app.vim.insert_session.start_change(origin);
+        if !outcome.indent.is_empty() && app.auto_pairs_active() {
+            if let Some(doc) = app.document_mut() {
+                for c in outcome.indent.chars() {
+                    doc.insert_char_at_cursor(c);
+                }
+            }
+            app.vim.insert_session.auto_indent = true;
+        }
+    } else if recording && op_mutates(op) && !changed_nothing {
+        app.vim.last_change = Some(record);
     }
     app.refresh_viewport_for_cursor();
 }
 
-fn resolve_paste_register(app: &App) -> crate::vim::register::Register {
-    let clip = crate::clipboard::get_text().unwrap_or_default();
-    if clip.is_empty() {
-        return app.vim.unnamed.clone();
-    }
-    if clip == app.vim.unnamed.text {
-        return app.vim.unnamed.clone();
-    }
-    crate::vim::register::Register {
-        text: clip,
-        linewise: false,
-    }
-}
-
 pub(crate) fn apply_paste(app: &mut App, pos: PastePos, count: usize, recording: bool) {
+    let name = app.vim.register.take();
+    let reg = registers::for_paste(app, name);
+    if reg.is_empty() {
+        app.vim.failed = true;
+        return;
+    }
     if let Some(doc) = app.document_mut() {
         doc.snapshot();
-    }
-    let reg = resolve_paste_register(app);
-    if let Some(doc) = app.document_mut() {
         operator::paste(pos, count, doc, &reg);
     }
     if recording {
@@ -174,22 +193,6 @@ pub(crate) fn apply_paste(app: &mut App, pos: PastePos, count: usize, recording:
 
 pub(crate) fn op_mutates(op: Operator) -> bool {
     !matches!(op, Operator::Yank)
-}
-
-/// After a yank lands in `app.vim.unnamed`, push its text to the
-/// system clipboard so paste outside the TUI works. Failures (no X
-/// forwarder, sandbox, etc.) bubble up to a non-fatal status hint —
-/// the unnamed register still holds the text for in-TUI paste.
-pub(crate) fn sync_yank_to_clipboard(app: &mut App, op: Operator) {
-    if !matches!(op, Operator::Yank) {
-        return;
-    }
-    if app.vim.unnamed.text.is_empty() {
-        return;
-    }
-    if let Err(msg) = crate::clipboard::set_text(&app.vim.unnamed.text) {
-        app.set_status(StatusKind::Error, msg);
-    }
 }
 
 /// `apply_action` sub-match for the visual / operator / paste domain.
@@ -588,22 +591,48 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn sync_yank_to_clipboard_skips_non_yank() {
+    async fn commit_routes_deletes_and_skips_empty_text() {
         let (mut app, _d, _v) = app_with_prose("x\n").await;
-        app.vim.unnamed.text = "abc".into();
-        sync_yank_to_clipboard(&mut app, Operator::Delete);
-        // Early-return: Delete doesn't touch the clipboard, so the
-        // status bar stays where we left it (no error path executed).
-        assert!(app.status_message.is_none());
+        registers::os::reset();
+        registers::commit(
+            &mut app,
+            None,
+            Operator::Delete,
+            Register::new("gone\n", true),
+        );
+        assert_eq!(app.vim.unnamed, Register::new("gone\n", true));
+        assert_eq!(registers::os::get(), None, "deletes stay off the clipboard");
+        registers::commit(&mut app, None, Operator::Yank, Register::empty());
+        assert_eq!(app.vim.unnamed, Register::new("gone\n", true));
+        registers::commit(
+            &mut app,
+            Some('a'),
+            Operator::Yank,
+            Register::new("y", false),
+        );
+        assert_eq!(registers::for_paste(&mut app, Some('a')).text, "y");
+        assert_eq!(
+            registers::os::get(),
+            None,
+            "named yanks stay off the clipboard"
+        );
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn sync_yank_to_clipboard_skips_empty_unnamed() {
+    async fn yanks_reach_the_clipboard_and_plus_reads_it() {
         let (mut app, _d, _v) = app_with_prose("x\n").await;
-        app.vim.unnamed.text.clear();
-        sync_yank_to_clipboard(&mut app, Operator::Yank);
-        // No clipboard write, no error.
-        let _ = app;
+        registers::os::reset();
+        registers::commit(&mut app, None, Operator::Yank, Register::new("hi", false));
+        assert_eq!(registers::os::get().as_deref(), Some("hi"));
+        registers::os::set("outside\n").unwrap();
+        assert_eq!(
+            registers::for_paste(&mut app, Some('+')),
+            Register::new("outside\n", true)
+        );
+        app.vim.last_search = Some("pat".into());
+        assert_eq!(registers::for_paste(&mut app, Some('/')).text, "pat");
+        assert_eq!(registers::for_paste(&mut app, None).text, "outside\n");
+        registers::os::reset();
     }
 
     #[tokio::test(flavor = "multi_thread")]

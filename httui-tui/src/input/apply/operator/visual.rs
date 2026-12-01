@@ -7,16 +7,25 @@ use crate::input::types::{InsertPos, Operator, PastePos, TextObject};
 use crate::vim::mode::Mode;
 use crate::vim::operator;
 
-use super::{resolve_paste_register, sync_yank_to_clipboard};
+use super::registers;
+use crate::vim::register::Register;
 
 pub(crate) fn apply_visual_paste(app: &mut App, recording: bool) {
-    let reg = resolve_paste_register(app);
+    let name = app.vim.register.take();
+    let reg = registers::for_paste(app, name);
     if reg.is_empty() {
         return;
     }
+    let start = selection_start(app);
     apply_visual_operator(app, Operator::Delete, recording);
+    // A selection that ran to the line's end leaves the cursor pulled
+    // back onto the char before it: the text goes after that char.
+    let pos = match (start, app.document().map(|d| d.cursor())) {
+        (Some(s), Some(c)) if endpoint_of(c).is_some_and(|(_, off)| off < s) => PastePos::After,
+        _ => PastePos::Before,
+    };
     if let Some(doc) = app.document_mut() {
-        operator::paste(PastePos::Before, 1, doc, &reg);
+        operator::paste(pos, 1, doc, &reg);
     }
     if let Some(Cursor::InProse { segment_idx, .. }) = app.document().map(|d| d.cursor()) {
         if let Some(doc) = app.document_mut() {
@@ -26,13 +35,21 @@ pub(crate) fn apply_visual_paste(app: &mut App, recording: bool) {
     app.refresh_viewport_for_cursor();
 }
 
+/// Offset of the selection's first char, when both ends share a segment.
+fn selection_start(app: &App) -> Option<usize> {
+    let (a_seg, a) = endpoint_of(app.vim.visual_anchor?)?;
+    let (c_seg, c) = endpoint_of(app.document()?.cursor())?;
+    (a_seg == c_seg && app.vim.mode == Mode::Visual).then_some(a.min(c))
+}
+
 pub(crate) fn apply_visual_operator(app: &mut App, op: Operator, _recording: bool) {
     let Some(anchor) = app.vim.visual_anchor else {
         return;
     };
     let linewise = matches!(app.vim.mode, Mode::VisualLine);
+    let name = app.vim.register.take();
     let mut outcome = operator::OpOutcome::default();
-    let mut unnamed = std::mem::take(&mut app.vim.unnamed);
+    let mut scratch = Register::empty();
 
     let cursor_now = app.document().map(|d| d.cursor());
     let cross_segment = matches!(
@@ -56,10 +73,9 @@ pub(crate) fn apply_visual_operator(app: &mut App, op: Operator, _recording: boo
             anchor,
             cursor_now.unwrap_or(anchor),
             linewise,
-            &mut unnamed,
+            &mut scratch,
         );
-        app.vim.unnamed = unnamed;
-        sync_yank_to_clipboard(app, op);
+        registers::commit(app, name, op, scratch);
         if let Some(c) = cursor_after {
             if let Some(doc) = app.document_mut() {
                 doc.set_cursor(c);
@@ -106,13 +122,15 @@ pub(crate) fn apply_visual_operator(app: &mut App, op: Operator, _recording: boo
         }
         let cursor = doc.cursor();
         outcome =
-            operator::apply_visual(op, translated_anchor, cursor, linewise, doc, &mut unnamed);
+            operator::apply_visual(op, translated_anchor, cursor, linewise, doc, &mut scratch);
+        if let Some(c) = outcome.undo_cursor.filter(|_| op != Operator::Yank) {
+            doc.set_undo_cursor(c);
+        }
     }
     if let Some(swap) = swap {
         swap.exit(app);
     }
-    app.vim.unnamed = unnamed;
-    sync_yank_to_clipboard(app, op);
+    registers::commit(app, name, op, scratch);
     if outcome.enter_insert {
         app.vim.enter_insert();
         app.vim.insert_session.start_plain(InsertPos::Current);

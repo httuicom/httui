@@ -71,6 +71,15 @@ impl UndoStack {
         self.pushes += 1;
     }
 
+    /// Re-aim the newest snapshot's cursor: vim's undo returns to where
+    /// the change started (an operator's range start), not to where the
+    /// caret was when the command was typed.
+    pub fn set_last_cursor(&mut self, cursor: Cursor) {
+        if let Some(snap) = self.past.back_mut() {
+            snap.cursor = cursor;
+        }
+    }
+
     /// Opaque position in the push sequence, for [`Self::pushed_since_mut`].
     pub fn push_mark(&self) -> u64 {
         self.pushes

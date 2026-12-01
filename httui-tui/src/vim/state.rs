@@ -1,8 +1,28 @@
+use crossterm::event::KeyEvent;
+
 use crate::buffer::Cursor;
 use crate::vim::change::{ChangeRecord, InsertSession};
 use crate::vim::mode::Mode;
 use crate::vim::parser::{Motion, Operator};
-use crate::vim::register::Register;
+use crate::vim::register::{Register, Registers};
+
+/// A command waiting for its one-key argument.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArgCmd {
+    /// `"{reg}` — the register the next command uses.
+    Register,
+    /// `m{mark}`.
+    SetMark,
+    /// `'{mark}` (linewise, first non-blank) / `` `{mark} `` (exact).
+    JumpMark { linewise: bool },
+    /// `q{reg}` — start recording a macro.
+    Record,
+    /// `@{reg}` — play a macro.
+    Play,
+    /// `r{char}` and other commands httui does not implement: their
+    /// argument is swallowed so it never runs as a command.
+    Unsupported,
+}
 
 /// Which find / till variant is waiting for its target char.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,8 +40,8 @@ pub enum FindKind {
 /// Mutable bookkeeping the parser needs across keystrokes: the current
 /// mode, the in-flight count, the "pending g" flag for `gg`, the
 /// pending operator (`d`/`c`/`y` waiting for a motion), the command-line
-/// buffer used while in [`Mode::CommandLine`], and the unnamed yank /
-/// delete register (round 2 only — named registers land in round 3).
+/// buffer used while in [`Mode::CommandLine`], the registers, and the
+/// macro recording in progress.
 pub struct VimState {
     pub mode: Mode,
     pub pending_count: Option<usize>,
@@ -57,10 +77,27 @@ pub struct VimState {
     /// `z` was just seen and we're waiting for the second key in a
     /// `zz` / `zt` / `zb` chord (cursor placement in viewport).
     pub pending_z: bool,
-    /// A command that takes one argument key httui does not implement
-    /// (`"{reg}`, `q{reg}`, `m{mark}`, `r{char}`, …) was seen; the next
-    /// key is swallowed so it never runs as a command of its own.
-    pub pending_arg: bool,
+    /// A command that takes one argument key (`"{reg}`, `m{mark}`,
+    /// `q{reg}`, `r{char}`, …) was seen; the next key is its argument.
+    pub pending_arg: Option<ArgCmd>,
+    /// Every register but the unnamed one.
+    pub registers: Registers,
+    /// `"{reg}` typed for the command being built; taken by the
+    /// operator / paste that consumes it, cleared after any command.
+    pub register: Option<char>,
+    /// Count typed before `i`/`a`/`o`/…: the inserted text is repeated
+    /// that many times on `<Esc>`. Consumed by `EnterInsert`.
+    pub insert_count: usize,
+    /// `q{reg}` in progress: the register and the keys typed so far.
+    pub recording: Option<(char, Vec<KeyEvent>)>,
+    /// Register of the last `@{reg}`, for `@@`.
+    pub last_macro: Option<char>,
+    /// Nesting depth of macro playback; recursion stops at a cap.
+    pub macro_depth: usize,
+    /// The last command failed (vim beeps); aborts a playing macro.
+    pub failed: bool,
+    /// `Ctrl-R` in insert mode waits for a register name.
+    pub pending_insert_reg: bool,
     /// Anchor cursor for [`Mode::Visual`] / [`Mode::VisualLine`] — the
     /// fixed end of the selection. The moving end is the document
     /// cursor itself. `None` outside visual modes.
@@ -103,7 +140,15 @@ impl VimState {
             search_highlight: true,
             unnamed: Register::empty(),
             pending_z: false,
-            pending_arg: false,
+            pending_arg: None,
+            registers: Registers::default(),
+            register: None,
+            insert_count: 1,
+            recording: None,
+            last_macro: None,
+            macro_depth: 0,
+            failed: false,
+            pending_insert_reg: false,
             visual_anchor: None,
             visual_origin_mode: None,
             last_visual: None,
@@ -173,7 +218,8 @@ impl VimState {
         self.pending_textobj_inner = None;
         self.pending_find_kind = None;
         self.pending_z = false;
-        self.pending_arg = false;
+        self.pending_arg = None;
+        self.register = None;
         // `last_find` intentionally persists across resets — `;` and `,`
         // can repeat a find from any subsequent normal-mode state.
     }

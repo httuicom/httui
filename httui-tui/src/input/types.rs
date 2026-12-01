@@ -32,6 +32,12 @@ pub enum Motion {
     TillForward(char),
     /// `T<c>` — jump to the position immediately after the previous `<c>`.
     TillBackward(char),
+    /// `'<m>` (linewise, first non-blank) / `` `<m> `` (exact) — jump
+    /// to a mark. Resolved by the caller, which owns the marks.
+    Mark {
+        name: char,
+        linewise: bool,
+    },
 }
 
 impl Motion {
@@ -72,6 +78,7 @@ pub enum InsertPos {
 /// cursor into a deletion range:
 /// - `Exclusive`: range is `[min, max)` — `dw`, `d0`, `dh`, …
 /// - `Inclusive`: range is `[min, max + 1)` — `d$`, `de`, `df<c>`, …
+///   (`F` / `T` look backward and are exclusive, like vim)
 /// - `Linewise`: operates on whole lines — `dj`, `dk`, `dG`, `dgg`, …
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MotionClass {
@@ -89,12 +96,14 @@ impl Motion {
             | Motion::FirstNonBlank
             | Motion::WordForward
             | Motion::WordBackward => MotionClass::Exclusive,
-            Motion::LineEnd
-            | Motion::WordEnd
-            | Motion::FindForward(_)
-            | Motion::FindBackward(_)
-            | Motion::TillForward(_)
-            | Motion::TillBackward(_) => MotionClass::Inclusive,
+            Motion::FindBackward(_) | Motion::TillBackward(_) => MotionClass::Exclusive,
+            Motion::LineEnd | Motion::WordEnd | Motion::FindForward(_) | Motion::TillForward(_) => {
+                MotionClass::Inclusive
+            }
+            Motion::Mark { linewise: true, .. } => MotionClass::Linewise,
+            Motion::Mark {
+                linewise: false, ..
+            } => MotionClass::Exclusive,
             Motion::Up
             | Motion::Down
             | Motion::HalfPageDown

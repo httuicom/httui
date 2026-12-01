@@ -1,28 +1,46 @@
 //! Operator engine — `d` / `c` / `y` plus their linewise shortcuts
-//! (`dd`, `cc`, `yy`) and the paste pair (`p`, `P`).
+//! (`dd`, `cc`, `yy`), the visual and text-object forms, and the paste
+//! pair (`p`, `P`, in [`crate::vim::op_paste`]).
 //!
-//! This module owns range computation. The parser hands us a
-//! `(Operator, Motion, count)` triple; we project the motion onto the
-//! current cursor, classify the resulting range
-//! ([`MotionClass`]: exclusive / inclusive / linewise), apply the op,
-//! and update the unnamed register. Cross-segment ranges are refused
-//! (no-op) — operating across blocks would require synthesizing a new
-//! buffer topology, deferred to a later round.
+//! Ranges come from [`crate::vim::op_range`], which owns vim's motion
+//! special cases. The engine fills a scratch register with the text an
+//! operator covers; the caller decides which named / numbered register
+//! it lands in. Cross-segment ranges are refused (no-op) — operating
+//! across blocks would require synthesizing a new buffer topology.
 
 use crate::buffer::{Cursor, Document, Segment};
-use crate::vim::motions;
-use crate::vim::parser::{Motion, MotionClass, Operator, PastePos, TextObject};
+use crate::vim::op_range::{self, clamp_off_eol, first_non_blank, Range, Span};
+use crate::vim::parser::{Motion, Operator, TextObject};
 use crate::vim::register::Register;
 use crate::vim::textobject;
 
-/// Result of applying an operator. `enter_insert == true` after `c…`
-/// or `cc` so the dispatcher can transition modes.
-#[derive(Debug, Default, Clone, Copy)]
+pub use crate::vim::op_paste::paste;
+
+/// Result of applying an operator.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct OpOutcome {
+    /// `c…` ran: the dispatcher switches to insert mode.
     pub enter_insert: bool,
+    /// The motion failed: nothing changed and `.` must not record it.
+    pub failed: bool,
+    /// Leading whitespace of the first line a linewise change emptied,
+    /// so autoindent can restore it.
+    pub indent: String,
+    /// Start of the changed text: where undoing it puts the cursor.
+    pub undo_cursor: Option<Cursor>,
+}
+
+impl OpOutcome {
+    fn failed() -> Self {
+        Self {
+            failed: true,
+            ..Self::default()
+        }
+    }
 }
 
 /// Apply an operator paired with a motion: `dw`, `c$`, `yh`, …
+#[cfg(test)]
 pub fn apply_motion(
     op: Operator,
     motion: Motion,
@@ -31,10 +49,22 @@ pub fn apply_motion(
     reg: &mut Register,
     viewport: u16,
 ) -> OpOutcome {
-    let Some((seg_idx, range)) = compute_motion_range(motion, count, doc, viewport) else {
-        return OpOutcome::default();
-    };
-    apply_range(op, seg_idx, range, doc, reg)
+    apply_motion_to(op, motion, count, doc, reg, viewport, None)
+}
+
+/// [`apply_motion`] with the motion's target resolved by the caller
+/// (`Some(None)` = it has none, e.g. an unset mark).
+pub fn apply_motion_to(
+    op: Operator,
+    motion: Motion,
+    count: usize,
+    doc: &mut Document,
+    reg: &mut Register,
+    viewport: u16,
+    target: Option<Option<Cursor>>,
+) -> OpOutcome {
+    let span = op_range::motion_span(op, motion, count, doc, viewport, target);
+    apply_span(op, span, true, doc, reg)
 }
 
 /// Apply a linewise shortcut: `dd`, `cc`, `yy`. `count` ≥ 1.
@@ -44,16 +74,13 @@ pub fn apply_linewise(
     doc: &mut Document,
     reg: &mut Register,
 ) -> OpOutcome {
-    let Some((seg_idx, range)) = compute_linewise_range(count, doc) else {
-        return OpOutcome::default();
-    };
-    apply_range(op, seg_idx, range, doc, reg)
+    let span = op_range::linewise_span(count, doc);
+    apply_span(op, span, false, doc, reg)
 }
 
 /// Apply an operator to the current visual selection (`d`/`c`/`y`/`x`
 /// from charwise or linewise visual). Both endpoints must live in the
-/// same prose segment — cross-segment selections are refused
-/// (no-op), matching the rest of the operator engine.
+/// same prose segment — cross-segment selections are refused.
 pub fn apply_visual(
     op: Operator,
     anchor: Cursor,
@@ -83,404 +110,234 @@ pub fn apply_visual(
         _ => return OpOutcome::default(),
     };
     let total = rope.len_chars();
-    let (lo, hi) = (a_off.min(c_off), a_off.max(c_off));
+    let (lo, hi) = (a_off.min(c_off).min(total), a_off.max(c_off).min(total));
     let range = if linewise {
-        let lo_line = rope.char_to_line(lo.min(total));
-        let hi_line = rope.char_to_line(hi.min(total));
-        let start = rope.line_to_char(lo_line);
-        let end = if hi_line + 1 >= rope.len_lines() {
-            total
-        } else {
-            rope.line_to_char(hi_line + 1)
-        };
-        Range {
-            start,
-            end,
-            linewise: true,
-        }
+        op_range::lines_range(rope, rope.char_to_line(lo), rope.char_to_line(hi))
     } else {
         // Charwise visual is inclusive at both ends.
-        Range {
-            start: lo,
-            end: (hi + 1).min(total),
-            linewise: false,
-        }
+        Range::chars(lo, (hi + 1).min(total))
     };
-    apply_range(op, a_seg, range, doc, reg)
+    let span = Span::Text {
+        seg: a_seg,
+        range,
+        origin: lo,
+        undo: range.start,
+    };
+    apply_span(op, span, false, doc, reg)
 }
 
-/// Apply an operator to a text object: `diw`, `ca"`, `yi(`, …
-/// Text objects are charwise; `count` is unused for round 3 (vim's
-/// `2iw` semantics — extending to adjacent words — is deferred).
+/// Apply an operator to a text object: `diw`, `ca"`, `yi(`, … A count
+/// on `iw` / `aw` takes that many objects in a row (`2diw`, `d2aw`).
 pub fn apply_text_object(
     op: Operator,
     textobj: TextObject,
-    _count: usize,
+    count: usize,
     doc: &mut Document,
     reg: &mut Register,
 ) -> OpOutcome {
-    let Some((seg_idx, start, end)) = textobject::compute_range(textobj, doc) else {
-        return OpOutcome::default();
+    let Some((seg, start, end)) = counted_range(textobj, count, doc) else {
+        if matches!(textobj, TextObject::Word { .. }) && on_empty_line(doc) {
+            return apply_span(op, Span::Empty, false, doc, reg);
+        }
+        return OpOutcome::failed();
     };
-    apply_range(
-        op,
-        seg_idx,
-        Range {
-            start,
-            end,
-            linewise: false,
-        },
-        doc,
-        reg,
-    )
-}
-
-/// Insert the contents of `reg` at / after the cursor according to `pos`.
-/// `count` repeats the paste body. Linewise registers paste on a new
-/// line; charwise ones inline. Cursor lands on the last char inserted
-/// (charwise) or the first char of the new line (linewise) — same as vim.
-pub fn paste(pos: PastePos, count: usize, doc: &mut Document, reg: &Register) {
-    if reg.is_empty() {
-        return;
-    }
-    let count = count.max(1);
-    let body = reg.text.repeat(count);
-
-    match doc.cursor() {
-        Cursor::InProse {
-            segment_idx,
-            offset,
-        } => {
-            if !matches!(doc.segments().get(segment_idx), Some(Segment::Prose(_))) {
-                return;
-            }
-            if reg.linewise {
-                paste_linewise(pos, segment_idx, offset, &body, doc);
-            } else {
-                paste_charwise(pos, segment_idx, offset, &body, doc);
-            }
-        }
-        Cursor::InBlock {
-            segment_idx,
-            offset,
-        } => {
-            paste_into_block(pos, reg.linewise, segment_idx, offset, &body, doc);
-        }
-        Cursor::InBlockResult { .. } => {}
-    }
-}
-
-fn paste_into_block(
-    pos: PastePos,
-    linewise: bool,
-    segment_idx: usize,
-    offset: usize,
-    body: &str,
-    doc: &mut Document,
-) {
-    let new_len;
-    let insert_at;
-    let inserted_len;
-    {
-        let Some(b) = doc.block_at_mut(segment_idx) else {
-            return;
-        };
-        let total = b.raw.len_chars();
-        let off = offset.min(total);
-        // Linewise pastes (`yy` then `p`) must land on a fresh line —
-        // dropping them mid-token would corrupt the fence header or the
-        // body. For After, that's the start of the next line; for
-        // Before, the start of the current line. Charwise stays at the
-        // caret (Before) or one past it (After), matching plain vim.
-        insert_at = if linewise {
-            let line = b.raw.char_to_line(off);
-            match pos {
-                PastePos::Before => b.raw.line_to_char(line),
-                PastePos::After => {
-                    if line + 1 < b.raw.len_lines() {
-                        b.raw.line_to_char(line + 1)
-                    } else {
-                        total
-                    }
-                }
-            }
-        } else {
-            match pos {
-                PastePos::Before => off,
-                PastePos::After => (off + 1).min(total),
-            }
-        };
-        // If we're pasting linewise at EOF without a trailing newline,
-        // prepend one so the existing last line stays intact.
-        let trailing_newline = total > 0 && b.raw.char(total - 1) == '\n';
-        let needs_prefix_nl =
-            linewise && pos == PastePos::After && insert_at == total && !trailing_newline;
-        let body_final = if needs_prefix_nl {
-            format!("\n{body}")
-        } else {
-            body.to_string()
-        };
-        b.raw.insert(insert_at, &body_final);
-        b.reparse_from_raw();
-        new_len = b.raw.len_chars();
-        inserted_len = body_final.chars().count();
-    }
-    let new_offset = if linewise {
-        insert_at.min(new_len.saturating_sub(1))
+    let span = if end <= start {
+        Span::Empty
     } else {
-        (insert_at + inserted_len.saturating_sub(1)).min(new_len.saturating_sub(1))
+        Span::Text {
+            seg,
+            range: Range::chars(start, end),
+            origin: start,
+            undo: start,
+        }
     };
-    doc.set_cursor(Cursor::InBlock {
-        segment_idx,
-        offset: new_offset,
-    });
-    doc.mark_dirty();
+    apply_span(op, span, true, doc, reg)
 }
 
-// ───────────── range computation ─────────────
-
-#[derive(Debug, Clone, Copy)]
-struct Range {
-    start: usize,
-    end: usize,
-    linewise: bool,
-}
-
-fn compute_motion_range(
-    motion: Motion,
+fn counted_range(
+    textobj: TextObject,
     count: usize,
     doc: &mut Document,
-    viewport: u16,
-) -> Option<(usize, Range)> {
-    let Cursor::InProse {
-        segment_idx: src_seg,
-        offset: src_off,
-    } = doc.cursor()
-    else {
-        return None;
-    };
-
-    let target = motions::target(motion, doc, count, viewport);
-    let Cursor::InProse {
-        segment_idx: dst_seg,
-        offset: dst_off,
-    } = target
-    else {
-        return None;
-    };
-
-    if dst_seg != src_seg {
-        // Cross-segment operators are deferred. Falling through to a
-        // partial range that stops at the segment boundary would surprise
-        // users — better to no-op and let them issue separate commands.
-        return None;
+) -> Option<(usize, usize, usize)> {
+    let (seg, start, mut end) = textobject::compute_range(textobj, doc)?;
+    if count <= 1 || !matches!(textobj, TextObject::Word { .. }) {
+        return Some((seg, start, end));
     }
-
-    let rope = match doc.segments().get(src_seg)? {
-        Segment::Prose(r) => r,
-        _ => return None,
-    };
-    let total = rope.len_chars();
-
-    let class = motion.class();
-    let (lo, hi) = (src_off.min(dst_off), src_off.max(dst_off));
-    let range = match class {
-        MotionClass::Exclusive => Range {
-            start: lo,
-            end: hi.min(total),
-            linewise: false,
-        },
-        MotionClass::Inclusive => Range {
-            start: lo,
-            end: (hi + 1).min(total),
-            linewise: false,
-        },
-        MotionClass::Linewise => {
-            let lo_line = rope.char_to_line(lo.min(total));
-            let hi_line = rope.char_to_line(hi.min(total));
-            let start = rope.line_to_char(lo_line);
-            let end = if hi_line + 1 < rope.len_lines() {
-                rope.line_to_char(hi_line + 1)
-            } else {
-                total
-            };
-            Range {
-                start,
-                end,
-                linewise: true,
+    // Each further object starts where the last one ended; running out
+    // of objects on the line fails the whole count, as vim does at the
+    // end of the buffer (crossing lines is not supported).
+    let saved = doc.cursor();
+    let mut found = true;
+    for _ in 1..count {
+        let at_break = match doc.segments().get(seg) {
+            Some(Segment::Prose(r)) => end >= r.len_chars() || r.char(end) == '\n',
+            _ => true,
+        };
+        doc.set_cursor(Cursor::InProse {
+            segment_idx: seg,
+            offset: end,
+        });
+        match textobject::compute_range(textobj, doc) {
+            Some((s, _, next)) if !at_break && s == seg && next > end => end = next,
+            _ => {
+                found = false;
+                break;
             }
         }
-    };
-    if range.end <= range.start {
-        return None;
     }
-    Some((src_seg, range))
+    doc.set_cursor(saved);
+    found.then_some((seg, start, end))
 }
 
-fn compute_linewise_range(count: usize, doc: &Document) -> Option<(usize, Range)> {
+fn on_empty_line(doc: &Document) -> bool {
     let Cursor::InProse {
         segment_idx,
         offset,
     } = doc.cursor()
     else {
-        return None;
+        return false;
     };
-    let rope = match doc.segments().get(segment_idx)? {
-        Segment::Prose(r) => r,
-        _ => return None,
-    };
-    let total = rope.len_chars();
-    if total == 0 {
-        return None;
+    match doc.segments().get(segment_idx) {
+        Some(Segment::Prose(r)) => op_range::line_start(r, offset) == op_range::line_end(r, offset),
+        _ => false,
     }
-    let off = offset.min(total);
-    let line_start = rope.char_to_line(off);
-    let last_line = rope.len_lines().saturating_sub(1);
-    let line_end = (line_start + count.max(1) - 1).min(last_line);
-    let start = rope.line_to_char(line_start);
-    let end = if line_end + 1 < rope.len_lines() {
-        rope.line_to_char(line_end + 1)
-    } else {
-        total
-    };
-    if end <= start {
-        return None;
-    }
-    Some((
-        segment_idx,
-        Range {
-            start,
-            end,
-            linewise: true,
-        },
-    ))
 }
 
-fn apply_range(
+/// `vi_lines`: the delete may turn linewise (vi's rule; never visual).
+fn apply_span(
     op: Operator,
-    seg_idx: usize,
-    mut range: Range,
+    span: Span,
+    vi_lines: bool,
     doc: &mut Document,
     reg: &mut Register,
 ) -> OpOutcome {
-    // Capture the full range for the register *before* we trim for change.
-    let yanked = doc.text_in_segment_range(seg_idx, range.start, range.end);
-    if range.linewise {
-        // Ensure the register text always ends with `\n` so that paste
-        // semantics are well-defined regardless of where the source line
-        // sat in the document.
-        let normalized = if yanked.ends_with('\n') {
-            yanked
-        } else {
-            format!("{yanked}\n")
-        };
-        reg.set_linewise(normalized);
-    } else {
-        reg.set_charwise(yanked);
-    }
-
-    if matches!(op, Operator::Yank) {
-        return OpOutcome::default();
-    }
-
-    // For change on a linewise range, drop the trailing newline from the
-    // deletion so the user lands on the line they're editing instead of
-    // collapsing onto the next one.
-    if matches!(op, Operator::Change) && range.linewise {
-        if let Some(Segment::Prose(rope)) = doc.segments().get(seg_idx) {
-            if range.end > range.start && range.end <= rope.len_chars() {
-                let last = rope.char(range.end - 1);
-                if last == '\n' {
-                    range.end -= 1;
-                }
-            }
-        }
-    }
-
-    doc.delete_range_in_segment(seg_idx, range.start, range.end);
-    doc.set_cursor(Cursor::InProse {
-        segment_idx: seg_idx,
-        offset: range.start,
-    });
-    OpOutcome {
-        enter_insert: matches!(op, Operator::Change),
+    match span {
+        Span::Failed => OpOutcome::failed(),
+        Span::Empty => OpOutcome {
+            enter_insert: op == Operator::Change,
+            ..OpOutcome::default()
+        },
+        Span::Text {
+            seg,
+            range,
+            origin,
+            undo,
+        } => apply_range(op, seg, range, (origin, undo), vi_lines, doc, reg),
     }
 }
 
-// ───────────── paste ─────────────
-
-fn paste_charwise(pos: PastePos, seg_idx: usize, offset: usize, body: &str, doc: &mut Document) {
-    let rope = match doc.segments().get(seg_idx) {
-        Some(Segment::Prose(r)) => r,
-        _ => return,
-    };
-    let total = rope.len_chars();
-    let on_newline_or_end =
-        offset >= total || rope.char(offset.min(total.saturating_sub(1))) == '\n';
-    let insert_at = match pos {
-        // `p` after cursor — but only if there's a char to come after.
-        // On EOL / EOF we still paste at offset (vim's "after" degenerates
-        // to "at" when there's nothing to advance past).
-        PastePos::After => {
-            if !on_newline_or_end {
-                offset + 1
-            } else {
-                offset
-            }
+/// Run `op` over `range` of prose run `seg`. `origin` is where a yank
+/// leaves the cursor, `undo` where undoing a delete / change does.
+fn apply_range(
+    op: Operator,
+    seg: usize,
+    range: Range,
+    (origin, undo): (usize, usize),
+    vi_lines: bool,
+    doc: &mut Document,
+    reg: &mut Register,
+) -> OpOutcome {
+    let range = match doc.segments().get(seg) {
+        Some(Segment::Prose(r)) if vi_lines && op == Operator::Delete => {
+            op_range::delete_linewise(r, range)
         }
-        PastePos::Before => offset,
+        _ => range,
     };
-    let n = doc.insert_text_in_segment(seg_idx, insert_at, body);
-    if n > 0 {
+    let mut text = doc.text_in_segment_range(seg, range.start, range.end);
+    if range.linewise && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    *reg = Register::new(text, range.linewise);
+    let rope = match doc.segments().get(seg) {
+        Some(Segment::Prose(r)) => r.clone(),
+        _ => return OpOutcome::default(),
+    };
+    let start_cursor = Cursor::InProse {
+        segment_idx: seg,
+        offset: undo,
+    };
+    let place = |doc: &mut Document, offset: usize| {
         doc.set_cursor(Cursor::InProse {
-            segment_idx: seg_idx,
-            offset: insert_at + n - 1,
+            segment_idx: seg,
+            offset,
         });
-    }
-}
-
-fn paste_linewise(pos: PastePos, seg_idx: usize, offset: usize, body: &str, doc: &mut Document) {
-    let rope = match doc.segments().get(seg_idx) {
-        Some(Segment::Prose(r)) => r,
-        _ => return,
     };
-    let total = rope.len_chars();
-    let off = offset.min(total);
-    let line = rope.char_to_line(off);
-    let insert_at = match pos {
-        PastePos::After => {
-            if line + 1 < rope.len_lines() {
-                rope.line_to_char(line + 1)
-            } else {
-                total
+    match op {
+        Operator::Yank => {
+            place(doc, clamp_off_eol(&rope, origin));
+            OpOutcome::default()
+        }
+        Operator::Change => {
+            let mut end = range.end;
+            let mut indent = String::new();
+            if range.linewise {
+                if end > range.start && rope.char(end - 1) == '\n' {
+                    end -= 1;
+                }
+                indent = rope
+                    .slice(range.start..end)
+                    .chars()
+                    .take_while(|c| matches!(c, ' ' | '\t'))
+                    .collect();
+            }
+            doc.delete_range_in_segment(seg, range.start, end);
+            place(doc, range.start);
+            OpOutcome {
+                enter_insert: true,
+                indent,
+                undo_cursor: Some(start_cursor),
+                ..OpOutcome::default()
             }
         }
-        PastePos::Before => rope.line_to_char(line),
-    };
-    // Body always ends with `\n` (normalized at yank time). When pasting
-    // at end-of-segment with no trailing newline, prepend one so the
-    // existing last line stays intact.
-    let body = if pos == PastePos::After && insert_at == total && !ends_with_newline(rope) {
-        format!("\n{}", body)
-    } else {
-        body.to_string()
-    };
-    doc.insert_text_in_segment(seg_idx, insert_at, &body);
-    doc.set_cursor(Cursor::InProse {
-        segment_idx: seg_idx,
-        offset: insert_at,
-    });
-}
-
-fn ends_with_newline(rope: &ropey::Rope) -> bool {
-    let n = rope.len_chars();
-    n > 0 && rope.char(n - 1) == '\n'
+        Operator::Delete => {
+            doc.delete_range_in_segment(seg, range.del_start, range.end);
+            let after = match doc.segments().get(seg) {
+                Some(Segment::Prose(r)) => r.clone(),
+                _ => return OpOutcome::default(),
+            };
+            if range.linewise {
+                let emptied = after.len_chars() == 0;
+                if emptied {
+                    doc.drop_emptied_prose(seg);
+                }
+                // The run's last lines went: the next line moves up into
+                // their place, wherever it lives.
+                let below = (emptied || range.del_start < range.start)
+                    .then(|| doc.first_line_after(seg))
+                    .flatten();
+                match below {
+                    Some(Cursor::InProse {
+                        segment_idx,
+                        offset,
+                    }) => {
+                        let fnb = match doc.segments().get(segment_idx) {
+                            Some(Segment::Prose(r)) => first_non_blank(r, offset),
+                            _ => offset,
+                        };
+                        doc.set_cursor(Cursor::InProse {
+                            segment_idx,
+                            offset: fnb,
+                        });
+                    }
+                    Some(block) => doc.set_cursor(block),
+                    None => place(doc, first_non_blank(&after, range.del_start)),
+                }
+            } else {
+                place(doc, clamp_off_eol(&after, range.del_start));
+            }
+            OpOutcome {
+                undo_cursor: Some(start_cursor),
+                ..OpOutcome::default()
+            }
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::buffer::Document;
+    use crate::vim::parser::PastePos;
     use crate::vim::register::Register;
 
     fn doc(md: &str) -> Document {
@@ -665,13 +522,13 @@ mod tests {
     }
 
     #[test]
-    fn cw_deletes_and_signals_insert() {
+    fn cw_changes_to_the_word_end_and_signals_insert() {
         let mut d = doc("hello world\n");
         let mut r = Register::empty();
         let out = apply_motion(Operator::Change, Motion::WordForward, 1, &mut d, &mut r, 10);
         assert!(out.enter_insert);
-        assert_eq!(prose(&d, 0), "world");
-        assert_eq!(r.text, "hello ");
+        assert_eq!(prose(&d, 0), " world");
+        assert_eq!(r.text, "hello");
     }
 
     #[test]
@@ -690,8 +547,7 @@ mod tests {
     #[test]
     fn p_charwise_inserts_after_cursor() {
         let mut d = doc("ac\n");
-        let mut r = Register::empty();
-        r.set_charwise("b".into());
+        let r = Register::new("b", false);
         // cursor on 'a' (offset 0)
         paste(PastePos::After, 1, &mut d, &r);
         assert_eq!(prose(&d, 0), "abc");
@@ -701,8 +557,7 @@ mod tests {
     #[test]
     fn capital_p_charwise_inserts_at_cursor() {
         let mut d = doc("bc\n");
-        let mut r = Register::empty();
-        r.set_charwise("a".into());
+        let r = Register::new("a", false);
         paste(PastePos::Before, 1, &mut d, &r);
         assert_eq!(prose(&d, 0), "abc");
         assert_eq!(cursor_offset(&d), 0);
@@ -812,8 +667,7 @@ mod tests {
     #[test]
     fn paste_with_count_repeats() {
         let mut d = doc("ac\n");
-        let mut r = Register::empty();
-        r.set_charwise("b".into());
+        let r = Register::new("b", false);
         paste(PastePos::After, 3, &mut d, &r);
         assert_eq!(prose(&d, 0), "abbbc");
     }

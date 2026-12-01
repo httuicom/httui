@@ -129,11 +129,35 @@ fn modifiers_must_match_and_unsupported_commands_swallow_an_argument() {
     let (a, s) = run(&[k('d'), ctrl('w')]);
     assert_eq!(a, Action::Noop);
     assert!(s.pending_operator.is_none());
-    for prefix in ['"', 'q', 'm', '\'', '`', '@', 'r'] {
+    let mark = |linewise| Motion::Mark {
+        name: 'x',
+        linewise,
+    };
+    for (prefix, want) in [
+        ('"', Action::Noop),
+        ('q', Action::RecordMacro('x')),
+        ('m', Action::SetMark('x')),
+        ('\'', Action::Motion(mark(true), 1)),
+        ('`', Action::Motion(mark(false), 1)),
+        ('@', Action::PlayMacro('x', 1)),
+        ('r', Action::Noop),
+    ] {
         let (a, s) = run(&[k(prefix), k('x')]);
-        assert_eq!(a, Action::Noop, "{prefix}");
-        assert!(!s.pending_arg, "{prefix}");
+        assert_eq!(a, want, "{prefix}");
+        assert!(s.pending_arg.is_none(), "{prefix}");
     }
+    assert_eq!(run(&chars("\"ax")).1.register, Some('a'));
+    assert_eq!(run(&chars("3.")).0, Action::RepeatChange(3));
+    assert_eq!(run(&chars(".")).0, Action::RepeatChange(0));
+    assert_eq!(
+        run(&chars("d'x")).0,
+        Action::OperatorMotion(Operator::Delete, mark(true), 1)
+    );
+    let (a, s) = run(&chars("3i"));
+    assert_eq!(
+        (a, s.insert_count),
+        (Action::EnterInsert(InsertPos::Current), 3)
+    );
     assert_eq!(run(&chars("R")).0, Action::Noop);
     assert_eq!(run(&chars("d/")).0, Action::EnterSearch(true));
     assert_eq!(run(&chars("y?")).0, Action::EnterSearch(false));

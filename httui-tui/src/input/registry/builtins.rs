@@ -135,7 +135,7 @@ static BUILTINS: &[Builtin] = &[
     ),
     vim(
         "Command line",
-        "Ex commands (:w, :q, :e path, :%s/a/b, :42)",
+        "Ex commands (:w, :q, :e path, :42, :[range]s/re/rep/[gi] with % N,M .,$)",
         &[":"],
     ),
     vim(
@@ -149,11 +149,29 @@ static BUILTINS: &[Builtin] = &[
         &["1…9"],
     ),
     vim(
+        "Registers",
+        "Register for the next delete / yank / paste: a-z (A-Z appends), 0-9, -, _ (discard), + and * (clipboard)",
+        &["\"{reg}"],
+    ),
+    vim(
+        "Marks",
+        "Set mark a-z; jump to its line / exact spot (also after an operator); '' jumps back",
+        &["m{mark}", "'{mark}", "`{mark}"],
+    ),
+    vim(
+        "Macros",
+        "Record keys into a register until q; play them back (with a count), @@ again",
+        &["q{reg}", "@{reg}", "@@"],
+    ),
+    vim(
+        "Insert a register",
+        "In insert mode: type the contents of a register",
+        &["ctrl+r{reg}"],
+    ),
+    vim(
         "Not supported",
-        "Registers, macros, marks, replace: the command and its argument do nothing",
-        &[
-            "\"{reg}", "q{reg}", "m{mark}", "'{mark}", "@{reg}", "r{char}", "R…",
-        ],
+        "Replace: the command and its argument do nothing",
+        &["r{char}", "R…"],
     ),
     vim("Quit", "Quit httui from normal mode", &["ctrl+c"]),
     Builtin {

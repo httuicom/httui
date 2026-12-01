@@ -84,6 +84,8 @@ fn compute_next(motion: Motion, doc: &Document) -> Cursor {
         Motion::FindBackward(c) => word::apply_find(doc, c, false, false),
         Motion::TillForward(c) => word::apply_find(doc, c, true, true),
         Motion::TillBackward(c) => word::apply_find(doc, c, false, true),
+        // Marks live outside the motion engine; callers resolve them.
+        Motion::Mark { .. } => doc.cursor(),
         // Vertical motions carry a goal column across steps, so
         // `apply` walks them as a whole.
         Motion::Down | Motion::Up | Motion::HalfPageDown | Motion::HalfPageUp => doc.cursor(),
