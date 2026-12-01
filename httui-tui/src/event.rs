@@ -112,7 +112,16 @@ pub enum DbBlockResultKind {
 pub struct EventLoop {
     rx: mpsc::UnboundedReceiver<AppEvent>,
     tx: mpsc::UnboundedSender<AppEvent>,
-    _handle: tokio::task::JoinHandle<()>,
+    handle: tokio::task::JoinHandle<()>,
+}
+
+/// Stop reading the terminal with the loop: a reader left behind (the
+/// first-run vault picker's) would take keys and terminal replies meant
+/// for the next one.
+impl Drop for EventLoop {
+    fn drop(&mut self) {
+        self.handle.abort();
+    }
 }
 
 impl EventLoop {
@@ -128,11 +137,7 @@ impl EventLoop {
             run_event_loop(crossterm::event::EventStream::new(), tx_clone, tick_rate).await;
         });
         spawn_quit_on_signal(tx.clone());
-        Ok(Self {
-            rx,
-            tx,
-            _handle: handle,
-        })
+        Ok(Self { rx, tx, handle })
     }
 
     pub async fn next(&mut self) -> Option<AppEvent> {

@@ -16,6 +16,7 @@ use crossterm::{
 use ratatui::{backend::CrosstermBackend, Terminal};
 use std::io::{self, Stdout, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
 
 use crate::error::{TuiError, TuiResult};
 
@@ -30,6 +31,16 @@ static KITTY_PUSHED: AtomicBool = AtomicBool::new(false);
 /// way a Cmd (Super) chord reaches the app.
 pub fn reports_cmd_keys() -> bool {
     KITTY_PUSHED.load(Ordering::SeqCst)
+}
+
+/// The kitty-protocol probe, asked once per process. The first-run
+/// vault picker sets the terminal up before the editor does, and a
+/// second probe can lose the terminal's reply to the picker's event
+/// reader and read "unsupported".
+static KITTY_SUPPORTED: OnceLock<bool> = OnceLock::new();
+
+fn kitty_supported() -> bool {
+    *KITTY_SUPPORTED.get_or_init(|| supports_keyboard_enhancement().unwrap_or(false))
 }
 
 /// Same once-only guard as [`KITTY_PUSHED`], for the window title.
@@ -85,7 +96,7 @@ pub fn setup(mouse: bool) -> TuiResult<Tui> {
     // yields elsewhere), the same thing the legacy scheme sends. A
     // terminal that ignores the flag sends the base key, which
     // `input::keynorm::normalize` folds with a US shift map.
-    if supports_keyboard_enhancement().unwrap_or(false)
+    if kitty_supported()
         && execute!(
             stdout,
             PushKeyboardEnhancementFlags(
