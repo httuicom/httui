@@ -61,8 +61,8 @@ async fn folding_hides_a_group_except_while_searching() {
 async fn cells_mark_unbound_missing_and_changed() {
     let (mut app, _d, _v) = app().await;
     let v = row_view(&app, KeymapRow::Entry(idx("rerun_last_block")));
-    assert_eq!(v.std, Cell::Keys("alt+.".into(), 0));
-    assert_eq!(v.vim, Cell::Keys("g r".into(), 1));
+    assert_eq!(v.std, Cell::Keys(vec!["alt+.".into()]));
+    assert_eq!(v.vim, Cell::Keys(vec!["g r".into(), "alt+.".into()]));
     assert!(!v.changed);
     let v = row_view(&app, KeymapRow::Entry(idx("block_settings")));
     assert_eq!(v.std, Cell::Unbound);
@@ -77,7 +77,8 @@ async fn cells_mark_unbound_missing_and_changed() {
         .unwrap();
     let v = row_view(&app, KeymapRow::Builtin(b));
     assert_eq!(v.std, Cell::NotAvailable);
-    assert_eq!(v.vim, Cell::Keys("w".into(), 7));
+    let words = ["w", "b", "e", "g e", "W", "B", "E", "g E"];
+    assert_eq!(v.vim, Cell::Keys(words.map(String::from).to_vec()));
 }
 
 #[tokio::test(flavor = "multi_thread")]

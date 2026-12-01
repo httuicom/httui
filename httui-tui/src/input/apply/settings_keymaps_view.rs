@@ -24,8 +24,8 @@ pub enum KeymapRow {
 /// A binding column cell.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Cell {
-    /// First binding (config spelling) and how many alternates follow.
-    Keys(String, usize),
+    /// Every binding, in config spelling, the primary one first.
+    Keys(Vec<String>),
     Unbound,
     /// Not a command of this profile.
     NotAvailable,
@@ -145,14 +145,15 @@ fn cell(list: Option<Vec<String>>) -> Cell {
     match list {
         None => Cell::NotAvailable,
         Some(l) if l.is_empty() => Cell::Unbound,
-        Some(l) => Cell::Keys(l[0].clone(), l.len() - 1),
+        Some(l) => Cell::Keys(l),
     }
 }
 
 fn builtin_cell(keys: &[&str]) -> Cell {
-    match keys.split_first() {
-        None => Cell::NotAvailable,
-        Some((first, rest)) => Cell::Keys((*first).to_string(), rest.len()),
+    if keys.is_empty() {
+        Cell::NotAvailable
+    } else {
+        Cell::Keys(keys.iter().map(|k| (*k).to_string()).collect())
     }
 }
 

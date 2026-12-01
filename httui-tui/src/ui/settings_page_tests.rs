@@ -42,8 +42,8 @@ fn keymaps() -> KeymapsView {
             RowView {
                 row: KeymapRow::Entry(0),
                 label: "Run block".into(),
-                std: Cell::Keys("alt+r".into(), 0),
-                vim: Cell::Keys("r".into(), 1),
+                std: Cell::Keys(vec!["alt+r".into()]),
+                vim: Cell::Keys(vec!["r".into(), "alt+r".into()]),
                 changed: false,
             },
         ],
@@ -126,7 +126,7 @@ fn renders_the_keymaps_table_and_its_footer() {
         "VIM",
         "Run block",
         "alt+r",
-        "r +1",
+        "r, alt+r",
         "Enter change",
         "a add",
     ] {
