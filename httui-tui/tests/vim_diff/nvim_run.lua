@@ -8,7 +8,7 @@ local out_path = os.getenv("VIM_DIFF_OUT")
 local out = assert(io.open(out_path, "w"))
 
 local function tc(s)
-  return vim.api.nvim_replace_termcodes(s, true, false, true)
+  return vim.api.nvim_replace_termcodes(s, true, true, true)
 end
 
 local esc = tc("<Esc>")
