@@ -121,7 +121,7 @@ async fn the_doc_card_names_the_block_and_flags_a_missing_cwd() {
     assert!(text.contains("SH"), "{text}");
     assert!(text.contains("hi"), "{text}");
     assert!(text.contains("cwd= required"), "{text}");
-    assert!(text.contains("press `r` to run"), "{text}");
+    assert!(text.contains("Alt-R"), "{text}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -430,7 +430,7 @@ async fn the_run_confirm_opens_by_the_block_in_the_focused_split() {
     ctrl_w(&mut app, 'l');
     let first = block_indices(&app)[0];
     cursor_on(&mut app, first);
-    dispatch(&mut app, key(KeyCode::Char('r'), KeyModifiers::NONE));
+    dispatch(&mut app, key(KeyCode::Char('r'), KeyModifiers::ALT));
     assert!(matches!(
         app.modal,
         Some(crate::modal::Modal::ConfirmPrompt(_))
@@ -439,7 +439,7 @@ async fn the_run_confirm_opens_by_the_block_in_the_focused_split() {
     dispatch(&mut app, key(KeyCode::Esc, KeyModifiers::NONE));
     ctrl_w(&mut app, 'h');
     cursor_on(&mut app, first);
-    dispatch(&mut app, key(KeyCode::Char('r'), KeyModifiers::NONE));
+    dispatch(&mut app, key(KeyCode::Char('r'), KeyModifiers::ALT));
     let (_, left) = confirm_at(&mut app);
     assert!(right > left + (w as usize) / 4, "right {right} left {left}");
     dispatch(&mut app, key(KeyCode::Esc, KeyModifiers::NONE));
@@ -506,7 +506,7 @@ async fn confirming_the_run_with_y_or_enter_runs_in_every_mode() {
                 );
             }
             let run = match (mode, from) {
-                (EditorMode::Standard, From::BlocksEdit) => alt_r,
+                (_, From::BlocksEdit) => alt_r,
                 _ => key(KeyCode::Char('r'), KeyModifiers::NONE),
             };
             dispatch(&mut app, run);

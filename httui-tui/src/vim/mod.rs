@@ -7,18 +7,26 @@
 
 pub mod change;
 pub mod dispatch;
+pub mod edit;
 pub mod ex;
 pub mod insert;
 pub mod lineedit;
+pub mod macro_keys;
+pub mod marks;
 pub mod mode;
 pub mod motions;
+pub mod op_paste;
+pub mod op_range;
 pub mod operator;
 pub mod parser;
 pub mod quickopen;
 pub mod register;
 pub mod search;
+pub mod source_pos;
 pub mod state;
+pub mod substitute;
 pub mod textobject;
+pub(crate) mod textobject_ext;
 pub mod undo;
 
 // `dispatch::dispatch` is no longer re-exported here: its last

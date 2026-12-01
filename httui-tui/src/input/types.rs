@@ -32,6 +32,52 @@ pub enum Motion {
     TillForward(char),
     /// `T<c>` — jump to the position immediately after the previous `<c>`.
     TillBackward(char),
+    /// `'<m>` (linewise, first non-blank) / `` `<m> `` (exact) — jump
+    /// to a mark. Resolved by the caller, which owns the marks.
+    Mark {
+        name: char,
+        linewise: bool,
+    },
+    /// `W` / `B` / `E` / `gE` — `w` / `b` / `e` / `ge` over WORDs
+    /// (runs of non-blank chars).
+    BigWordForward,
+    BigWordBackward,
+    BigWordEnd,
+    BigWordEndBackward,
+    /// `ge` — back to the end of the previous word.
+    WordEndBackward,
+    /// `}` / `{` — next / previous paragraph boundary (blank line).
+    ParagraphForward,
+    ParagraphBackward,
+    /// `)` / `(` — next / previous sentence start.
+    SentenceForward,
+    SentenceBackward,
+    /// `%` — the bracket matching the first one at or after the
+    /// cursor on its line.
+    MatchPair,
+    /// `{N}%` — the line N percent into the document.
+    Percent,
+    /// `H` / `M` / `L` — first / middle / last line on screen.
+    ScreenTop,
+    ScreenMiddle,
+    ScreenBottom,
+    /// `+` / `<CR>` and `-` — first non-blank `count` lines down / up.
+    NextLineStart,
+    PrevLineStart,
+    /// `_` — first non-blank `count - 1` lines down.
+    LineFirstNonBlank,
+    /// `g_` — last non-blank char `count - 1` lines down.
+    LastNonBlank,
+    /// `|` — screen column `count`.
+    Column,
+    /// `<BS>` / `<Space>` — one char left / right, wrapping lines.
+    LeftWrap,
+    RightWrap,
+    /// `n` / `N` as a motion (`dn`, `d/pat<CR>`): the next match of
+    /// the last search, in its direction or reversed.
+    SearchNext {
+        reverse: bool,
+    },
 }
 
 impl Motion {
@@ -72,6 +118,7 @@ pub enum InsertPos {
 /// cursor into a deletion range:
 /// - `Exclusive`: range is `[min, max)` — `dw`, `d0`, `dh`, …
 /// - `Inclusive`: range is `[min, max + 1)` — `d$`, `de`, `df<c>`, …
+///   (`F` / `T` look backward and are exclusive, like vim)
 /// - `Linewise`: operates on whole lines — `dj`, `dk`, `dG`, `dgg`, …
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MotionClass {
@@ -88,20 +135,45 @@ impl Motion {
             | Motion::LineStart
             | Motion::FirstNonBlank
             | Motion::WordForward
-            | Motion::WordBackward => MotionClass::Exclusive,
+            | Motion::WordBackward
+            | Motion::BigWordForward
+            | Motion::BigWordBackward
+            | Motion::ParagraphForward
+            | Motion::ParagraphBackward
+            | Motion::SentenceForward
+            | Motion::SentenceBackward
+            | Motion::Column
+            | Motion::LeftWrap
+            | Motion::RightWrap
+            | Motion::SearchNext { .. } => MotionClass::Exclusive,
+            Motion::FindBackward(_) | Motion::TillBackward(_) => MotionClass::Exclusive,
             Motion::LineEnd
             | Motion::WordEnd
+            | Motion::BigWordEnd
+            | Motion::WordEndBackward
+            | Motion::BigWordEndBackward
+            | Motion::MatchPair
+            | Motion::LastNonBlank
             | Motion::FindForward(_)
-            | Motion::FindBackward(_)
-            | Motion::TillForward(_)
-            | Motion::TillBackward(_) => MotionClass::Inclusive,
+            | Motion::TillForward(_) => MotionClass::Inclusive,
+            Motion::Mark { linewise: true, .. } => MotionClass::Linewise,
+            Motion::Mark {
+                linewise: false, ..
+            } => MotionClass::Exclusive,
             Motion::Up
             | Motion::Down
             | Motion::HalfPageDown
             | Motion::HalfPageUp
             | Motion::DocStart
             | Motion::DocEnd
-            | Motion::GotoLine(_) => MotionClass::Linewise,
+            | Motion::GotoLine(_)
+            | Motion::Percent
+            | Motion::ScreenTop
+            | Motion::ScreenMiddle
+            | Motion::ScreenBottom
+            | Motion::NextLineStart
+            | Motion::PrevLineStart
+            | Motion::LineFirstNonBlank => MotionClass::Linewise,
         }
     }
 }
@@ -139,6 +211,18 @@ pub enum TextObject {
         close: char,
         around: bool,
     },
+    /// `iW` / `aW` — run of non-blank chars under the cursor.
+    BigWord { around: bool },
+    /// `is` / `as` — the sentence under the cursor.
+    Sentence { around: bool },
+    /// `ip` / `ap` — the paragraph (or blank-line run) under the
+    /// cursor, linewise.
+    Paragraph { around: bool },
+    /// `it` / `at` — the innermost `<tag>…</tag>` around the cursor.
+    Tag { around: bool },
+    /// `gn` / `gN` — the match of the last search under or after
+    /// (before) the cursor.
+    SearchMatch { forward: bool },
 }
 
 /// Map `(around, target_char)` to a [`TextObject`]. The four target
@@ -147,6 +231,10 @@ pub enum TextObject {
 pub fn build_textobject(around: bool, target: char) -> Option<TextObject> {
     Some(match target {
         'w' => TextObject::Word { around },
+        'W' => TextObject::BigWord { around },
+        's' => TextObject::Sentence { around },
+        'p' => TextObject::Paragraph { around },
+        't' => TextObject::Tag { around },
         '"' | '\'' | '`' => TextObject::Quote {
             delim: target,
             around,
@@ -173,6 +261,58 @@ pub fn build_textobject(around: bool, target: char) -> Option<TextObject> {
         },
         _ => return None,
     })
+}
+
+/// Edits that run outside the d / c / y operator engine. Each is one
+/// undo step and one `.` repeat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditCmd {
+    /// `J` (`spaces`) / `gJ` — join `count` lines (at least two).
+    Join { spaces: bool },
+    /// `r{char}` — replace `count` chars; `r<CR>` breaks the line.
+    Replace(char),
+    /// `~`, `g~`, `gu`, `gU`, `>`, `<` over a target.
+    Transform(Transform, EditTarget),
+    /// `Ctrl-A` / `Ctrl-X` — add / subtract `count` to the number at
+    /// or after the cursor.
+    Increment { down: bool },
+    /// `R` — overwrite chars until `<Esc>`.
+    EnterReplace,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Transform {
+    ToggleCase,
+    Lower,
+    Upper,
+    ShiftRight,
+    ShiftLeft,
+}
+
+/// What a [`Transform`] covers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditTarget {
+    /// `count` chars from the cursor (`~`).
+    Chars,
+    /// `count` lines from the cursor (`g~~`, `>>`).
+    Lines,
+    Motion(Motion),
+    TextObject(TextObject),
+    /// The visual selection.
+    Visual,
+    /// A region the size of an earlier visual selection, from the
+    /// cursor — how `.` repeats a visual edit.
+    Region(Region),
+}
+
+/// Extent of a visual selection, replayed from the cursor by `.`:
+/// `lines` lines; charwise, the last line ends `cols` chars after the
+/// start column (one line) or at column `cols` (several lines).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Region {
+    pub lines: usize,
+    pub cols: usize,
+    pub linewise: bool,
 }
 
 /// Where `zz` / `zt` / `zb` should park the cursor's line within

@@ -44,6 +44,63 @@ pub(crate) fn char_col_at(chars: impl Iterator<Item = char>, target: u16) -> usi
     col
 }
 
+/// Vim's tabstop. The painter draws tabs as zero cells, but vertical
+/// motions aim at vim's virtual column, where a tab reaches the next
+/// multiple of this.
+pub(crate) const TABSTOP: u16 = 8;
+
+fn virtual_width(c: char, vcol: u16) -> u16 {
+    if c == '\t' {
+        TABSTOP - vcol % TABSTOP
+    } else {
+        c.width().unwrap_or(0) as u16
+    }
+}
+
+/// Vim's virtual column of the char at `char_col`, tabs expanded. A
+/// normal-mode cursor on a tab sits on its last cell (`tab_end`).
+pub(crate) fn virtual_col(
+    chars: impl Iterator<Item = char>,
+    char_col: usize,
+    tab_end: bool,
+) -> u16 {
+    let mut vcol = 0u16;
+    for (i, c) in chars.enumerate() {
+        if c == '\n' {
+            break;
+        }
+        let w = virtual_width(c, vcol);
+        if i == char_col {
+            return if tab_end && c == '\t' {
+                vcol.saturating_add(w - 1)
+            } else {
+                vcol
+            };
+        }
+        vcol = vcol.saturating_add(w);
+    }
+    vcol
+}
+
+/// Inverse of [`virtual_col`]: the char covering virtual column
+/// `target`, or the line length when the line ends before it.
+pub(crate) fn char_col_at_virtual(chars: impl Iterator<Item = char>, target: u16) -> usize {
+    let mut vcol = 0u16;
+    let mut col = 0usize;
+    for c in chars {
+        if c == '\n' {
+            break;
+        }
+        let next = vcol.saturating_add(virtual_width(c, vcol));
+        if next > target {
+            break;
+        }
+        vcol = next;
+        col += 1;
+    }
+    col
+}
+
 /// Largest pan that still shows something of a line `line_width`
 /// cells wide: its end, the caret cell after it and the scrolloff
 /// margin. A line that shrank under a pan (undo, delete) snaps back
@@ -130,6 +187,26 @@ pub(crate) fn window_slice(text: &str, left: u16, width: u16) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn virtual_columns_expand_tabs() {
+        let line = "\tab\tc日d\n";
+        assert_eq!(virtual_col(line.chars(), 0, false), 0);
+        assert_eq!(virtual_col(line.chars(), 0, true), 7);
+        assert_eq!(virtual_col(line.chars(), 2, true), 9);
+        assert_eq!(virtual_col(line.chars(), 3, true), 15);
+        assert_eq!(virtual_col(line.chars(), 6, false), 19);
+        assert_eq!(virtual_col(line.chars(), 99, false), 20);
+        assert_eq!(char_col_at_virtual(line.chars(), 5), 0);
+        assert_eq!(char_col_at_virtual(line.chars(), 9), 2);
+        assert_eq!(char_col_at_virtual(line.chars(), 12), 3);
+        assert_eq!(
+            char_col_at_virtual(line.chars(), 18),
+            5,
+            "inside the wide char"
+        );
+        assert_eq!(char_col_at_virtual(line.chars(), 99), 7);
+    }
 
     #[test]
     fn follow_x_scrolls_right_to_keep_cursor_visible() {

@@ -779,7 +779,7 @@ mod tests {
         assert_eq!(
             app.status_message.expect("status").text,
             "`TENANT` is not a block alias above or an env var \
-             — no environment is active (gE picks one)"
+             — no environment is active (Alt-E picks one)"
         );
     }
 

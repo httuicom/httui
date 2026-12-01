@@ -18,13 +18,17 @@ use crate::vim::dispatch::apply_action;
 
 // ───────────── . repeat ─────────────
 
+/// `.` — `count` (when non-zero) replaces the change's own count.
 pub(crate) fn replay_last_change(app: &mut App, count: usize) {
     let Some(record) = app.vim.last_change.clone() else {
         return;
     };
-    for _ in 0..count {
-        replay_once(app, record.clone());
-    }
+    let record = if count > 0 {
+        record.with_count(count)
+    } else {
+        record
+    };
+    replay_once(app, record);
 }
 
 fn replay_once(app: &mut App, record: ChangeRecord) {
@@ -41,7 +45,8 @@ fn replay_once(app: &mut App, record: ChangeRecord) {
         ChangeRecord::Paste(pos, c) => {
             apply_paste(app, pos, c, false);
         }
-        ChangeRecord::Insert { pos, typed } => {
+        ChangeRecord::Insert { pos, typed, count } => {
+            app.vim.insert_count = count;
             replay_insert_session(app, Some(pos), None, &typed);
         }
         ChangeRecord::ChangeMotion {
@@ -66,6 +71,16 @@ fn replay_once(app: &mut App, record: ChangeRecord) {
             typed,
         } => {
             apply_op_textobject(app, Operator::Change, textobj, op_count, false);
+            replay_typed(app, &typed);
+            apply_action(app, Action::ExitInsert, false);
+        }
+        ChangeRecord::Edit(cmd, c) => crate::input::apply::edit::apply_edit(app, cmd, c, false),
+        ChangeRecord::Replace(typed) => crate::input::apply::edit::replay_replace(app, &typed),
+        ChangeRecord::VisualOperator(op, region) => {
+            crate::input::apply::edit::replay_visual(app, op, region);
+        }
+        ChangeRecord::ChangeVisual { region, typed } => {
+            crate::input::apply::edit::replay_visual(app, Operator::Change, region);
             replay_typed(app, &typed);
             apply_action(app, Action::ExitInsert, false);
         }

@@ -32,18 +32,9 @@ pub enum ExCmd {
     },
     /// `:noh` / `:nohlsearch` — clear the active search highlight.
     NoHighlight,
-    /// `:%s/pattern/replacement[/]` — global, literal substitution
-    /// across the entire document. V1 is intentionally narrow:
-    /// no regex, no per-line scope (`:s/...`), no flags. Trailing
-    /// `/` (or `/g`) is accepted but treated as a no-op since the
-    /// scope is always document-global. The substitution serializes
-    /// the doc to markdown, replaces the literal substring, and
-    /// re-parses — works uniformly across prose and block bodies
-    /// so renaming an alias used in `{{alias.response.x}}` refs Just Works.
-    Substitute {
-        pattern: String,
-        replacement: String,
-    },
+    /// `:[range]s/pattern/replacement/[flags]` — see
+    /// [`crate::vim::substitute`].
+    Substitute(crate::vim::substitute::Sub),
     /// `:N` — bare-number form: jump to line N (1-indexed). Vim
     /// convention; useful for navigating to a line cited in a
     /// stack trace or compiler output. Reuses the `Motion::GotoLine`
@@ -73,21 +64,26 @@ pub fn parse(buf: &str) -> Result<ExCmd, ParseError> {
         return Err(ParseError::Empty);
     }
 
-    // `:%s/pattern/replacement[/flags]` — handled before the
-    // whitespace-split branch because the command lives glued to
-    // its delimiter (`%s/…`), no whitespace separates them.
-    if let Some(rest) = trimmed.strip_prefix("%s/") {
-        return parse_substitute(rest);
+    // `:[range]s/…` lives glued to its delimiter, so it is matched
+    // before the whitespace split below.
+    use crate::vim::substitute::{self, Addr, ExRange};
+    let (range, rest) = substitute::split_range(trimmed);
+    if let Some(body) = rest.strip_prefix('s') {
+        if let Some(sub) = substitute::parse(range.unwrap_or(ExRange::CURRENT), body) {
+            return sub.map(ExCmd::Substitute).map_err(ParseError::Unknown);
+        }
     }
 
-    // `:N` — bare positive integer is goto-line. Doesn't match the
-    // whitespace-split branch below because there's no head/tail
-    // boundary; check it before that path.
-    if let Ok(n) = trimmed.parse::<usize>() {
-        if n == 0 {
-            return Err(ParseError::Unknown("line numbers are 1-indexed".into()));
+    // `:N` / `:$` — a bare address is goto-line.
+    if rest.trim().is_empty() {
+        match range {
+            Some(ExRange::Span(_, Addr::Line(0))) => {
+                return Err(ParseError::Unknown("line numbers are 1-indexed".into()));
+            }
+            Some(ExRange::Span(_, Addr::Line(n))) => return Ok(ExCmd::GotoLine(n)),
+            Some(ExRange::Span(_, Addr::Last)) => return Ok(ExCmd::GotoLine(usize::MAX)),
+            _ => {}
         }
-        return Ok(ExCmd::GotoLine(n));
     }
 
     // Argument-bearing commands. Split on the first whitespace so the
@@ -123,67 +119,6 @@ pub fn parse(buf: &str) -> Result<ExCmd, ParseError> {
 pub enum ParseError {
     Empty,
     Unknown(String),
-}
-
-/// Parse the body of `:%s/<rest>` (the `%s/` prefix has been
-/// stripped). Splits on the next two unescaped `/` to extract
-/// pattern and replacement; an optional trailing flag segment is
-/// accepted but ignored (V1 always operates document-globally).
-///
-/// Errors land as `ParseError::Unknown` with a hint embedded in
-/// the message — they show up in the status footer the same way
-/// any other parse error does.
-fn parse_substitute(body: &str) -> Result<ExCmd, ParseError> {
-    // Find the first `/` not preceded by an escape backslash.
-    let mid = next_unescaped_slash(body, 0)
-        .ok_or_else(|| ParseError::Unknown("substitute: missing /replacement".into()))?;
-    let pattern_part = &body[..mid];
-    let after_mid = &body[mid + 1..];
-    // The third `/` is optional — `:%s/foo/bar` and `:%s/foo/bar/`
-    // are both legal. When present, anything after it is a flag tail
-    // (V1 ignores; the command is always doc-global already).
-    let end = next_unescaped_slash(after_mid, 0).unwrap_or(after_mid.len());
-    let replacement_part = &after_mid[..end];
-
-    if pattern_part.is_empty() {
-        return Err(ParseError::Unknown("substitute: empty pattern".into()));
-    }
-    Ok(ExCmd::Substitute {
-        pattern: unescape_slashes(pattern_part),
-        replacement: unescape_slashes(replacement_part),
-    })
-}
-
-/// Find the next `/` byte in `s` starting at `from`, ignoring any
-/// `\/` escape pair. Returns the byte index of the matching slash
-/// or `None` when no unescaped slash exists.
-fn next_unescaped_slash(s: &str, from: usize) -> Option<usize> {
-    let bytes = s.as_bytes();
-    let mut i = from;
-    while i < bytes.len() {
-        if bytes[i] == b'/' {
-            // Walk back through any preceding backslashes to count
-            // them — odd count → escape, even → literal.
-            let mut backslashes = 0usize;
-            let mut j = i;
-            while j > 0 && bytes[j - 1] == b'\\' {
-                backslashes += 1;
-                j -= 1;
-            }
-            if backslashes % 2 == 0 {
-                return Some(i);
-            }
-        }
-        i += 1;
-    }
-    None
-}
-
-/// Replace `\/` with `/` in a delimiter-stripped pattern or
-/// replacement segment. Keeps the V1 semantics simple: only `/`
-/// is escapable (no `\\` collapse, no regex meta-chars).
-fn unescape_slashes(s: &str) -> String {
-    s.replace("\\/", "/")
 }
 
 /// Run the parsed [`ExCmd`] against `app`. Mutates `app.should_quit`
@@ -228,63 +163,22 @@ pub fn execute(app: &mut App, cmd: ExCmd) -> ExResult {
             app.vim.search_highlight = false;
             ExResult::Ok(String::new())
         }
-        ExCmd::Substitute {
-            pattern,
-            replacement,
-        } => apply_substitute(app, pattern, replacement),
+        ExCmd::Substitute(sub) => crate::vim::substitute::execute(app, sub),
         ExCmd::GotoLine(n) => {
-            // Reuse the motion engine so behavior matches `<n>G`
-            // exactly: viewport scrolls, cursor lands on the first
-            // non-blank of the target line, etc.
-            let viewport = app.viewport_height();
+            // A jump: `''` comes back. Lands on the line's first
+            // non-blank, `usize::MAX` meaning the last line.
+            crate::input::apply::marks_macros::record_jump(app);
             if let Some(doc) = app.document_mut() {
-                crate::vim::motions::apply(
-                    crate::vim::parser::Motion::GotoLine(n),
-                    doc,
-                    1,
-                    viewport,
-                );
+                let text = doc.source_text();
+                let lines = crate::vim::source_pos::lines(&text);
+                let line = n.saturating_sub(1).min(lines.len() - 1);
+                let col = crate::vim::source_pos::first_non_blank(lines[line]);
+                let c = crate::vim::source_pos::cursor_at(doc, (line, col));
+                doc.set_cursor(c);
             }
             app.refresh_viewport_for_cursor();
             ExResult::Ok(String::new())
         }
-    }
-}
-
-/// Execute `:%s/pattern/replacement`. Strategy: serialize the doc
-/// to markdown, run a literal `replace`, count occurrences, build a
-/// fresh `Document::from_markdown`. The cursor lands on doc-start
-/// post-substitution — keeping it stable across a wholesale
-/// re-parse would mean tracking positions through arbitrary edits,
-/// which is out of scope for V1 (the user typed the chord, they
-/// know they're moving).
-fn apply_substitute(app: &mut App, pattern: String, replacement: String) -> ExResult {
-    if pattern.is_empty() {
-        return ExResult::Err("substitute: empty pattern".into());
-    }
-    let Some(doc) = app.tabs.active_document_mut() else {
-        return ExResult::Err("no buffer".into());
-    };
-    let before = doc.to_markdown();
-    let count = before.matches(&pattern).count();
-    if count == 0 {
-        return ExResult::Ok(format!("pattern not found: {pattern}"));
-    }
-    let after = before.replace(&pattern, &replacement);
-    // `Document::from_markdown` re-parses block fences, so renaming
-    // an alias used in `{{alias.response.x}}` refs is reflected by the
-    // dependency-resolution layer on the next run.
-    match crate::buffer::Document::from_markdown(&after) {
-        Ok(mut new_doc) => {
-            new_doc.inherit_disk_text(doc);
-            *doc = new_doc;
-            // Mark dirty explicitly — `from_markdown` builds a clean
-            // doc, but the in-memory state now diverges from disk
-            // until the user `:w`s.
-            doc.mark_dirty();
-            ExResult::Ok(format!("{count} substitutions"))
-        }
-        Err(e) => ExResult::Err(format!("substitute reparse failed: {e}")),
     }
 }
 
@@ -501,63 +395,39 @@ mod tests {
         assert!(matches!(parse("tabclose"), Err(ParseError::Unknown(_))));
     }
 
-    #[test]
-    fn parse_substitute_basic_form() {
-        assert_eq!(
-            parse("%s/foo/bar"),
-            Ok(ExCmd::Substitute {
-                pattern: "foo".into(),
-                replacement: "bar".into(),
-            })
-        );
+    fn sub(range: crate::vim::substitute::ExRange, pattern: &str, replacement: &str) -> ExCmd {
+        ExCmd::Substitute(crate::vim::substitute::Sub {
+            range,
+            pattern: pattern.into(),
+            replacement: replacement.into(),
+            global: false,
+            ignore_case: false,
+        })
     }
 
     #[test]
-    fn parse_substitute_trailing_slash_and_flags_ignored() {
-        // `:%s/foo/bar/` and `:%s/foo/bar/g` both legal; flag tail
-        // ignored since V1 is always doc-global.
-        assert_eq!(
-            parse("%s/foo/bar/"),
-            Ok(ExCmd::Substitute {
-                pattern: "foo".into(),
-                replacement: "bar".into(),
-            })
-        );
-        assert_eq!(
-            parse("%s/foo/bar/g"),
-            Ok(ExCmd::Substitute {
-                pattern: "foo".into(),
-                replacement: "bar".into(),
-            })
-        );
-    }
-
-    #[test]
-    fn parse_substitute_unescapes_slash_in_pattern_and_replacement() {
-        // `\/` in either segment becomes a literal `/`, so users can
-        // rename `path/old` → `path/new`.
+    fn parse_substitute_forms() {
+        use crate::vim::substitute::ExRange;
+        assert_eq!(parse("%s/foo/bar"), Ok(sub(ExRange::All, "foo", "bar")));
+        assert_eq!(parse("%s/foo/bar/"), Ok(sub(ExRange::All, "foo", "bar")));
+        assert_eq!(parse("s/foo/bar"), Ok(sub(ExRange::CURRENT, "foo", "bar")));
         assert_eq!(
             parse("%s/path\\/old/path\\/new"),
-            Ok(ExCmd::Substitute {
-                pattern: "path/old".into(),
-                replacement: "path/new".into(),
-            })
+            Ok(sub(ExRange::All, "path/old", "path/new"))
         );
     }
 
     #[test]
-    fn parse_substitute_empty_pattern_errors() {
-        match parse("%s//bar") {
-            Err(ParseError::Unknown(msg)) => assert!(msg.contains("empty pattern")),
-            other => panic!("expected empty-pattern error, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn parse_substitute_missing_replacement_segment_errors() {
-        match parse("%s/foo") {
-            Err(ParseError::Unknown(msg)) => assert!(msg.contains("missing /replacement")),
-            other => panic!("expected missing-replacement error, got {other:?}"),
+    fn parse_substitute_errors() {
+        for (cmd, needle) in [
+            ("%s//bar", "empty pattern"),
+            ("%s/foo", "missing /replacement"),
+            ("%s/a/b/x", "not supported"),
+        ] {
+            match parse(cmd) {
+                Err(ParseError::Unknown(msg)) => assert!(msg.contains(needle), "{cmd}: {msg}"),
+                other => panic!("{cmd}: {other:?}"),
+            }
         }
     }
 
@@ -567,6 +437,8 @@ mod tests {
         assert_eq!(parse("1"), Ok(ExCmd::GotoLine(1)));
         // Whitespace tolerated.
         assert_eq!(parse("  100  "), Ok(ExCmd::GotoLine(100)));
+        assert_eq!(parse("$"), Ok(ExCmd::GotoLine(usize::MAX)));
+        assert!(matches!(parse("2d"), Err(ParseError::Unknown(_))));
     }
 
     #[test]

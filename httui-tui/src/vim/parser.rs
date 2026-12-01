@@ -222,11 +222,14 @@ mod tests {
     }
 
     #[test]
-    fn r_in_normal_is_the_run_binding_and_the_grammar_swallows_r_char() {
-        assert_eq!(registry(&[key(KeyCode::Char('r'))]), Some(Action::RunBlock));
+    fn r_char_is_vim_replace_not_the_run_binding() {
+        assert_eq!(registry(&[key(KeyCode::Char('r'))]), None);
         let mut s = VimState::new();
         assert_eq!(parse_normal(&mut s, key(KeyCode::Char('r'))), Action::Noop);
-        assert_eq!(parse_normal(&mut s, key(KeyCode::Char('x'))), Action::Noop);
+        assert_eq!(
+            parse_normal(&mut s, key(KeyCode::Char('x'))),
+            Action::Edit(crate::input::types::EditCmd::Replace('x'), 1)
+        );
     }
 
     #[test]
@@ -503,9 +506,10 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_x_explains_focused_block() {
+    fn alt_x_explains_focused_block_and_ctrl_x_decrements() {
+        assert_eq!(registry(&[key_ctrl(KeyCode::Char('x'))]), None);
         assert_eq!(
-            registry(&[key_ctrl(KeyCode::Char('x'))]),
+            registry(&[KeyEvent::new(KeyCode::Char('x'), KeyModifiers::ALT)]),
             Some(Action::ExplainBlock)
         );
     }
@@ -917,7 +921,7 @@ mod tests {
         let mut s = VimState::new();
         assert_eq!(
             parse_normal(&mut s, key(KeyCode::Char('.'))),
-            Action::RepeatChange(1)
+            Action::RepeatChange(0)
         );
     }
 

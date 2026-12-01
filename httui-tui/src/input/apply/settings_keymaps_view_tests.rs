@@ -60,12 +60,9 @@ async fn folding_hides_a_group_except_while_searching() {
 #[tokio::test(flavor = "multi_thread")]
 async fn cells_mark_unbound_missing_and_changed() {
     let (mut app, _d, _v) = app().await;
-    let v = row_view(&app, KeymapRow::Entry(idx("run_block")));
-    assert_eq!(v.std, Cell::Keys(vec!["cmd+enter".into(), "alt+r".into()]));
-    assert_eq!(
-        v.vim,
-        Cell::Keys(vec!["r".into(), "cmd+enter".into(), "alt+r".into()])
-    );
+    let v = row_view(&app, KeymapRow::Entry(idx("rerun_last_block")));
+    assert_eq!(v.std, Cell::Keys(vec!["alt+.".into()]));
+    assert_eq!(v.vim, Cell::Keys(vec!["g r".into(), "alt+.".into()]));
     assert!(!v.changed);
     let v = row_view(&app, KeymapRow::Entry(idx("block_settings")));
     assert_eq!(v.std, Cell::Unbound);
@@ -80,7 +77,8 @@ async fn cells_mark_unbound_missing_and_changed() {
         .unwrap();
     let v = row_view(&app, KeymapRow::Builtin(b));
     assert_eq!(v.std, Cell::NotAvailable);
-    assert_eq!(v.vim, Cell::Keys(vec!["w".into(), "b".into(), "e".into()]));
+    let words = ["w", "b", "e", "g e", "W", "B", "E", "g E"];
+    assert_eq!(v.vim, Cell::Keys(words.map(String::from).to_vec()));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -91,8 +89,8 @@ async fn config_lines_name_the_exact_key() {
         "config: keymap.vim.block_settings = \"g s\""
     );
     assert_eq!(
-        config_line(&app, idx("run_block"), Profile::Vim),
-        "config: keymap.vim.run_block = [\"r\", \"cmd+enter\", \"alt+r\"]"
+        config_line(&app, idx("rerun_last_block"), Profile::Vim),
+        "config: keymap.vim.rerun_last_block = [\"g r\", \"alt+.\"]"
     );
     assert_eq!(
         config_line(&app, idx("block_settings"), Profile::Standard),
@@ -168,7 +166,7 @@ fn toml_values_render_like_config_toml() {
     );
     assert_eq!(display_list(&[]), "unbound");
     assert_eq!(
-        default_bindings(idx("run_block"), Profile::Vim),
-        vec!["r", "cmd+enter", "alt+r"]
+        default_bindings(idx("rerun_last_block"), Profile::Vim),
+        vec!["g r", "alt+."]
     );
 }

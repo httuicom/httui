@@ -16,14 +16,24 @@
 
 use crate::app::{App, StatusKind};
 use crate::input::action::Action;
-use crate::input::apply::navigation::{
-    execute_search, list_vault_md_files, maybe_prefetch_db_more_rows,
-};
+use crate::input::apply::navigation::{list_vault_md_files, maybe_prefetch_db_more_rows};
 use crate::input::types::Motion;
 use crate::vim::ex::{self, ExResult};
-use crate::vim::insert::{position_for_insert, recoil_after_exit};
 use crate::vim::mode::Mode;
 use crate::vim::motions;
+
+/// Run one ex command line and report its outcome in the status bar.
+pub(crate) fn run_cmdline(app: &mut App, buf: &str) {
+    match ex::run(app, buf) {
+        ExResult::Ok(msg) => app.set_status(StatusKind::Info, msg),
+        ExResult::Err(msg) => app.set_status(StatusKind::Error, msg),
+        ExResult::Unknown(s) => app.set_status(
+            StatusKind::Error,
+            format!("E492: not an editor command: {s}"),
+        ),
+        ExResult::Empty | ExResult::Quit => {}
+    }
+}
 
 pub(crate) fn apply_misc(app: &mut App, action: Action, recording: bool) {
     match action {
@@ -32,6 +42,9 @@ pub(crate) fn apply_misc(app: &mut App, action: Action, recording: bool) {
             app.should_quit = true;
         }
         Action::Motion(m, count) => {
+            if super::vim_edit::before_motion(app, m) {
+                return;
+            }
             // When the row-detail modal is open `app.document_mut()`
             // redirects to its body doc, so the motion engine drives
             // the modal's cursor automatically. Skip the editor-only
@@ -44,12 +57,23 @@ pub(crate) fn apply_misc(app: &mut App, action: Action, recording: bool) {
             let viewport = app.viewport_height();
             let caret_between = app.config.editor.mode == crate::config::EditorMode::Standard
                 || app.vim.mode == Mode::Insert;
+            // A visual selection may reach a shorter line's end, taking
+            // its line break (vim's 'selection' = inclusive).
+            let caret = if caret_between {
+                motions::Caret::Between
+            } else if matches!(app.vim.mode, Mode::Visual | Mode::VisualLine) {
+                motions::Caret::BlockOrEnd
+            } else {
+                motions::Caret::Block
+            };
+            let from = app.document().map(|d| d.cursor());
             if let Some(doc) = app.document_mut() {
-                motions::apply(m, doc, count, viewport);
+                motions::apply_caret(m, doc, count, viewport, caret);
                 if caret_between && matches!(m, Motion::LineEnd) {
                     motions::caret_line_end(doc);
                 }
             }
+            super::vim_edit::after_motion(app, m, from);
             if m.is_find() {
                 app.vim.last_find = Some(m);
             }
@@ -57,15 +81,7 @@ pub(crate) fn apply_misc(app: &mut App, action: Action, recording: bool) {
                 app.refresh_viewport_for_cursor();
             }
         }
-        Action::EnterInsert(pos) => {
-            if let Some(doc) = app.document_mut() {
-                doc.snapshot();
-                position_for_insert(doc, pos);
-            }
-            app.vim.enter_insert();
-            app.vim.insert_session.start_plain(pos);
-            app.refresh_viewport_for_cursor();
-        }
+        Action::EnterInsert(pos) => super::vim_edit::enter_insert(app, pos),
         Action::RunBlock => crate::commands::db::apply_run_block(app),
         Action::ExplainBlock => crate::commands::db::run_explain(app),
         Action::CopyAsCurl => crate::commands::http::copy_as_curl(app),
@@ -167,29 +183,15 @@ pub(crate) fn apply_misc(app: &mut App, action: Action, recording: bool) {
             }
         }
         Action::ExitInsert => {
-            // Recoil the cursor one column (vim's `<Esc>` semantics)
-            // and flip the mode. The "did the user just finish a
-            // fence?" reparse is handled at the dispatch top level —
-            // running it here would fire while the in-block swap is
-            // still pretending the block is a Prose segment, which
-            // splices the synthetic prose back into the doc and
-            // jumps the cursor out of the block.
-            if let Some(doc) = app.document_mut() {
-                recoil_after_exit(doc);
-            }
-            app.vim.enter_normal();
-            if recording {
-                if let Some(record) = app.vim.insert_session.finish() {
-                    app.vim.last_change = Some(record);
-                }
-            } else {
-                // Discard the in-flight session without overwriting the
-                // existing `last_change` — replay path.
-                let _ = app.vim.insert_session.finish();
-            }
+            // The "did the user just finish a fence?" reparse runs at
+            // the dispatch top level, after the in-block swap unwinds.
+            super::vim_edit::exit_insert(app, recording);
         }
         Action::InsertChar(c) => super::typing::insert_char(app, c),
         Action::InsertNewline => super::typing::insert_newline(app),
+        Action::DeleteBackward if app.vim.edit.replaced.is_some() => {
+            crate::input::apply::edit::replace_backspace(app)
+        }
         Action::DeleteBackward => {
             let auto = app.auto_pairs_active();
             if let Some(doc) = app.document_mut() {
@@ -272,34 +274,15 @@ pub(crate) fn apply_misc(app: &mut App, action: Action, recording: bool) {
             };
             app.modal = None;
             app.vim.enter_normal();
-            match ex::run(app, &buf) {
-                ExResult::Ok(msg) => app.set_status(StatusKind::Info, msg),
-                ExResult::Err(msg) => app.set_status(StatusKind::Error, msg),
-                ExResult::Unknown(s) => app.set_status(
-                    StatusKind::Error,
-                    format!("E492: not an editor command: {s}"),
-                ),
-                ExResult::Empty | ExResult::Quit => {}
+            if !buf.trim().is_empty() {
+                app.vim.registers.last_cmdline = buf.clone();
             }
+            run_cmdline(app, &buf);
         }
-        Action::Undo => {
-            if let Some(doc) = app.document_mut() {
-                if !doc.undo() {
-                    app.set_status(StatusKind::Info, "already at oldest change");
-                }
-            }
-            app.refresh_viewport_for_cursor();
-        }
-        Action::Redo => {
-            if let Some(doc) = app.document_mut() {
-                if !doc.redo() {
-                    app.set_status(StatusKind::Info, "already at newest change");
-                }
-            }
-            app.refresh_viewport_for_cursor();
-        }
+        Action::Undo => super::vim_edit::undo(app, false),
+        Action::Redo => super::vim_edit::undo(app, true),
         Action::RepeatChange(count) => {
-            crate::input::apply::replay::replay_last_change(app, count.max(1));
+            crate::input::apply::replay::replay_last_change(app, count);
         }
         Action::EnterSearch(forward) => {
             app.modal = Some(crate::modal::Modal::Prompt(
@@ -351,6 +334,7 @@ pub(crate) fn apply_misc(app: &mut App, action: Action, recording: bool) {
         }
         Action::SearchCancel => {
             app.modal = None;
+            app.vim.edit.search_operator = None;
             app.vim.enter_normal();
         }
         Action::SearchExecute => {
@@ -360,20 +344,9 @@ pub(crate) fn apply_misc(app: &mut App, action: Action, recording: bool) {
             };
             app.modal = None;
             app.vim.enter_normal();
-            execute_search(app, &pattern, forward, /* save = */ true);
+            crate::input::apply::search::execute_prompt(app, &pattern, forward);
         }
-        Action::SearchRepeat { reverse } => {
-            let Some(pattern) = app.vim.last_search.clone() else {
-                app.set_status(StatusKind::Error, "no previous search");
-                return;
-            };
-            let forward = if reverse {
-                !app.vim.last_search_forward
-            } else {
-                app.vim.last_search_forward
-            };
-            execute_search(app, &pattern, forward, /* save = */ false);
-        }
+        Action::SearchRepeat { reverse } => crate::input::apply::search::repeat(app, reverse),
         Action::EnterQuickOpen => {
             let files = list_vault_md_files(&app.vault_path.to_string_lossy());
             let mut qo = crate::vim::quickopen::QuickOpen::default();

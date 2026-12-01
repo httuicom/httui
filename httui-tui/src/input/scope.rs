@@ -75,7 +75,16 @@ pub fn active_scopes(app: &App) -> Vec<ScopeKind> {
 /// hard-coded matcher below sees one encoding whatever keyboard
 /// protocol the terminal speaks.
 pub fn dispatch(app: &mut App, key: KeyEvent) {
-    dispatch_key(app, crate::input::keynorm::normalize(key));
+    let key = crate::input::keynorm::normalize(key);
+    app.vim.failed = false;
+    // `q{reg}` records what the user types, not what a playing macro
+    // feeds back in.
+    if app.vim.macro_depth == 0 {
+        if let Some((_, keys)) = app.vim.recording.as_mut() {
+            keys.push(key);
+        }
+    }
+    dispatch_key(app, key);
     // The key may have moved focus to a pane in the other view.
     app.sync_sidebar_mode();
 }

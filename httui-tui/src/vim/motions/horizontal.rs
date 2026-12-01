@@ -173,6 +173,10 @@ pub(super) fn apply_first_non_blank(doc: &Document) -> Cursor {
         }
         i += 1;
     }
+    // A blank line: its last char, as vim's `^` does.
+    if i > start && (i == total || rope.char(i) == '\n') {
+        i -= 1;
+    }
     Cursor::InProse {
         segment_idx,
         offset: i,

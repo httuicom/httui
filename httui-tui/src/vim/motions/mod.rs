@@ -1,27 +1,68 @@
 //! Motion engine: take a [`Motion`] + count and move the cursor.
-//! Sub-modules hold the per-family appliers (horizontal / vertical
-//! / word); this module owns the dispatcher + `target` / `apply`
-//! entry points.
+//! Sub-modules hold the per-family appliers; this module owns the
+//! dispatcher + `target` / `apply` entry points. Text motions (words,
+//! sentences, paragraphs, `%`, line addressing, search) run over the
+//! flat document text so they cross block seams like lines.
 
+pub(crate) mod class;
+pub mod env;
+pub(crate) mod flat;
 mod goal;
 mod helpers;
 mod horizontal;
+mod line;
+mod pair;
+pub(crate) mod paragraph;
+mod screen;
+pub(crate) mod sentence;
 mod vertical;
 mod word;
 
 use crate::buffer::{Cursor, Document};
 use crate::vim::parser::Motion;
+use crate::vim::search::Offset;
 
-/// Compute where a motion would land **without** keeping the change.
-/// Internally calls [`apply`] against a snapshot — uses `&mut Document`
-/// to reuse the existing engine, but restores the original cursor
-/// before returning. Used by the operator engine to derive ranges.
-pub fn target(motion: Motion, doc: &mut Document, count: usize, viewport_height: u16) -> Cursor {
+use flat::Flat;
+pub use goal::Caret;
+
+/// Compute where a motion would land **without** keeping the change —
+/// the end of an operator's range. Text motions may stop on an
+/// end-of-line NUL here (`dw` on a line's last word, `d}` at the end).
+/// `None` when the motion fails — an `f` without a match, `%` off any
+/// bracket, a search that finds nothing — where vim beeps and an
+/// operator does nothing.
+pub fn target_checked(
+    motion: Motion,
+    doc: &mut Document,
+    count: usize,
+    viewport_height: u16,
+) -> Option<Cursor> {
+    if is_flat(motion) {
+        return flat_motion(motion, doc, count, true);
+    }
     let saved = doc.cursor();
+    // `t` / `T` fail exactly when the matching `f` / `F` does: a till
+    // whose char sits right next to the cursor stays put yet succeeds.
+    let probe = match motion {
+        Motion::TillForward(c) => Motion::FindForward(c),
+        Motion::TillBackward(c) => Motion::FindBackward(c),
+        other => other,
+    };
+    if probe != motion {
+        apply(probe, doc, count, viewport_height);
+        let found = doc.cursor() != saved;
+        doc.set_cursor(saved);
+        if !found {
+            return None;
+        }
+    }
     apply(motion, doc, count, viewport_height);
     let result = doc.cursor();
     doc.set_cursor(saved);
-    result
+    if matches!(motion, Motion::FindForward(_) | Motion::FindBackward(_)) && result == saved {
+        return None;
+    }
+    Some(result)
 }
 
 /// Move a between-chars caret (standard profile, vim INSERT) to the end
@@ -33,17 +74,39 @@ pub fn caret_line_end(doc: &mut Document) {
 
 /// Apply a motion `count` times, mutating the document's cursor in place.
 pub fn apply(motion: Motion, doc: &mut Document, count: usize, viewport_height: u16) {
+    apply_caret(motion, doc, count, viewport_height, Caret::Block);
+}
+
+/// [`apply`] for a cursor that vertical motions may leave past a line's
+/// last char (see [`Caret`]).
+pub fn apply_caret(
+    motion: Motion,
+    doc: &mut Document,
+    count: usize,
+    viewport_height: u16,
+    caret: Caret,
+) {
     let count = count.max(1);
     let half_page = (viewport_height as i32 / 2) * count as i32;
     match motion {
-        Motion::Down => vertical::walk(doc, count as i32),
-        Motion::Up => vertical::walk(doc, -(count as i32)),
-        Motion::HalfPageDown => vertical::walk(doc, half_page),
-        Motion::HalfPageUp => vertical::walk(doc, -half_page),
+        Motion::Down => vertical::walk(doc, count as i32, caret),
+        Motion::Up => vertical::walk(doc, -(count as i32), caret),
+        Motion::HalfPageDown => vertical::walk(doc, half_page, caret),
+        Motion::HalfPageUp => vertical::walk(doc, -half_page, caret),
+        _ if is_flat(motion) => {
+            if let Some(c) = flat_motion(motion, doc, count, false) {
+                doc.set_cursor(c);
+            }
+        }
         _ => {
+            let start = doc.cursor();
             for _ in 0..count {
                 let next = compute_next(motion, doc);
                 if next == doc.cursor() {
+                    // `3fx` with fewer than three x's does not move.
+                    if motion.is_find() {
+                        doc.set_cursor(start);
+                    }
                     break;
                 }
                 doc.set_cursor(next);
@@ -51,8 +114,90 @@ pub fn apply(motion: Motion, doc: &mut Document, count: usize, viewport_height: 
                     break;
                 }
             }
+            if motion == Motion::LineEnd {
+                // `$` makes later vertical moves aim at every line's end.
+                doc.set_goal_col(u16::MAX);
+            }
         }
     }
+}
+
+/// A motion computed over [`Flat`]; `None` when it fails, or from a
+/// result row. `op`: the end of an operator range, left on a NUL;
+/// otherwise clamped where a normal-mode cursor may stand.
+fn flat_motion(motion: Motion, doc: &Document, count: usize, op: bool) -> Option<Cursor> {
+    let pos = Flat::pos_of(doc)?;
+    let f = Flat::new(doc);
+    let n = count.max(1);
+    let target = match motion {
+        Motion::WordForward => word::fwd_word(&f, pos, n, false, op),
+        Motion::BigWordForward => word::fwd_word(&f, pos, n, true, op),
+        Motion::WordBackward => word::bck_word(&f, pos, n, false),
+        Motion::BigWordBackward => word::bck_word(&f, pos, n, true),
+        Motion::WordEnd => word::end_word(&f, pos, n, false),
+        Motion::BigWordEnd => word::end_word(&f, pos, n, true),
+        Motion::WordEndBackward => word::bckend_word(&f, pos, n, false),
+        Motion::BigWordEndBackward => word::bckend_word(&f, pos, n, true),
+        Motion::ParagraphForward => paragraph::forward(&f, pos, n)?,
+        Motion::ParagraphBackward => paragraph::backward(&f, pos, n)?,
+        Motion::SentenceForward => sentence::find(&f, pos, n, true)?,
+        Motion::SentenceBackward => sentence::find(&f, pos, n, false)?,
+        Motion::MatchPair => pair::matching(&f, pos)?,
+        Motion::Percent => line::percent(&f, n),
+        Motion::GotoLine(l) => line::goto_line(&f, l),
+        Motion::NextLineStart => line::line_first_non_blank(&f, pos, n as isize)?,
+        Motion::PrevLineStart => line::line_first_non_blank(&f, pos, -(n as isize))?,
+        Motion::LineFirstNonBlank => line::line_first_non_blank(&f, pos, n as isize - 1)?,
+        Motion::LastNonBlank => line::last_non_blank(&f, pos, n),
+        Motion::Column => line::column(&f, pos, n),
+        Motion::LeftWrap => line::left_wrap(&f, pos, n),
+        Motion::RightWrap => line::right_wrap(&f, pos, n, op),
+        Motion::ScreenTop | Motion::ScreenMiddle | Motion::ScreenBottom => {
+            screen::target(doc, &f, motion, n)
+        }
+        Motion::SearchNext { reverse } => search_next(&f, pos, n, reverse, op)?,
+        _ => return None,
+    };
+    let target = if op { target } else { f.clamp(target) };
+    Some(Flat::cursor(doc, target))
+}
+
+fn is_flat(motion: Motion) -> bool {
+    !matches!(
+        motion,
+        Motion::Left
+            | Motion::Right
+            | Motion::Up
+            | Motion::Down
+            | Motion::Mark { .. }
+            | Motion::LineStart
+            | Motion::FirstNonBlank
+            | Motion::LineEnd
+            | Motion::DocStart
+            | Motion::DocEnd
+            | Motion::HalfPageDown
+            | Motion::HalfPageUp
+            | Motion::FindForward(_)
+            | Motion::FindBackward(_)
+            | Motion::TillForward(_)
+            | Motion::TillBackward(_)
+    )
+}
+
+/// `n` / `N` as a motion: `count` matches of the last search on. An
+/// `e` offset makes the motion inclusive, so an operator's exclusive
+/// range ends one past the landing.
+fn search_next(f: &Flat, mut pos: usize, count: usize, reverse: bool, op: bool) -> Option<usize> {
+    let search = env::get().search?;
+    let forward = search.forward != reverse;
+    for _ in 0..count {
+        pos = crate::vim::search::find_from(f, pos, &search.pattern, forward, search.offset)?;
+    }
+    Some(if op && matches!(search.offset, Offset::End(_)) {
+        pos + 1
+    } else {
+        pos
+    })
 }
 
 fn is_absolute(motion: Motion) -> bool {
@@ -63,7 +208,6 @@ fn is_absolute(motion: Motion) -> bool {
             | Motion::LineEnd
             | Motion::DocStart
             | Motion::DocEnd
-            | Motion::GotoLine(_)
     )
 }
 
@@ -74,19 +218,18 @@ fn compute_next(motion: Motion, doc: &Document) -> Cursor {
         Motion::LineStart => horizontal::apply_line_start(doc),
         Motion::FirstNonBlank => horizontal::apply_first_non_blank(doc),
         Motion::LineEnd => horizontal::apply_line_end(doc),
-        Motion::WordForward => word::apply_word_forward(doc),
-        Motion::WordBackward => word::apply_word_backward(doc),
-        Motion::WordEnd => word::apply_word_end(doc),
         Motion::DocStart => vertical::apply_doc_start(doc),
         Motion::DocEnd => vertical::apply_doc_end(doc),
-        Motion::GotoLine(n) => vertical::apply_goto_line(doc, n),
         Motion::FindForward(c) => word::apply_find(doc, c, true, false),
         Motion::FindBackward(c) => word::apply_find(doc, c, false, false),
         Motion::TillForward(c) => word::apply_find(doc, c, true, true),
         Motion::TillBackward(c) => word::apply_find(doc, c, false, true),
+        // Marks live outside the motion engine; callers resolve them.
+        Motion::Mark { .. } => doc.cursor(),
         // Vertical motions carry a goal column across steps, so
-        // `apply` walks them as a whole.
-        Motion::Down | Motion::Up | Motion::HalfPageDown | Motion::HalfPageUp => doc.cursor(),
+        // `apply` walks them as a whole; text motions go through
+        // `flat_motion`.
+        _ => doc.cursor(),
     }
 }
 

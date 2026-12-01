@@ -3,7 +3,7 @@
 //! it against the app.
 
 use crate::input::types::{
-    InsertPos, Motion, Operator, PastePos, ScrollPos, TextObject, WindowCmd,
+    EditCmd, InsertPos, Motion, Operator, PastePos, ScrollPos, TextObject, WindowCmd,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,7 +31,18 @@ pub enum Action {
     Paste(PastePos, usize),
     Undo,
     Redo,
+    /// `.`; a non-zero count replaces the repeated change's count.
     RepeatChange(usize),
+    /// `m{mark}`.
+    SetMark(char),
+    /// `q{reg}`: start recording typed keys into a register.
+    RecordMacro(char),
+    /// `q` while recording.
+    StopRecording,
+    /// `[count]@{reg}` (`@@` = the last one played).
+    PlayMacro(char, usize),
+    /// `Ctrl-R {reg}` in insert mode: type the register's text.
+    InsertRegister(char),
     EnterSearch(bool),
     SearchChar(char),
     SearchBackspace,
@@ -467,6 +478,14 @@ pub enum Action {
     /// `Ctrl+Space`: open the completion popup for the slot under the
     /// cursor even before any of the word is typed.
     TriggerCompletion,
+    /// Join, replace, case, shift, increment and replace mode (vim).
+    Edit(EditCmd, usize),
+    /// `*` / `#` (`whole`) and `g*` / `g#`: search the word under the
+    /// cursor forward / backward.
+    SearchWord {
+        forward: bool,
+        whole: bool,
+    },
     Noop,
 }
 

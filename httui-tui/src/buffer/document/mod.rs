@@ -5,6 +5,7 @@ use crate::buffer::block::{BlockId, BlockNode, ExecutionState};
 use crate::buffer::cursor::Cursor;
 use crate::buffer::segment::Segment;
 use crate::error::TuiResult;
+use crate::vim::marks::Marks;
 use crate::vim::undo::UndoStack;
 
 mod edit;
@@ -39,6 +40,8 @@ pub struct Document {
     /// Display column vertical motions aim for, paired with the cursor
     /// the last one left. See [`Document::goal_col`].
     pub(super) goal: Option<(Cursor, u16)>,
+    /// Vim marks of this buffer.
+    pub(super) marks: Marks,
 }
 
 impl Document {
@@ -88,6 +91,7 @@ impl Document {
             disk_hash: None,
             undo: UndoStack::new(),
             goal: None,
+            marks: Marks::default(),
         })
     }
 
@@ -108,6 +112,7 @@ impl Document {
             disk_hash: None,
             undo: UndoStack::new(),
             goal: None,
+            marks: Marks::default(),
         }
     }
 
@@ -304,6 +309,14 @@ impl Document {
         self.cursor
     }
 
+    pub fn marks(&self) -> &Marks {
+        &self.marks
+    }
+
+    pub fn marks_mut(&mut self) -> &mut Marks {
+        &mut self.marks
+    }
+
     pub fn set_cursor(&mut self, c: Cursor) {
         self.cursor = c;
     }
@@ -312,6 +325,32 @@ impl Document {
     /// points past the end or at a segment of another kind.
     pub fn set_cursor_clamped(&mut self, c: Cursor) {
         self.cursor = clamp_cursor(&self.segments, c);
+    }
+
+    /// A prose run whose every line was deleted covers no source line
+    /// any more: it becomes padding, unless it is the whole document
+    /// (an empty buffer still has one line).
+    pub fn drop_emptied_prose(&mut self, segment_idx: usize) {
+        if self.segments.len() > 1 && self.segments.get(segment_idx).is_some_and(is_empty_prose) {
+            self.pads.resize(self.segments.len(), false);
+            self.pads[segment_idx] = true;
+        }
+    }
+
+    /// The cursor at the start of the first line after segment
+    /// `segment_idx` (padding covers no line), if there is one.
+    pub fn first_line_after(&self, segment_idx: usize) -> Option<Cursor> {
+        let i = (segment_idx + 1..self.segments.len()).find(|&i| !self.is_padding(i))?;
+        Some(match self.segments[i] {
+            Segment::Prose(_) => Cursor::InProse {
+                segment_idx: i,
+                offset: 0,
+            },
+            Segment::Block(_) => Cursor::InBlock {
+                segment_idx: i,
+                offset: 0,
+            },
+        })
     }
 
     /// Empty synthetic padding: covers no source line.

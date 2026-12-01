@@ -31,6 +31,17 @@ impl Document {
         self.undo.push(self.snapshot_of_self());
     }
 
+    /// Where undoing the last snapshot puts the cursor back.
+    pub fn set_undo_cursor(&mut self, cursor: Cursor) {
+        self.undo.set_last_cursor(cursor);
+    }
+
+    /// Forget the snapshot taken for a command that ended up changing
+    /// nothing, so `u` undoes the change before it.
+    pub fn drop_last_snapshot(&mut self) {
+        let _ = self.undo.pop_undo();
+    }
+
     /// Restore the most recent past snapshot. Returns `false` when the
     /// stack is empty (nothing to undo).
     pub fn undo(&mut self) -> bool {

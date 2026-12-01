@@ -29,7 +29,11 @@ fn rows_show_the_active_profiles_bindings() {
     let km = Keymap::defaults();
     let vim = help_rows(&km, Profile::Vim, false);
     assert_eq!(keys_of(&vim, "Block settings").as_deref(), Some("gs"));
-    assert_eq!(keys_of(&vim, "Run block").as_deref(), Some("r / Alt-R"));
+    assert_eq!(keys_of(&vim, "Run block").as_deref(), Some("Alt-R"));
+    assert_eq!(
+        keys_of(&vim, "Rerun last block").as_deref(),
+        Some("gr / Alt-.")
+    );
     assert!(keys_of(&vim, "Move up").is_none(), "standard-only entry");
     let std = help_rows(&km, Profile::Standard, false);
     assert_eq!(keys_of(&std, "Run block").as_deref(), Some("Alt-R"));

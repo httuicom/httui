@@ -9,7 +9,10 @@ pub mod insert;
 pub mod lineedit;
 pub mod modals;
 pub mod normal;
+mod normal_args;
+mod normal_ext;
 pub mod visual;
+mod visual_ext;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -50,6 +53,23 @@ pub(crate) fn try_motion(key: KeyEvent) -> Option<Motion> {
             KeyCode::Char('w') => Motion::WordForward,
             KeyCode::Char('b') => Motion::WordBackward,
             KeyCode::Char('e') => Motion::WordEnd,
+            KeyCode::Char('W') => Motion::BigWordForward,
+            KeyCode::Char('B') => Motion::BigWordBackward,
+            KeyCode::Char('E') => Motion::BigWordEnd,
+            KeyCode::Char('}') => Motion::ParagraphForward,
+            KeyCode::Char('{') => Motion::ParagraphBackward,
+            KeyCode::Char(')') => Motion::SentenceForward,
+            KeyCode::Char('(') => Motion::SentenceBackward,
+            KeyCode::Char('%') => Motion::MatchPair,
+            KeyCode::Char('H') => Motion::ScreenTop,
+            KeyCode::Char('M') => Motion::ScreenMiddle,
+            KeyCode::Char('L') => Motion::ScreenBottom,
+            KeyCode::Char('+') | KeyCode::Enter => Motion::NextLineStart,
+            KeyCode::Char('-') => Motion::PrevLineStart,
+            KeyCode::Char('_') => Motion::LineFirstNonBlank,
+            KeyCode::Char('|') => Motion::Column,
+            KeyCode::Char(' ') => Motion::RightWrap,
+            KeyCode::Backspace => Motion::LeftWrap,
             _ => return None,
         },
         _ => return None,

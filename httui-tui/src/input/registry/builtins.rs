@@ -77,13 +77,38 @@ static BUILTINS: &[Builtin] = &[
     ),
     vim(
         "Word motions",
-        "Next word / previous word / word end",
-        &["w", "b", "e"],
+        "Next word / previous word / word end / previous word end; capitals: WORDs",
+        &["w", "b", "e", "g e", "W", "B", "E", "g E"],
     ),
     vim(
         "Line motions",
-        "Line start / first non-blank / line end",
-        &["0", "^", "$", "home", "end"],
+        "Line start / first non-blank / line end / last non-blank / column N",
+        &["0", "^", "$", "home", "end", "g _", "|"],
+    ),
+    vim(
+        "Line down / up",
+        "First non-blank N lines down (also Enter) / up / N-1 lines down",
+        &["+", "-", "_"],
+    ),
+    vim(
+        "Wrap left / right",
+        "One character back / forward, crossing lines",
+        &["backspace", "space"],
+    ),
+    vim(
+        "Paragraph / sentence",
+        "Next / previous blank line; next / previous sentence",
+        &["}", "{", ")", "("],
+    ),
+    vim(
+        "Matching bracket",
+        "The bracket matching the next one on the line; with a count: N% of the note",
+        &["%"],
+    ),
+    vim(
+        "Screen lines",
+        "Top / middle / bottom line on screen",
+        &["H", "M", "L"],
     ),
     vim(
         "Document start / end",
@@ -103,7 +128,7 @@ static BUILTINS: &[Builtin] = &[
     ),
     vim(
         "Text objects",
-        "After an operator: inner / around {w ( [ { \" '}",
+        "After an operator or in visual: inner / around {w W s p t ( [ { < \" ' `}",
         &["i{obj}", "a{obj}"],
     ),
     vim(
@@ -141,12 +166,47 @@ static BUILTINS: &[Builtin] = &[
     vim("Repeat change", "Repeat the last change", &["."]),
     vim(
         "Search",
-        "Search forward / backward, next / previous match",
+        "Search forward / backward (vim regex, /pat/e offsets), next / previous match",
         &["/", "?", "n", "N"],
     ),
     vim(
+        "Search word",
+        "Word under the cursor forward / backward; with g: also inside words",
+        &["*", "#", "g *", "g #"],
+    ),
+    vim(
+        "Select match",
+        "Select the next / previous match; after an operator, act on it",
+        &["g n", "g N"],
+    ),
+    vim(
+        "Join lines",
+        "Join with the next line (with a count: N lines) / without spaces",
+        &["J", "g J"],
+    ),
+    vim(
+        "Replace",
+        "Replace the character (with a count: N) / overwrite until Esc",
+        &["r{char}", "R"],
+    ),
+    vim(
+        "Case",
+        "Toggle the character's case / toggle, lower, upper + a motion (doubled: line)",
+        &["~", "g ~", "g u", "g U"],
+    ),
+    vim(
+        "Indent",
+        "Shift right / left + a motion (doubled: line)",
+        &[">", "<"],
+    ),
+    vim(
+        "Increment",
+        "Add / subtract the count to the number at or after the cursor",
+        &["ctrl+a", "ctrl+x"],
+    ),
+    vim(
         "Command line",
-        "Ex commands (:w, :q, :e path, :%s/a/b, :42)",
+        "Ex commands (:w, :q, :e path, :42, :[range]s/re/rep/[gi] with % N,M .,$)",
         &[":"],
     ),
     vim(
@@ -160,11 +220,24 @@ static BUILTINS: &[Builtin] = &[
         &["1…9"],
     ),
     vim(
-        "Not supported",
-        "Registers, macros, marks, replace: the command and its argument do nothing",
-        &[
-            "\"{reg}", "q{reg}", "m{mark}", "'{mark}", "@{reg}", "r{char}", "R…",
-        ],
+        "Registers",
+        "Register for the next delete / yank / paste: a-z (A-Z appends), 0-9, -, _ (discard), + and * (clipboard)",
+        &["\"{reg}"],
+    ),
+    vim(
+        "Marks",
+        "Set mark a-z; jump to its line / exact spot (also after an operator); '' jumps back",
+        &["m{mark}", "'{mark}", "`{mark}"],
+    ),
+    vim(
+        "Macros",
+        "Record keys into a register until q; play them back (with a count), @@ again",
+        &["q{reg}", "@{reg}", "@@"],
+    ),
+    vim(
+        "Insert a register",
+        "In insert mode: type the contents of a register",
+        &["ctrl+r{reg}"],
     ),
     vim("Quit", "Quit httui from normal mode", &["ctrl+c"]),
     Builtin {

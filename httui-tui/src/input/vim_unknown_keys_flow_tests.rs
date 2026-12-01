@@ -76,42 +76,53 @@ async fn assert_noop(text: &str) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn r_is_the_run_key_and_r_char_is_a_noop_when_unbound() {
+async fn r_char_replaces_and_alt_r_runs() {
     let (mut app, _d, _v) = vim_app("").await;
-    keys(&mut app, "r");
-    assert!(app.status_message.is_some(), "r ran the block command");
-    assert!(!app.vim.pending_arg, "the binding consumed r");
-
-    let (mut app, _d, _v) = vim_app("[vim]\nrun_block = \"alt+r\"\n").await;
-    let before = md(&app);
+    press(&mut app, KeyCode::Char('r'), KeyModifiers::ALT);
+    assert!(app.status_message.is_some(), "Alt+r ran the block command");
     keys(&mut app, "rx");
-    assert_eq!(md(&app), before, "r{{char}} must not delete");
+    assert_eq!(md(&app), "# q\n\naxpha beta gamma\nsecond line\n");
     assert_eq!(app.vim.mode, Mode::Normal);
+
+    let (mut app, _d, _v) = vim_app("[vim]\nrun_block = \"r\"\n").await;
+    keys(&mut app, "r");
+    assert!(
+        app.status_message.is_some(),
+        "a user binding on r still wins"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn register_macro_mark_and_replace_commands_swallow_their_argument() {
-    for text in ["R", "\"a", "qa", "qx", "ma", "mx", "'a", "`a", "@a", "3R"] {
+async fn register_macro_and_mark_commands_take_their_argument() {
+    for text in ["qa", "qx", "ma", "mx", "'a", "`a", "@a"] {
         assert_noop(text).await;
     }
+    let (mut app, _d, _v) = vim_app("").await;
+    keys(&mut app, "\"a");
+    assert_eq!(
+        app.vim.register,
+        Some('a'),
+        "a register waits for its command"
+    );
+    press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+    assert_eq!(app.vim.register, None);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_invalid_motion_cancels_the_operator() {
-    assert_noop("cW").await;
+    assert_noop("cZ").await;
     assert_noop("dZ").await;
     assert_noop("2yQ").await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_search_after_an_operator_takes_the_pattern_keys() {
+async fn a_search_after_an_operator_is_its_motion() {
     let (mut app, _d, _v) = vim_app("").await;
-    let before = md(&app);
     keys(&mut app, "d/");
     assert_eq!(app.vim.mode, Mode::Search, "pattern goes to the prompt");
     keys(&mut app, "o");
     press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
-    assert_eq!(md(&app), before, "o + Enter did not open a line");
+    assert_eq!(md(&app), "# q\n\naond line\n", "deleted up to the match");
     assert_eq!(app.vim.mode, Mode::Normal);
     assert!(app.vim.pending_operator.is_none());
 }
@@ -129,14 +140,14 @@ async fn ctrl_letters_are_not_the_bare_letter() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn unknown_g_chords_drop_both_keys() {
-    for text in ["gu", "gp", "gZ", "gq", "2gp"] {
+    for text in ["gy", "gp", "gZ", "gq", "2gp"] {
         assert_noop(text).await;
     }
     let (mut app, _d, _v) = vim_app("").await;
     keys(&mut app, "x");
     let edited = md(&app);
-    keys(&mut app, "gu");
-    assert_eq!(md(&app), edited, "gu is not an undo");
+    keys(&mut app, "gy");
+    assert_eq!(md(&app), edited, "gy is not a yank");
     keys(&mut app, "yy");
     keys(&mut app, "gp");
     assert_eq!(md(&app), edited, "gp is not a paste");

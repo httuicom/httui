@@ -11,7 +11,6 @@ use crate::buffer::{Cursor, Segment};
 use crate::input::action::Action;
 use crate::tree::{TreePrompt, TreePromptKind};
 use crate::vim::ex;
-use crate::vim::search;
 
 /// Execute the pending tree prompt against `app`. Refreshes the tree on
 /// success so the sidebar shows the new state without a manual `R`.
@@ -111,41 +110,6 @@ pub(crate) fn collect_md(entries: &[httui_core::fs::FileEntry], out: &mut Vec<St
             }
         } else if e.name.ends_with(".md") {
             out.push(e.path.clone());
-        }
-    }
-}
-
-pub(crate) fn execute_search(app: &mut App, pattern: &str, forward: bool, save: bool) {
-    if pattern.is_empty() {
-        return;
-    }
-    // Any new search re-arms the highlight that `:noh` may have hidden.
-    app.vim.search_highlight = true;
-    let result = app
-        .document()
-        .and_then(|doc| search::search(doc, pattern, forward));
-    match result {
-        Some(cursor) => {
-            if let Some(doc) = app.document_mut() {
-                doc.set_cursor(cursor);
-            }
-            if save {
-                app.vim.last_search = Some(pattern.to_string());
-                app.vim.last_search_forward = forward;
-            }
-            app.refresh_viewport_for_cursor();
-        }
-        None => {
-            // Still save the pattern — `n` after a missed search should
-            // try the same query again rather than re-prompting.
-            if save {
-                app.vim.last_search = Some(pattern.to_string());
-                app.vim.last_search_forward = forward;
-            }
-            app.set_status(
-                StatusKind::Error,
-                format!("E486: Pattern not found: {pattern}"),
-            );
         }
     }
 }
@@ -455,6 +419,9 @@ pub(crate) fn apply_reselect_visual(app: &mut App) {
         app.vim.enter_visual_line(last.anchor);
     } else {
         app.vim.enter_visual(last.anchor);
+    }
+    if let (Some(end), Some(doc)) = (last.end, app.document_mut()) {
+        doc.set_cursor_clamped(end);
     }
     app.refresh_viewport_for_cursor();
 }

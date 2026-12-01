@@ -6,6 +6,8 @@ pub mod blocks_view;
 pub mod completion;
 /// Create-connection form handlers.
 pub mod connection_form;
+/// Join, replace, case, shift, increment and replace mode.
+pub mod edit;
 /// Connection picker handlers.
 /// Activate-env-by-index handler.
 pub mod env_activate;
@@ -25,6 +27,8 @@ pub mod git_conflict_resolver;
 pub mod git_log_page;
 pub mod git_panel;
 pub mod git_share;
+/// Marks, macros and insert-mode `Ctrl-R`.
+pub mod marks_macros;
 pub mod misc;
 pub mod modal_detail;
 pub mod navigation;
@@ -32,6 +36,8 @@ pub mod operator;
 pub mod pickers;
 pub mod replay;
 pub mod result_set;
+/// Search prompt execution, `n` / `N`, `*` / `#`.
+pub mod search;
 /// Settings page handlers (open/close/section/cursor/theme).
 mod settings_editor;
 /// Settings chord pressed from a block, then again in its settings.
@@ -57,4 +63,6 @@ pub mod tree_nav;
 pub mod typing;
 /// Vault picker + sub-modals (create / clone / open / missing).
 pub mod vault_modals;
+/// Vim insert counts / autoindent, undo cursor and motion rules.
+pub mod vim_edit;
 pub mod window;

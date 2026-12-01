@@ -66,7 +66,7 @@ pub use sidebar_summary::*;
 pub use standard_state::*;
 pub use status::*;
 pub use tabbar::*;
-pub(crate) use viewport::{clamp_viewport, cursor_y, follow_cursor_x};
+pub(crate) use viewport::{clamp_viewport, cursor_y, follow_cursor_x, SCROLL_OFF};
 
 /// Global application state.
 pub struct App {

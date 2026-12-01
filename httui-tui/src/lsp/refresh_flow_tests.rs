@@ -54,9 +54,10 @@ async fn activating_an_environment_refreshes_and_tokens_are_asked_again() {
     h.idle(Duration::from_millis(50)).await;
     let before = refreshes(&h.server.received());
 
-    for c in "gE".chars() {
-        press(&mut h.app, KeyCode::Char(c));
-    }
+    crate::input::scope::dispatch(
+        &mut h.app,
+        KeyEvent::new(KeyCode::Char('e'), KeyModifiers::ALT),
+    );
     press(&mut h.app, KeyCode::Char('j'));
     press(&mut h.app, KeyCode::Enter);
     assert_eq!(h.app.active_env_name.as_deref(), Some("prod"));

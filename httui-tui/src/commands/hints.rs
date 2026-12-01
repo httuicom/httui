@@ -81,7 +81,7 @@ mod tests {
         app.keymap = crate::input::registry::keymap::Keymap::resolve(&app.config.keymap);
         assert!(missing_ref(&app, MISS.into()).ends_with("(Ctrl-Shift-E picks one)"));
         app.config.editor.mode = EditorMode::Vim;
-        assert!(missing_ref(&app, MISS.into()).ends_with("(gE picks one)"));
+        assert!(missing_ref(&app, MISS.into()).ends_with("(Alt-E picks one)"));
     }
 
     #[tokio::test(flavor = "multi_thread")]
