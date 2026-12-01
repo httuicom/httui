@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Post-0.4.16 work lands here.
 
+### Fixed
+
+- **TUI**: on the very first run, after picking a vault, `Cmd` and `Ctrl-Shift` keys work and hints show `Cmd-Enter` — the picker's leftover key reader used to make the editor think the terminal couldn't report them.
+
 ## [0.4.16] - 2026-12-01
 
 ### Added
