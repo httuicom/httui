@@ -119,6 +119,24 @@ async fn doc_renames_the_fence_and_its_refs_in_one_undo() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn doc_renames_refs_in_prose_too() {
+    // The fake's second edit (line 5, chars 21..24) lands on this prose ref.
+    let note = "```http alias=old\nGET https://x.test/a\n```\n\nintro\nProse ref is here: {{old.response.id}}\n";
+    let mut h = Harness::ready(&[("note.md", note)]).await;
+    on_first_block(&mut h.app);
+    rename_in_settings(&mut h.app, "new");
+    asked_rename(&h, "new").await;
+    assert_eq!(source(&h.app), note.replace("old", "new"));
+    assert_eq!(status(&h.app), "settings saved · alias new · 1 ref renamed");
+    keys(&mut h.app, "u");
+    assert_eq!(
+        source(&h.app),
+        note,
+        "one undo restores fence and prose ref"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn doc_without_an_answer_renames_only_the_fence_and_says_so() {
     let note = format!("{NOTE}\n__norename__\n");
     let mut h = Harness::ready(&[("note.md", note.as_str())]).await;

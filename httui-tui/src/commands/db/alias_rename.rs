@@ -48,8 +48,8 @@ fn plan(
     Some(ref_edits(text, edits, &block, old))
 }
 
-/// DOC view: the refs to rename in the focused note, as edits of their
-/// blocks' raw text keyed by segment. Asked before the fence is
+/// DOC view: the refs to rename in the focused note — in blocks and in
+/// prose — as char edits keyed by segment. Asked before the fence is
 /// rewritten, while the note still declares `old`.
 pub(super) fn doc_ref_edits(
     app: &App,
@@ -77,6 +77,10 @@ pub(super) fn doc_ref_edits(
             Cursor::InBlock {
                 segment_idx,
                 offset,
+            }
+            | Cursor::InProse {
+                segment_idx,
+                offset,
             } => Some((
                 segment_idx,
                 CharEdit {
@@ -89,24 +93,29 @@ pub(super) fn doc_ref_edits(
         .collect())
 }
 
-/// Apply [`doc_ref_edits`] to the blocks and re-derive their fields, so
-/// a run reads the renamed refs.
+/// Apply [`doc_ref_edits`]: blocks re-derive their fields so a run
+/// reads the renamed refs; prose segments just take the new text.
 pub(super) fn apply_doc_ref_edits(
     doc: &mut Document,
     edits: Vec<(usize, CharEdit)>,
 ) -> RefsRenamed {
-    let mut by_block: BTreeMap<usize, Vec<CharEdit>> = BTreeMap::new();
+    let mut by_segment: BTreeMap<usize, Vec<CharEdit>> = BTreeMap::new();
     for (idx, edit) in edits {
-        by_block.entry(idx).or_default().push(edit);
+        by_segment.entry(idx).or_default().push(edit);
     }
     let mut renamed = 0;
-    for (idx, edits) in by_block {
-        let Some(block) = doc.block_at_mut(idx) else {
+    for (idx, edits) in by_segment {
+        let count = edits.len();
+        if let Some(block) = doc.block_at_mut(idx) {
+            block.raw = ropey::Rope::from_str(&apply_edits(&block.raw.to_string(), edits));
+            block.reparse_from_raw();
+        } else if let Some(Segment::Prose(rope)) = doc.segments().get(idx) {
+            let text = apply_edits(&rope.to_string(), edits);
+            doc.replace_segment(idx, Segment::Prose(ropey::Rope::from_str(&text)));
+        } else {
             continue;
-        };
-        renamed += edits.len();
-        block.raw = ropey::Rope::from_str(&apply_edits(&block.raw.to_string(), edits));
-        block.reparse_from_raw();
+        }
+        renamed += count;
     }
     RefsRenamed::Updated(renamed)
 }
