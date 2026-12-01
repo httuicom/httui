@@ -69,6 +69,14 @@ fn walk(
         PaneNode::Leaf(pane) => {
             pane.viewport_height = area.height;
             pane.viewport_width = area.width;
+            // A document changed outside the key path (reloaded from
+            // disk, edited by a background task) never reaches the
+            // motion-time refresh; following here keeps the pan true to
+            // the text on screen.
+            if let Some(doc) = pane.document.as_ref() {
+                pane.viewport_left =
+                    crate::app::follow_cursor_x(doc, pane.viewport_left, area.width);
+            }
             let is_focused = matches!(focused_path, Some(p) if p.is_empty());
             match pane.view {
                 AppView::Blocks => crate::ui::blocks_view::render_leaf(
@@ -283,6 +291,10 @@ pub(crate) fn render_empty_state_inline(frame: &mut Frame, area: Rect, vault: &s
     let block = Block::default().borders(Borders::ALL).title("httui-tui");
     frame.render_widget(Paragraph::new(lines).block(block), area);
 }
+
+#[cfg(test)]
+#[path = "pane_tree_pan_tests.rs"]
+mod pan_tests;
 
 #[cfg(test)]
 mod tests {

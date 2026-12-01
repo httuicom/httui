@@ -23,6 +23,23 @@ pub(crate) fn display_col(chars: impl Iterator<Item = char>, char_col: usize) ->
         .fold(0u16, u16::saturating_add)
 }
 
+/// Largest pan that still shows something of a line `line_width`
+/// cells wide: its end, the caret cell after it and the scrolloff
+/// margin. A line that shrank under a pan (undo, delete) snaps back
+/// instead of staying scrolled past its own text. A pane not laid out
+/// yet (`width == 0`) keeps its pan, as in [`follow_x`].
+pub(crate) fn clamp_left_to_line(left: u16, width: u16, line_width: u16) -> u16 {
+    if width == 0 {
+        return left;
+    }
+    let scrolloff = H_SCROLL_OFF.min(width / 2);
+    left.min(
+        line_width
+            .saturating_add(scrolloff + 1)
+            .saturating_sub(width),
+    )
+}
+
 /// Adjust `left` so `cursor_x` stays inside
 /// `[left + scrolloff, left + width - scrolloff)`. Returns the new
 /// left. X-axis mirror of `clamp_viewport`; stateless callers pass
@@ -205,5 +222,23 @@ mod tests {
     #[test]
     fn window_slice_window_covering_tail() {
         assert_eq!(window_slice("abcdef", 4, 10), "ef");
+    }
+
+    #[test]
+    fn clamp_left_to_line_unpans_a_line_that_fits() {
+        assert_eq!(clamp_left_to_line(14, 58, 27), 0);
+    }
+
+    #[test]
+    fn clamp_left_to_line_keeps_the_pan_a_long_line_needs() {
+        // 100 + 3 + 1 - 40 = 64: the pan that shows the caret past the end.
+        assert_eq!(clamp_left_to_line(64, 40, 100), 64);
+        assert_eq!(clamp_left_to_line(80, 40, 100), 64);
+        assert_eq!(clamp_left_to_line(10, 40, 100), 10);
+    }
+
+    #[test]
+    fn clamp_left_to_line_zero_width_is_noop() {
+        assert_eq!(clamp_left_to_line(7, 0, 3), 7);
     }
 }
