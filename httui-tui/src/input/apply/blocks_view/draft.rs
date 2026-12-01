@@ -107,7 +107,10 @@ pub(crate) fn ensure_selected_draft(app: &mut App) -> bool {
         Some(owner) => {
             app.set_status(
                 StatusKind::Error,
-                format!("unsaved edits in {owner}: Ctrl+S saves them first"),
+                format!(
+                    "unsaved edits in {owner}: save them first{}",
+                    save_key_hint(app)
+                ),
             );
             false
         }
@@ -116,6 +119,17 @@ pub(crate) fn ensure_selected_draft(app: &mut App) -> bool {
             app.set_status(StatusKind::Error, "block missing on disk");
             false
         }
+    }
+}
+
+/// ` (Ctrl-S)` with the key that saves a block draft, for messages that
+/// ask the user to save first; empty when that action is unbound.
+pub(crate) fn save_key_hint(app: &App) -> String {
+    let key = crate::input::registry::hints::key(app, "blocks_save_draft");
+    if key.is_empty() {
+        String::new()
+    } else {
+        format!(" ({key})")
     }
 }
 

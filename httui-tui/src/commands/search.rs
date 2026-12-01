@@ -261,9 +261,9 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn close_content_search_noop_other_modal() {
         let (mut app, _d, _v) = bare_app().await;
-        app.modal = Some(Modal::Help);
+        app.modal = Some(Modal::Help(Default::default()));
         close_content_search(&mut app);
-        assert!(matches!(app.modal, Some(Modal::Help)));
+        assert!(matches!(app.modal, Some(Modal::Help(_))));
     }
 
     #[tokio::test(flavor = "multi_thread")]

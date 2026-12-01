@@ -1,8 +1,7 @@
 //! Key hints for the BLOCKS view status bar, per state (NAV, EDIT) and
-//! input profile. A hint names either a chord the user can rebind
-//! (looked up in the configured keymap by its action name, so a remap
-//! shows up here) or a fixed key of the BLOCKS NAV resolver or the vim
-//! engine, which are not rebindable.
+//! input profile. A hint names either a registry binding (looked up by
+//! id, so a remap shows up here) or a built-in key of the BLOCKS view
+//! or the vim engine.
 
 use crate::app::{App, AppView, EditSubMode};
 use crate::config::EditorMode;
@@ -10,7 +9,7 @@ use crate::vim::mode::Mode;
 
 #[derive(Clone, Copy)]
 enum Key {
-    /// `[keymap]` action name, resolved against the user's config.
+    /// Registry id, resolved against the user's keymap.
     Bound(&'static str),
     Fixed(&'static str),
 }
@@ -30,40 +29,32 @@ const fn both(label: &'static str, key: Key) -> Hint {
 }
 
 const NAV: &[Hint] = &[
-    both("region", Key::Fixed("Tab")),
-    both("edit", Key::Fixed("Enter")),
+    both("region", Key::Bound("blocks_next_region")),
+    both("edit", Key::Bound("blocks_enter_edit")),
     both("run", Key::Bound("blocks_run")),
     Hint {
         label: "result tab",
-        vim: Key::Fixed("gt"),
-        standard: Key::Fixed("Alt-T"),
+        vim: Key::Bound("tab_next"),
+        standard: Key::Bound("blocks_response_next_tab"),
     },
-    Hint {
-        label: "doc",
-        vim: Key::Fixed("go"),
-        standard: Key::Bound("block_other_view"),
-    },
-    Hint {
-        label: "help",
-        vim: Key::Fixed("g?"),
-        standard: Key::Bound("open_help"),
-    },
+    both("doc", Key::Bound("block_other_view")),
+    both("help", Key::Bound("open_help")),
 ];
 
 const EDIT_VIM_NORMAL: &[Hint] = &[
     both("insert", Key::Fixed("i")),
     both("done", Key::Fixed("Esc")),
-    both("save", Key::Fixed("Ctrl-S")),
+    both("save", Key::Bound("blocks_save_draft")),
 ];
 
 const EDIT_VIM_INSERT: &[Hint] = &[
     both("normal", Key::Fixed("Esc")),
-    both("save", Key::Fixed("Ctrl-S")),
+    both("save", Key::Bound("blocks_save_draft")),
 ];
 
 const EDIT_STANDARD: &[Hint] = &[
     both("done", Key::Fixed("Esc")),
-    both("save", Key::Fixed("Ctrl-S")),
+    both("save", Key::Bound("blocks_save_draft")),
 ];
 
 /// `(key, label)` pairs for the focused BLOCKS pane, in display order.
@@ -87,71 +78,39 @@ pub fn blocks_key_hints(app: &App) -> Vec<(String, &'static str)> {
     table
         .iter()
         .map(|h| (key_text(app, if vim { h.vim } else { h.standard }), h.label))
+        .filter(|(k, _)| !k.is_empty())
         .collect()
 }
 
-/// The BLOCKS run chord as displayed (`r` unless remapped).
+/// The BLOCKS run binding as displayed (`r` unless remapped).
 pub fn run_key(app: &App) -> String {
     bound_key(app, "blocks_run")
 }
 
-/// The chord of the `[keymap]` action `name` as displayed, honoring a
-/// remap (`open_envs_page` → `Alt-I`).
-pub fn bound_key(app: &App, name: &'static str) -> String {
-    key_text(app, Key::Bound(name))
+/// The first binding of registry entry `id` in the active profile, as
+/// displayed (`open_envs_page` → `Alt-I` / `gV`).
+pub fn bound_key(app: &App, id: &'static str) -> String {
+    crate::input::registry::hints::key(app, id)
 }
 
 fn key_text(app: &App, key: Key) -> String {
     match key {
         Key::Fixed(k) => k.to_string(),
-        Key::Bound(name) => {
-            let default = crate::input::keymap::standard_actions()
-                .into_iter()
-                .find(|s| s.name == name)
-                .map(|s| s.default_chord)
-                .unwrap_or("");
-            display_chord(app.config.keymap.chord_for(name).unwrap_or(default))
-        }
+        Key::Bound(id) => bound_key(app, id),
     }
-}
-
-/// `alt+o` → `Alt-O`, `ctrl+shift+tab` → `Ctrl-Shift-Tab`, `r` → `r`.
-fn display_chord(raw: &str) -> String {
-    let parts: Vec<&str> = raw.split('+').collect();
-    let has_mods = parts.len() > 1;
-    parts
-        .iter()
-        .enumerate()
-        .map(|(i, p)| {
-            let last = i == parts.len() - 1;
-            if last && p.chars().count() == 1 {
-                if has_mods {
-                    p.to_uppercase()
-                } else {
-                    p.to_string()
-                }
-            } else {
-                let mut c = p.chars();
-                c.next()
-                    .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
-                    .unwrap_or_default()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("-")
 }
 
 #[cfg(test)]
 mod tests {
-    use super::display_chord;
+    use super::*;
 
     #[test]
-    fn chords_read_like_the_help_modal() {
-        assert_eq!(display_chord("alt+o"), "Alt-O");
-        assert_eq!(display_chord("alt+?"), "Alt-?");
-        assert_eq!(display_chord("ctrl+shift+tab"), "Ctrl-Shift-Tab");
-        assert_eq!(display_chord("r"), "r");
-        assert_eq!(display_chord("pagedown"), "Pagedown");
-        assert_eq!(display_chord(""), "");
+    fn both_uses_one_key_for_the_two_profiles() {
+        let h = both("save", Key::Fixed("Ctrl-S"));
+        assert_eq!(h.label, "save");
+        assert!(matches!(
+            (h.vim, h.standard),
+            (Key::Fixed("Ctrl-S"), Key::Fixed("Ctrl-S"))
+        ));
     }
 }

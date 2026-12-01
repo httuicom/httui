@@ -101,9 +101,11 @@ fn walk_deps(
 
 pub fn start_run_chain(app: &mut App, target_idx: usize) {
     if app.running_query.is_some() {
+        let cancel =
+            crate::input::registry::hints::builtin_key(app, &crate::input::registry::CANCEL_RUN);
         app.set_status(
             StatusKind::Info,
-            "another block is already running — Ctrl-C to cancel",
+            format!("another block is already running — {cancel} to cancel"),
         );
         return;
     }
@@ -449,14 +451,18 @@ GET /b?x={{$prev.body.id}}
         let md = "```http alias=a\nGET /x\n```\n";
         let (mut app, _d, _v) = app_with_doc(md).await;
         app.running_query = Some(make_running_query(0));
+        app.config.editor.mode = crate::config::EditorMode::Standard;
         start_run_chain(&mut app, 0);
         assert!(app.run_chain.is_empty());
-        assert!(
-            app.status_message
-                .as_ref()
-                .map(|s| s.text.contains("already running"))
-                .unwrap_or(false),
-            "expected already-running status"
+        assert_eq!(
+            app.status_message.as_ref().unwrap().text,
+            "another block is already running — Esc to cancel"
+        );
+        app.config.editor.mode = crate::config::EditorMode::Vim;
+        start_run_chain(&mut app, 0);
+        assert_eq!(
+            app.status_message.as_ref().unwrap().text,
+            "another block is already running — Ctrl-C to cancel"
         );
     }
 

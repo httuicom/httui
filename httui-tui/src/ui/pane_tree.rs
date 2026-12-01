@@ -269,8 +269,20 @@ pub(crate) fn draw_separator(frame: &mut Frame, area: Rect, dir: SplitDir) {
     }
 }
 
-pub(crate) fn render_empty_state_inline(frame: &mut Frame, area: Rect, vault: &std::path::Path) {
+/// `tree_key` is the key that opens the file tree; the hint leaves it
+/// out when that action is unbound.
+pub(crate) fn render_empty_state_inline(
+    frame: &mut Frame,
+    area: Rect,
+    vault: &std::path::Path,
+    tree_key: &str,
+) {
     let vault = vault.to_string_lossy().into_owned();
+    let hint = if tree_key.is_empty() {
+        "Create a note from the file tree (`a`) or open one.".to_string()
+    } else {
+        format!("Create a note from the file tree ({tree_key}, then `a`) or open one.")
+    };
     let lines = vec![
         Line::from(""),
         Line::from(Span::styled(
@@ -284,7 +296,7 @@ pub(crate) fn render_empty_state_inline(frame: &mut Frame, area: Rect, vault: &s
         )),
         Line::from(""),
         Line::from(Span::styled(
-            "Create a note from the file tree (Ctrl+E, then `a`) or open one.",
+            hint,
             Style::default().add_modifier(Modifier::DIM),
         )),
     ];
@@ -614,6 +626,7 @@ mod tests {
                     f,
                     Rect::new(0, 0, 70, 10),
                     std::path::Path::new("/tmp/vault"),
+                    "Ctrl-B",
                 );
             })
             .unwrap();
@@ -628,5 +641,30 @@ mod tests {
         );
         assert!(text.contains("/tmp/vault"), "vault path missing: {text:?}");
         assert!(text.contains("httui-tui"), "title missing: {text:?}");
+        assert!(
+            text.contains("(Ctrl-B, then `a`)"),
+            "tree key missing: {text:?}"
+        );
+    }
+
+    #[test]
+    fn empty_state_hint_drops_an_unbound_tree_key() {
+        let mut terminal = Terminal::new(TestBackend::new(70, 10)).unwrap();
+        terminal
+            .draw(|f| {
+                render_empty_state_inline(
+                    f,
+                    Rect::new(0, 0, 70, 10),
+                    std::path::Path::new("/v"),
+                    "",
+                );
+            })
+            .unwrap();
+        let buf = terminal.backend().buffer().clone();
+        let text: String = (0..10)
+            .flat_map(|y| (0..70).map(move |x| (x, y)))
+            .map(|(x, y)| buf.cell((x, y)).unwrap().symbol().to_string())
+            .collect();
+        assert!(text.contains("file tree (`a`) or open one"), "{text:?}");
     }
 }

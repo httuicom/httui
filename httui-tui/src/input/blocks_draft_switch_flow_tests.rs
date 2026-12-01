@@ -95,7 +95,7 @@ async fn another_block_waits_for_the_pending_draft_to_be_saved() {
     );
     let rows = screen(&mut app);
     assert!(
-        rows.contains("unsaved edits in a"),
+        rows.contains("unsaved edits in a: save them first (Ctrl-S)"),
         "status names the block holding the edits: {rows}"
     );
     keys(&mut app, "o");

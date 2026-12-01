@@ -227,10 +227,10 @@ async fn no_on_the_conflict_keeps_the_edits() {
 async fn a_conflict_waits_for_an_open_modal_to_close() {
     let (mut app, _d, _v) = vault_app(&[("a.md", "original\n")]).await;
     app.document_mut().unwrap().insert_char_at_cursor('!');
-    app.modal = Some(crate::modal::Modal::Help);
+    app.modal = Some(crate::modal::Modal::Help(Default::default()));
     write(&app, "a.md", "external rewrite\n");
     changed(&mut app, "a.md");
-    assert!(matches!(app.modal, Some(crate::modal::Modal::Help)));
+    assert!(matches!(app.modal, Some(crate::modal::Modal::Help(_))));
     app.modal = None;
     app.ask_pending_conflict();
     assert!(conflict_prompt_open(&app));

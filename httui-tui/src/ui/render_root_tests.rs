@@ -235,7 +235,7 @@ async fn tree_prompt_mode_places_cursor_in_status_row() {
 async fn suppress_cursor_when_modal_owns_input() {
     let (mut app, _d, _v) = app_with_files(&[("a.md", "x\n")]).await;
     open_doc(&mut app, "x\n");
-    app.modal = Some(crate::modal::Modal::Help);
+    app.modal = Some(crate::modal::Modal::Help(Default::default()));
     let (text, _c) = render(&mut app, 60, 12);
     // Help modal painted on top.
     assert!(!text.trim().is_empty());
@@ -467,7 +467,7 @@ async fn environment_picker_modal_paints() {
 async fn help_modal_paints() {
     let (mut app, _d, _v) = app_with_files(&[("a.md", "x\n")]).await;
     open_doc(&mut app, "x\n");
-    app.modal = Some(crate::modal::Modal::Help);
+    app.modal = Some(crate::modal::Modal::Help(Default::default()));
     let (text, _c) = render(&mut app, 80, 24);
     assert!(!text.trim().is_empty(), "help modal should paint");
 }

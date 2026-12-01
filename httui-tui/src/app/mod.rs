@@ -147,10 +147,12 @@ pub struct App {
     pub envs_dir_watcher: Option<crate::fs_watch::FileWatcher>,
     pub last_run_anchor: Option<LastRunAnchor>,
     pub standard: StandardState,
-    pub standard_keymap: Vec<(
-        crate::input::keychord::KeyChord,
-        crate::input::action::Action,
-    )>,
+    /// Effective key bindings of both profiles (`crate::input::registry`).
+    pub keymap: crate::input::registry::keymap::Keymap,
+    /// Whether the terminal reports Cmd chords, so hints can show them.
+    pub cmd_keys: bool,
+    /// Keys of a binding typed so far (`g` of `g s`), awaiting the rest.
+    pub key_pending: Vec<crossterm::event::KeyEvent>,
     pub config_path: Option<PathBuf>,
     pub modal: Option<crate::modal::Modal>,
     pub connections_store: Arc<httui_core::vault_config::ConnectionsStore>,
@@ -233,7 +235,7 @@ impl App {
         >(&user_config_path)
         .map(|f| f.ui.git_commit_template)
         .unwrap_or_default();
-        let standard_keymap = crate::input::keymap::resolve_standard_keymap(&config.keymap);
+        let keymap = crate::input::registry::keymap::Keymap::from_config(&config);
         let mut app = Self {
             config,
             vault_path: resolved.vault,
@@ -258,7 +260,9 @@ impl App {
             envs_dir_watcher: None,
             last_run_anchor: None,
             standard: StandardState::default(),
-            standard_keymap,
+            keymap,
+            cmd_keys: crate::terminal::reports_cmd_keys(),
+            key_pending: Vec::new(),
             config_path: None,
             modal: None,
             connections_store,
@@ -284,6 +288,9 @@ impl App {
         // Prime the status-bar git chip. Non-git vaults set
         // `status_error` and the chip hides itself.
         crate::commands::git::refresh_git_status(&mut app);
+        if let Some(msg) = app.keymap.warning_summary() {
+            app.set_status(crate::app::StatusKind::Error, msg);
+        }
         app
     }
 

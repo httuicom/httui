@@ -15,14 +15,11 @@ pub mod action;
 pub mod apply;
 pub mod block_swap;
 pub mod dispatch;
-pub mod keychord;
-pub mod keymap;
 pub mod keynorm;
-pub mod map;
 pub mod parser;
+pub mod registry;
 pub mod route;
 pub mod scope;
-pub mod standard;
 pub mod types;
 
 #[cfg(test)]
@@ -55,3 +52,5 @@ mod shell_results_flow_tests;
 mod undo_flow_tests;
 #[cfg(test)]
 mod view_flow_tests;
+#[cfg(test)]
+mod vim_unknown_keys_flow_tests;

@@ -167,8 +167,18 @@ pub(super) fn render_modals(
     // Help modal — opened by `g?`. Stateless overlay listing the
     // chord vocabulary grouped by section. Painted last so it
     // floats above any other modal that might still be on screen.
-    if matches!(app.modal, Some(crate::modal::Modal::Help)) {
-        help::render(frame, editor_area, app.config.editor.mode);
+    if let Some(crate::modal::Modal::Help(state)) = app.modal.as_ref() {
+        let profile = crate::input::registry::Profile::from(app.config.editor.mode);
+        let key = crate::input::registry::hints::key(app, "open_help");
+        help::render(
+            frame,
+            editor_area,
+            state,
+            &app.keymap,
+            profile,
+            app.cmd_keys,
+            &key,
+        );
     }
 
     // Hover from the language server, under the caret inside the
@@ -274,10 +284,19 @@ pub(super) fn render_modals(
     // Settings page is painted last so it floats above every other
     // surface; `Esc` then restores the editor underneath.
     if let Some(crate::modal::Modal::Settings(state)) = app.modal.as_ref() {
-        let keymaps = crate::input::apply::settings_page::keymap_view(app);
+        let keymaps = crate::input::apply::settings_keymaps_view::keymaps_view(app, &state.keymaps);
         let themes = crate::input::apply::settings_page::theme_view(app);
         let editor = crate::input::apply::settings_page::editor_view(app);
-        crate::ui::settings_page::render(frame, editor_area, state, &keymaps, &themes, &editor);
+        let settings_key = crate::ui::blocks_hints::bound_key(app, "open_settings");
+        crate::ui::settings_page::render(
+            frame,
+            editor_area,
+            state,
+            &keymaps,
+            &themes,
+            &editor,
+            &settings_key,
+        );
     }
 
     // BLOCKS-view unsaved guard — painted on top of the BLOCKS pane so

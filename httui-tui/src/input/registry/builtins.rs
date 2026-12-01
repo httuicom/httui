@@ -1,0 +1,323 @@
+//! Keys that are not remappable, listed so the Settings page and the
+//! help modal show every key the app reacts to.
+
+use super::{Builtin, Category as C, Ctx};
+
+const VIM_WHY: &str = "Vim grammar: built in so motions, operators and counts compose";
+const TREE_WHY: &str = "Sidebar navigation keys are built in";
+const DIALOG_WHY: &str = "Keys inside pickers and dialogs are built in";
+const GIT_WHY: &str = "Git panel keys are built in";
+const ESC_WHY: &str = "Esc always cancels or leaves the current mode";
+
+const fn vim(label: &'static str, desc: &'static str, keys: &'static [&'static str]) -> Builtin {
+    Builtin {
+        label,
+        desc,
+        category: C::VimGrammar,
+        ctx: Ctx::EDITOR,
+        std: &[],
+        vim: keys,
+        why: VIM_WHY,
+    }
+}
+
+const fn tree(label: &'static str, desc: &'static str, keys: &'static [&'static str]) -> Builtin {
+    Builtin {
+        label,
+        desc,
+        category: C::FileTree,
+        ctx: Ctx::TREE,
+        std: keys,
+        vim: keys,
+        why: TREE_WHY,
+    }
+}
+
+const fn dialog(label: &'static str, desc: &'static str, keys: &'static [&'static str]) -> Builtin {
+    Builtin {
+        label,
+        desc,
+        category: C::Dialogs,
+        ctx: Ctx(0),
+        std: keys,
+        vim: keys,
+        why: DIALOG_WHY,
+    }
+}
+
+const fn git(label: &'static str, desc: &'static str, keys: &'static [&'static str]) -> Builtin {
+    Builtin {
+        label,
+        desc,
+        category: C::Git,
+        ctx: Ctx(0),
+        std: keys,
+        vim: keys,
+        why: GIT_WHY,
+    }
+}
+
+/// Stops a running block; checked before any other key.
+pub const CANCEL_RUN: Builtin = Builtin {
+    label: "Cancel running query",
+    desc: "Stop the query or request that is running",
+    category: C::Blocks,
+    ctx: Ctx(0),
+    std: &["esc"],
+    vim: &["ctrl+c"],
+    why: "Checked before every other key so a run can always be stopped",
+};
+
+static BUILTINS: &[Builtin] = &[
+    // Vim grammar.
+    vim(
+        "Move",
+        "Left / down / up / right",
+        &["h", "j", "k", "l", "left", "down", "up", "right"],
+    ),
+    vim(
+        "Word motions",
+        "Next word / previous word / word end",
+        &["w", "b", "e"],
+    ),
+    vim(
+        "Line motions",
+        "Line start / first non-blank / line end",
+        &["0", "^", "$", "home", "end"],
+    ),
+    vim(
+        "Document start / end",
+        "First line / last line (with a count: line N)",
+        &["g g", "G"],
+    ),
+    vim("Half page", "Half page down / up", &["ctrl+d", "ctrl+u"]),
+    vim(
+        "Find character",
+        "Find / till a character forward or back; ; and , repeat",
+        &["f", "F", "t", "T", ";", ","],
+    ),
+    vim(
+        "Operators",
+        "Delete / change / yank + a motion or text object; doubled = whole line",
+        &["d", "c", "y"],
+    ),
+    vim(
+        "Text objects",
+        "After an operator: inner / around {w ( [ { \" '}",
+        &["i{obj}", "a{obj}"],
+    ),
+    vim(
+        "Insert",
+        "Insert at cursor / after / line start / line end / new line below / above",
+        &["i", "a", "I", "A", "o", "O"],
+    ),
+    vim(
+        "To line end",
+        "Delete / change to line end, yank the line",
+        &["D", "C", "Y"],
+    ),
+    vim(
+        "Delete character",
+        "Delete under / before the cursor",
+        &["x", "X"],
+    ),
+    vim(
+        "Substitute",
+        "Change the character / the whole line",
+        &["s", "S"],
+    ),
+    vim("Visual", "Visual characterwise / linewise", &["v", "V"]),
+    vim(
+        "Reselect visual",
+        "Select the last visual region again",
+        &["g v"],
+    ),
+    vim("Paste", "Paste after / before the cursor", &["p", "P"]),
+    vim(
+        "Undo / redo",
+        "Undo the last change / redo it",
+        &["u", "ctrl+r"],
+    ),
+    vim("Repeat change", "Repeat the last change", &["."]),
+    vim(
+        "Search",
+        "Search forward / backward, next / previous match",
+        &["/", "?", "n", "N"],
+    ),
+    vim(
+        "Command line",
+        "Ex commands (:w, :q, :e path, :%s/a/b, :42)",
+        &[":"],
+    ),
+    vim(
+        "Scroll to cursor",
+        "Cursor line to center / top / bottom",
+        &["z z", "z t", "z b"],
+    ),
+    vim(
+        "Count",
+        "Repeat the next motion or command N times",
+        &["1…9"],
+    ),
+    vim(
+        "Not supported",
+        "Registers, macros, marks, replace: the command and its argument do nothing",
+        &[
+            "\"{reg}", "q{reg}", "m{mark}", "'{mark}", "@{reg}", "r{char}", "R…",
+        ],
+    ),
+    vim("Quit", "Quit httui from normal mode", &["ctrl+c"]),
+    Builtin {
+        label: "Leave mode",
+        desc: "Back to normal mode; cancel a pending command",
+        category: C::VimGrammar,
+        ctx: Ctx::EDITOR,
+        std: &[],
+        vim: &["esc"],
+        why: ESC_WHY,
+    },
+    vim(
+        "Insert-mode editing",
+        "In insert mode: new line, delete, arrows; Ctrl+C leaves insert",
+        &["Enter/Bksp/Del"],
+    ),
+    CANCEL_RUN,
+    // BLOCKS view.
+    Builtin {
+        label: "Jump to region",
+        desc: "Focus region N of the BLOCKS pane",
+        category: C::BlocksView,
+        ctx: Ctx::NAV,
+        std: &["1", "2", "3", "4", "5", "6", "7", "8", "9"],
+        vim: &["1", "2", "3", "4", "5", "6", "7", "8", "9"],
+        why: "The digit is the region number",
+    },
+    Builtin {
+        label: "Done editing field",
+        desc: "Keep the edit and close the field (vim: from normal mode)",
+        category: C::BlocksView,
+        ctx: Ctx::EDIT,
+        std: &["esc"],
+        vim: &["esc"],
+        why: ESC_WHY,
+    },
+    Builtin {
+        label: "Next field (one-line)",
+        desc: "On a URL / header / param cell, Enter and Tab move to the next one",
+        category: C::BlocksView,
+        ctx: Ctx::EDIT,
+        std: &["enter", "tab"],
+        vim: &["enter", "tab"],
+        why: "One-line cells never take a newline",
+    },
+    // File tree.
+    tree("Move", "Next / previous entry", &["j", "k", "down", "up"]),
+    tree(
+        "First / last entry",
+        "Jump to the top / bottom of the tree",
+        &["g", "G"],
+    ),
+    tree(
+        "Open",
+        "Open a note or expand a folder",
+        &["enter", "l", "right"],
+    ),
+    tree(
+        "Open in new tab",
+        "Open the note in a new tab",
+        &["ctrl+enter"],
+    ),
+    tree("Collapse", "Collapse the folder", &["h", "left"]),
+    tree(
+        "Create / rename / delete",
+        "Create, rename or delete the entry",
+        &["a", "r", "d", "D"],
+    ),
+    tree("Refresh", "Re-read the vault from disk", &["R"]),
+    tree(
+        "Back to editor",
+        "Return focus to the editor",
+        &["esc", "ctrl+c"],
+    ),
+    tree(
+        "Block rows (BLOCKS)",
+        "New block / delete block / open in a split right / below",
+        &["n", "d", "v", "s"],
+    ),
+    tree(
+        "Reorder block (BLOCKS)",
+        "Move the block up / down in its note",
+        &["shift+up", "shift+down"],
+    ),
+    // Git panel.
+    git("Commit", "Commit with the typed message", &["enter"]),
+    git("Commit and sync", "Commit, pull and push", &["ctrl+enter"]),
+    git("Branches", "Open the branch picker", &["ctrl+b"]),
+    git("Log", "Open the commit log", &["ctrl+l"]),
+    git(
+        "Resolve conflicts",
+        "Open the conflict resolver",
+        &["ctrl+r"],
+    ),
+    git("Share", "Copy a link to the current file", &["ctrl+y"]),
+    git("Amend", "Toggle amending the last commit", &["ctrl+a"]),
+    git("Leave panel", "Back to the editor", &["esc", "ctrl+c"]),
+    // Pickers & dialogs.
+    dialog(
+        "Move selection",
+        "Next / previous item",
+        &["j", "k", "down", "up"],
+    ),
+    dialog(
+        "Confirm",
+        "Pick the selected item / submit the form",
+        &["enter"],
+    ),
+    dialog("Close", "Close the picker or dialog", &["esc", "q"]),
+    dialog(
+        "Next / previous field",
+        "Move between form fields",
+        &["tab", "shift+tab"],
+    ),
+    dialog(
+        "Completion popup",
+        "Next / previous suggestion, accept, dismiss",
+        &["ctrl+n", "ctrl+p", "tab", "esc"],
+    ),
+    dialog(
+        "Detail modal copy",
+        "Copy the whole row / body (vim)",
+        &["Y"],
+    ),
+];
+
+pub fn builtins() -> &'static [Builtin] {
+    BUILTINS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn row_builders_set_category_context_and_reason() {
+        let v = vim("a", "b", &["x"]);
+        assert_eq!(
+            (v.category, v.ctx, v.why),
+            (C::VimGrammar, Ctx::EDITOR, VIM_WHY)
+        );
+        assert!(v.std.is_empty());
+        let t = tree("a", "b", &["x"]);
+        assert_eq!(
+            (t.category, t.ctx, t.why),
+            (C::FileTree, Ctx::TREE, TREE_WHY)
+        );
+        assert_eq!(t.std, t.vim);
+        let d = dialog("a", "b", &["x"]);
+        assert_eq!((d.category, d.why), (C::Dialogs, DIALOG_WHY));
+        let g = git("a", "b", &["x"]);
+        assert_eq!((g.category, g.why), (C::Git, GIT_WHY));
+        assert!(!builtins().is_empty());
+        assert!(builtins().iter().any(|b| b.why == ESC_WHY));
+    }
+}

@@ -1,6 +1,5 @@
 //! Block-run errors the user fixes with a chord name that chord, in the
-//! active input profile: vim chords are fixed, standard ones come from
-//! `[keymap]` so a remap shows up.
+//! active input profile with the user's remaps applied.
 //!
 //! The ref hint matches the resolver's message by its tail (shared via
 //! `NOT_ALIAS_OR_ENV`) so `resolve_one_ref` stays a pure function of the
@@ -8,16 +7,7 @@
 
 use crate::app::App;
 use crate::commands::db::NOT_ALIAS_OR_ENV;
-use crate::config::EditorMode;
-
-/// `vim` in vim mode, else the chord bound to the `[keymap]` action.
-pub(crate) fn chord(app: &App, vim: &'static str, action: &'static str) -> String {
-    if app.config.editor.mode == EditorMode::Vim {
-        vim.to_string()
-    } else {
-        crate::ui::blocks_hints::bound_key(app, action)
-    }
-}
+use crate::input::registry::hints::{first_key, key};
 
 /// With no environment active every `{{KEY}}` misses, so a ref that
 /// matched neither a block nor a variable points at the env picker.
@@ -26,13 +16,13 @@ pub(crate) fn missing_ref(app: &App, msg: String) -> String {
     if !msg.ends_with(NOT_ALIAS_OR_ENV) || has_active_env(app) {
         return msg;
     }
-    let key = chord(app, "gE", "open_environment_picker");
+    let key = key(app, "open_environment_picker");
     format!("{msg} — no environment is active ({key} picks one)")
 }
 
 /// A shell block runs nowhere until it has a `cwd=`.
 pub(crate) fn missing_cwd(app: &App) -> String {
-    let key = chord(app, "gs", "open_settings");
+    let key = first_key(app, &["block_settings", "open_settings"]);
     format!("cwd= is required — set it in block settings ({key})")
 }
 
@@ -51,7 +41,7 @@ fn has_active_env(app: &App) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::Config;
+    use crate::config::{Config, EditorMode};
     use crate::vault::ResolvedVault;
     use httui_core::db::init_db;
     use tempfile::TempDir;
@@ -88,6 +78,7 @@ mod tests {
         app.config
             .keymap
             .set("open_environment_picker", "ctrl+shift+e".into());
+        app.keymap = crate::input::registry::keymap::Keymap::resolve(&app.config.keymap);
         assert!(missing_ref(&app, MISS.into()).ends_with("(Ctrl-Shift-E picks one)"));
         app.config.editor.mode = EditorMode::Vim;
         assert!(missing_ref(&app, MISS.into()).ends_with("(gE picks one)"));

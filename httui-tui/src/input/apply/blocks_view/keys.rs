@@ -1,66 +1,9 @@
 use super::*;
 
-/// Decode keystrokes that target the BLOCKS-view pane.
-///
-/// Two surfaces:
-/// - **NAV** (no field open): region/row/col motion + Enter / `i`/`a`/`o`
-///   to open a field + Tab/digits/PageUp/PageDown for navigation.
-/// - **EDIT** (a field's sub-`Document` is open): we only claim the
-///   lifecycle chords (`Esc`, `Ctrl+C`, `Ctrl+S`). Everything else
-///   falls through to the editor scope so the vim/standard engine
-///   operates directly on the sub-doc (via the `App::document_mut`
-///   redirect — same pattern as `DbRowDetail`).
-pub(crate) fn resolve_pane_key(app: &App, key: KeyEvent) -> Option<Action> {
-    // Ctrl+W <hjkl> window chord: both engines own the suffix
-    // dispatch via their `pending_window*` flag. Letting NAV claim
-    // `h/j/k/l` here would shadow it.
-    if app.standard.pending_window_chord || app.vim.pending_window {
-        return None;
-    }
-    // A pending vim `g` prefix: the next key completes a `g…` chord
-    // (`go`, `gt`, …) in the engine, never a NAV letter like `o`.
-    if app.vim.pending_g {
-        return None;
-    }
-    // Any open modal owns the keyboard. Keys it Forwards must reach
-    // the modal's own pipeline (doc redirect / dispatch via
-    // vim.mode), NOT this NAV resolver. Otherwise `h/j/k/l/Tab` etc.
-    // shadow the modal's cursor and the BLOCKS pane silently
-    // re-uses the keystroke.
-    if app.modal.is_some() {
-        return None;
-    }
-    let in_edit = app
-        .active_pane()
-        .map(|p| p.block_edit.is_some())
-        .unwrap_or(false);
-    let vim = app.config.editor.mode == EditorMode::Vim;
-    if in_edit {
-        // Effective sub-mode comes from the engine, not the stored
-        // hint on `RegionEdit` — vim's `i`/`a`/`o` flip vim.mode for
-        // us, so reading `edit.sub_mode` would lag behind. Standard
-        // profile is always Insert.
-        let sub_mode = effective_sub_mode(app);
-        // Single-line HTTP cells (header key/value, URL) reject any chord
-        // that would inject a newline: INSERT Enter/Tab advance to the next
-        // field; vim NORMAL `o`/`O` (which would "open below") map to the
-        // same advance. Multi-line fields fall through unchanged.
-        if let Some(action) = resolve_single_line_advance(app, sub_mode, key) {
-            return Some(action);
-        }
-        return resolve_edit_key(key, sub_mode, vim);
-    }
-    // BLOCKS NAV — try the user's configured chords first (so a
-    // remapped `blocks_run` reaches Run before the hardcoded letters
-    // below capture it).
-    if let Some(action) = crate::input::keymap::lookup(&app.standard_keymap, key) {
-        if matches!(action, Action::BlocksRunFocused | Action::BlocksCancelRun) {
-            return Some(action);
-        }
-    }
-    let in_table = focused_http_table(app).is_some();
-    resolve_nav_key(key, vim, in_table)
-}
+// BLOCKS-view keys that are not registry bindings. The remappable NAV /
+// TABLE / EDIT keys live in `crate::input::registry`; these are the
+// built-ins the router consults after the BLOCKS layers' bindings
+// (`crate::input::registry::runtime`).
 
 /// Single-line HTTP cells (header key/value, URL) forbid newlines, so any
 /// chord that would inject `\n` redirects to "advance to next field":
@@ -69,7 +12,11 @@ pub(crate) fn resolve_pane_key(app: &App, key: KeyEvent) -> Option<Action> {
 ///   single-line cell, so we treat it as moving to the next row).
 ///
 /// Multi-line fields (HTTP body / DB query) and non-HTTP cells fall through.
-fn resolve_single_line_advance(app: &App, sub_mode: EditSubMode, key: KeyEvent) -> Option<Action> {
+pub(crate) fn resolve_single_line_advance(
+    app: &App,
+    sub_mode: EditSubMode,
+    key: KeyEvent,
+) -> Option<Action> {
     let edit = app.active_pane().and_then(|p| p.block_edit.as_ref())?;
     if edit.field != EditField::HttpUrl && edit.field.kv_cell().is_none() {
         return None;
@@ -84,6 +31,30 @@ fn resolve_single_line_advance(app: &App, sub_mode: EditSubMode, key: KeyEvent) 
         }
         (EditSubMode::Normal, KeyModifiers::NONE, KeyCode::Char('O')) => {
             Some(Action::BlocksFieldOpenAbove)
+        }
+        _ => None,
+    }
+}
+
+/// `Esc` in an open field. In vim INSERT the engine sees it and drops to
+/// NORMAL without committing (`None`); in vim NORMAL or the standard
+/// profile it keeps the edit and closes the field.
+pub(crate) fn edit_escape(key: KeyEvent, sub_mode: EditSubMode, vim: bool) -> Option<Action> {
+    if key.modifiers != KeyModifiers::NONE || key.code != KeyCode::Esc {
+        return None;
+    }
+    match (vim, sub_mode) {
+        (true, EditSubMode::Insert) => None,
+        _ => Some(Action::BlocksRegionCommitEdit),
+    }
+}
+
+/// NAV digits `1`–`9` focus that region; the digit is the region number,
+/// so it is not a binding.
+pub(crate) fn region_digit(key: KeyEvent) -> Option<Action> {
+    match (key.modifiers, key.code) {
+        (KeyModifiers::NONE, KeyCode::Char(c)) if c.is_ascii_digit() && c != '0' => {
+            Some(Action::BlocksPaneJumpRegion((c as u8 - b'0') as usize))
         }
         _ => None,
     }
@@ -112,9 +83,7 @@ pub(crate) fn resolve_tree_key(app: &App, key: KeyEvent) -> Option<Action> {
                 _ => None,
             };
         }
-        // `n`/`N` on a block creates a sibling block in the same
-        // file. Append-only for now — picker for type + alias lands
-        // in a follow-up.
+        // `n`/`N` on a block creates a sibling block in the same file.
         if matches!(code, KeyCode::Char('n') | KeyCode::Char('N'))
             && !modifiers.contains(KeyModifiers::CONTROL)
         {
@@ -132,9 +101,8 @@ pub(crate) fn resolve_tree_key(app: &App, key: KeyEvent) -> Option<Action> {
         }
         // `v` / `s` on a block splits the focused pane and opens the
         // block in the new half — `v` = vertical split (left/right),
-        // `s` = horizontal split (top/bottom). Matches the nvim-tree /
-        // neo-tree chord. The new pane lands focused, so subsequent
-        // motions hit it without an Esc dance.
+        // `s` = horizontal split (top/bottom). The new pane lands
+        // focused, so subsequent motions hit it without an Esc dance.
         if matches!(code, KeyCode::Char('v')) && !modifiers.contains(KeyModifiers::CONTROL) {
             return Some(Action::BlocksTreeOpenSplitVertical);
         }
@@ -179,120 +147,5 @@ pub fn effective_sub_mode(app: &App) -> EditSubMode {
     match app.vim.mode {
         Mode::Normal => EditSubMode::Normal,
         _ => EditSubMode::Insert,
-    }
-}
-
-/// Lifecycle chords for EDIT — everything else is `None` so the
-/// keystroke flows to the editor engine via the document redirect.
-///
-/// The Esc resolution depends on whether the engine is currently in
-/// Insert (e.g. user just pressed `i`) or Normal: in vim Insert we
-/// drop to Normal without committing (first Esc); in vim Normal /
-/// standard we commit + return to NAV. We swallow only the `Esc`
-/// keystroke itself — the vim Insert→Normal transition is handled
-/// by the engine in the OTHER side of this branch (when we return
-/// `None`, the engine sees Esc and flips mode for free).
-pub(crate) fn resolve_edit_key(key: KeyEvent, sub_mode: EditSubMode, vim: bool) -> Option<Action> {
-    let KeyEvent {
-        code, modifiers, ..
-    } = key;
-    match (modifiers, code) {
-        (KeyModifiers::NONE, KeyCode::Esc) => match (vim, sub_mode) {
-            // Vim INSERT → let the engine see Esc and flip to Normal
-            // (no commit). We don't claim — `None` falls through.
-            (true, EditSubMode::Insert) => None,
-            // Vim NORMAL or standard profile → Esc commits and exits.
-            _ => Some(Action::BlocksRegionCommitEdit),
-        },
-        (m, KeyCode::Char('c')) if m == KeyModifiers::CONTROL => {
-            Some(Action::BlocksRegionCancelEdit)
-        }
-        (m, KeyCode::Char('s')) if m == KeyModifiers::CONTROL => Some(Action::BlocksSaveDraft),
-        // Run / cancel from inside EDIT.
-        // Alt+R / Alt+. always work (terminal-friendly chord).
-        (m, KeyCode::Char('r')) if m == KeyModifiers::ALT => Some(Action::BlocksRunFocused),
-        (m, KeyCode::Char('.')) if m == KeyModifiers::ALT => Some(Action::BlocksCancelRun),
-        // Bare `r` / `.` in vim NORMAL sub-mode (no typing happening
-        // here) — same chord NAV uses, lifted into EDIT-NORMAL so
-        // the run/cancel cycle works without leaving the buffer.
-        (KeyModifiers::NONE, KeyCode::Char('r'))
-            if vim && matches!(sub_mode, EditSubMode::Normal) =>
-        {
-            Some(Action::BlocksRunFocused)
-        }
-        (KeyModifiers::NONE, KeyCode::Char('.'))
-            if vim && matches!(sub_mode, EditSubMode::Normal) =>
-        {
-            Some(Action::BlocksCancelRun)
-        }
-        _ => None,
-    }
-}
-
-pub(crate) fn resolve_nav_key(key: KeyEvent, vim: bool, in_table: bool) -> Option<Action> {
-    let KeyEvent {
-        code, modifiers, ..
-    } = key;
-    match (modifiers, code) {
-        (KeyModifiers::NONE, KeyCode::Tab) => Some(Action::BlocksPaneNextRegion),
-        (KeyModifiers::SHIFT, KeyCode::BackTab) | (_, KeyCode::BackTab) => {
-            Some(Action::BlocksPanePrevRegion)
-        }
-        (KeyModifiers::NONE, KeyCode::Char(c)) if c.is_ascii_digit() && c != '0' => {
-            let n = (c as u8 - b'0') as usize;
-            Some(Action::BlocksPaneJumpRegion(n))
-        }
-        // hjkl mirrors arrows in NAV for both profiles. The pane isn't
-        // editing, so claiming the letters here can't shadow text input.
-        (KeyModifiers::NONE, KeyCode::Up) | (KeyModifiers::NONE, KeyCode::Char('k')) => {
-            Some(Action::BlocksPaneRowUp)
-        }
-        (KeyModifiers::NONE, KeyCode::Down) | (KeyModifiers::NONE, KeyCode::Char('j')) => {
-            Some(Action::BlocksPaneRowDown)
-        }
-        (KeyModifiers::NONE, KeyCode::Left) | (KeyModifiers::NONE, KeyCode::Char('h')) => {
-            Some(Action::BlocksPaneColLeft)
-        }
-        (KeyModifiers::NONE, KeyCode::Right) | (KeyModifiers::NONE, KeyCode::Char('l')) => {
-            Some(Action::BlocksPaneColRight)
-        }
-        (KeyModifiers::NONE, KeyCode::Enter) => Some(Action::BlocksRegionEnterEdit),
-        // Vim-only NAV chords: `i`/`a`/`o` skip past NORMAL straight
-        // into INSERT (`Enter` in vim lands in NORMAL).
-        (KeyModifiers::NONE, KeyCode::Char('i')) if vim => {
-            Some(Action::BlocksRegionEnterEditInsert)
-        }
-        (KeyModifiers::NONE, KeyCode::Char('a')) if vim => {
-            Some(Action::BlocksRegionEnterEditInsert)
-        }
-        // Headers table claims `o` for "insert row" before vim's "open below"
-        // gets a chance — otherwise the vim arm would shadow the table chord
-        // and try to enter EDIT on a possibly nonexistent row.
-        (KeyModifiers::NONE, KeyCode::Char('o')) if vim && !in_table => {
-            Some(Action::BlocksRegionEnterEditInsert)
-        }
-        // `]`/`[` step between blocks in the workspace (vim only —
-        // standard uses PageDown/PageUp below).
-        (KeyModifiers::NONE, KeyCode::Char(']')) if vim => Some(Action::BlocksNextBlockMotion),
-        (KeyModifiers::NONE, KeyCode::Char('[')) if vim => Some(Action::BlocksPrevBlockMotion),
-        (KeyModifiers::NONE, KeyCode::PageDown) => Some(Action::BlocksNextBlockMotion),
-        (KeyModifiers::NONE, KeyCode::PageUp) => Some(Action::BlocksPrevBlockMotion),
-        // Table CRUD in Params / Headers. `o` mirrors vim's "open below",
-        // `d` deletes the focused row. Scoped to those tables — outside
-        // them, `o` keeps its vim NAV semantics (EnterEditInsert), and
-        // `d` falls through to None.
-        (KeyModifiers::NONE, KeyCode::Char('o')) if in_table => Some(Action::BlocksTableInsertRow),
-        (KeyModifiers::NONE, KeyCode::Insert) if in_table => Some(Action::BlocksTableInsertRow),
-        (KeyModifiers::NONE, KeyCode::Char('d')) if in_table => Some(Action::BlocksTableDeleteRow),
-        (KeyModifiers::NONE, KeyCode::Delete) if in_table => Some(Action::BlocksTableDeleteRow),
-        (KeyModifiers::NONE, KeyCode::Char(' ')) if in_table => {
-            Some(Action::BlocksTableToggleEnabled)
-        }
-        (m, KeyCode::Char('s')) if m == KeyModifiers::CONTROL => Some(Action::BlocksSaveDraft),
-        (m, KeyCode::Char('t')) if m == KeyModifiers::ALT => Some(Action::BlocksResponseNextTab),
-        (m, KeyCode::Char('T')) if m == (KeyModifiers::ALT | KeyModifiers::SHIFT) => {
-            Some(Action::BlocksResponsePrevTab)
-        }
-        _ => None,
     }
 }

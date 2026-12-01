@@ -11,7 +11,7 @@ fn k(code: KeyCode, mods: KeyModifiers) -> KeyEvent {
 
 #[test]
 fn help_closes_on_esc() {
-    let mut m = Modal::Help;
+    let mut m = Modal::Help(Default::default());
     assert!(matches!(
         m.handle_key(k(KeyCode::Esc, KeyModifiers::NONE)),
         ModalOutcome::Close
@@ -20,7 +20,7 @@ fn help_closes_on_esc() {
 
 #[test]
 fn help_closes_on_q() {
-    let mut m = Modal::Help;
+    let mut m = Modal::Help(Default::default());
     assert!(matches!(
         m.handle_key(k(KeyCode::Char('q'), KeyModifiers::NONE)),
         ModalOutcome::Close
@@ -29,7 +29,7 @@ fn help_closes_on_q() {
 
 #[test]
 fn help_closes_on_ctrl_c() {
-    let mut m = Modal::Help;
+    let mut m = Modal::Help(Default::default());
     assert!(matches!(
         m.handle_key(k(KeyCode::Char('c'), KeyModifiers::CONTROL)),
         ModalOutcome::Close
@@ -38,7 +38,7 @@ fn help_closes_on_ctrl_c() {
 
 #[test]
 fn help_ignores_other_keys() {
-    let mut m = Modal::Help;
+    let mut m = Modal::Help(Default::default());
     assert!(matches!(
         m.handle_key(k(KeyCode::Char('j'), KeyModifiers::NONE)),
         ModalOutcome::Continue
@@ -600,7 +600,7 @@ fn confirm_prompt_routes_y_n_and_enter_via_stored_actions() {
 
 #[test]
 fn accessors_return_none_when_modal_kind_mismatches() {
-    let mut m = Modal::Help;
+    let mut m = Modal::Help(Default::default());
     assert!(m.as_db_row_detail().is_none());
     assert!(m.as_db_row_detail_mut().is_none());
     assert!(m.as_http_response_detail().is_none());

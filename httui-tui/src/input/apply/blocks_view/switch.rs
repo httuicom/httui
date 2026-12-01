@@ -156,7 +156,10 @@ fn blocks_to_doc(app: &mut App, split: bool) -> Result<(), String> {
     let pane = app.active_pane().ok_or("no pane")?;
     let target = pane.block_selected.ok_or("no block selected")?;
     if pane.block_draft.is_some() {
-        return Err("save the block first (Ctrl+S)".into());
+        return Err(format!(
+            "save the block first{}",
+            super::draft::save_key_hint(app)
+        ));
     }
     let (rel, block_type) = {
         let ws = app.blocks_workspace.as_ref().ok_or("no block selected")?;

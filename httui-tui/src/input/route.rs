@@ -27,9 +27,8 @@ pub fn route(app: &mut App, key: KeyEvent) {
 /// unbound (the user fixes the string in `config.toml`) rather than
 /// panicking. Pure helper so route-tests can drive it directly.
 pub(crate) fn is_toggle_editor_mode(toggle_key: &str, key: KeyEvent) -> bool {
-    crate::input::keychord::parse_key_chord(toggle_key)
-        .map(|chord| chord.matches(key))
-        .unwrap_or(false)
+    crate::input::registry::seq::parse_seq(toggle_key)
+        .is_some_and(|seq| seq.len() == 1 && seq[0].matches(key))
 }
 
 /// Flip `config.editor.mode` and clear transient input state in BOTH
@@ -58,56 +57,31 @@ pub(crate) fn toggle_editor_mode(app: &mut App) {
     }
 }
 
-/// Standard-mode editor body: decode + apply via `standard::resolve`.
-/// Invoked by the `Editor` scope handler in `input::scope`; preempting
-/// scopes (modal, popup, query cancel, etc.) already had their chance.
+/// Standard-mode typing: a key no binding claimed. A typed `/` is the
+/// context-aware slash trigger (its applier inserts the literal
+/// itself); any other typed character is inserted. Chords nobody bound
+/// (`Ctrl+<char>`, `Alt+<char>`) do nothing.
 pub(crate) fn route_standard(app: &mut App, key: KeyEvent) {
     use crate::input::action::Action;
-    use crossterm::event::{KeyCode, KeyModifiers};
+    match crate::input::keynorm::typed_char(key) {
+        Some('/') => finish_standard(app, Action::SlashKey),
+        Some(c) => finish_standard(app, Action::InsertChar(c)),
+        None => {}
+    }
+}
+
+/// Apply a Standard editor action with the profile's contextual rules.
+pub(crate) fn finish_standard(app: &mut App, action: crate::input::action::Action) {
+    use crate::input::action::Action;
 
     let in_form = app.form_input_active();
-    if app.standard.pending_window_chord && !in_form {
-        app.standard.pending_window_chord = false;
-        if let Some(cmd) = decode_window_suffix(key) {
-            crate::input::dispatch::apply_action(app, Action::Window(cmd), true);
-        }
-        return;
-    }
-    if key.modifiers == KeyModifiers::CONTROL && key.code == KeyCode::Char('w') && !in_form {
-        app.standard.pending_window_chord = true;
-        return;
-    }
-
-    let Some(action) = crate::input::standard::resolve(&app.standard_keymap, key) else {
-        return;
-    };
-
-    // BLOCKS-NAV chords (`r` / `.`) bind to dedicated actions
-    // (`BlocksRunFocused`, `BlocksCancelRun`) so they appear in
-    // Settings → Keymaps without shadowing standard typing in DOC.
-    // Wherever the user is typing instead (DOC, a form, an open BLOCKS
-    // field) we drop them here so the keystroke falls back to the
-    // printable-char fallback (`r` types `r`, `.` types `.`).
-    // The rewritten keystroke takes the regular path below so it joins
-    // the undo group and refreshes completion like any typed char.
-    let typing = in_form
-        || !matches!(app.view(), crate::app::AppView::Blocks)
-        || app.active_pane().is_some_and(|p| p.block_edit.is_some());
-    let action = if matches!(action, Action::BlocksRunFocused | Action::BlocksCancelRun) && typing {
-        match crate::input::keynorm::typed_char(key) {
-            Some(c) => Action::InsertChar(c),
-            None => return,
-        }
-    } else {
-        action
-    };
 
     // Ctrl+C is contextual in Standard mode: with an active selection
     // it copies; with no selection it quits the TUI (Windows-Terminal
-    // style). `resolve` always decodes Ctrl+C to `Copy` — the pure
-    // decoder can't see selection state — so the no-selection → Quit
-    // rewrite lands here, where `app.standard` is reachable. This is
-    // Standard's only quit affordance (`:q` needs vim mode).
+    // style). The binding always decodes to `Copy` — the keymap can't
+    // see selection state — so the no-selection → Quit rewrite lands
+    // here, where `app.standard` is reachable. This is Standard's only
+    // quit affordance (`:q` needs vim mode).
     let action = if matches!(action, Action::Copy) && app.standard.anchor.is_none() {
         Action::Quit
     } else {
@@ -185,31 +159,6 @@ pub(crate) fn route_standard(app: &mut App, key: KeyEvent) {
         )
     {
         crate::input::apply::completion::refresh_completion_popup(app);
-    }
-}
-
-/// Decode a key as the suffix after `Ctrl+W` (vim-style window chord).
-/// Returns `None` for anything that isn't a recognized command — the
-/// caller drops the pending state regardless.
-fn decode_window_suffix(key: crossterm::event::KeyEvent) -> Option<crate::input::types::WindowCmd> {
-    use crate::input::types::WindowCmd;
-    use crossterm::event::{KeyCode, KeyModifiers};
-    let mods = key.modifiers;
-    let allows_letter = mods == KeyModifiers::NONE || mods == KeyModifiers::CONTROL;
-    if !allows_letter {
-        return None;
-    }
-    match key.code {
-        KeyCode::Char('v') => Some(WindowCmd::SplitVertical),
-        KeyCode::Char('s') => Some(WindowCmd::SplitHorizontal),
-        KeyCode::Char('h') => Some(WindowCmd::FocusLeft),
-        KeyCode::Char('l') => Some(WindowCmd::FocusRight),
-        KeyCode::Char('k') => Some(WindowCmd::FocusUp),
-        KeyCode::Char('j') => Some(WindowCmd::FocusDown),
-        KeyCode::Char('w') => Some(WindowCmd::Cycle),
-        KeyCode::Char('c') | KeyCode::Char('q') => Some(WindowCmd::Close),
-        KeyCode::Char('=') => Some(WindowCmd::Equalize),
-        _ => None,
     }
 }
 
@@ -827,12 +776,12 @@ mod tests {
         // `apply::standard_sel::tests::roteiro_mirror_copy_move_paste`
         // with an injected FakeClipboard; here we only assert the
         // route seam decodes Ctrl+V correctly).
-        let keymap =
-            crate::input::keymap::resolve_standard_keymap(&crate::config::KeymapConfig::default());
-        assert_eq!(
-            crate::input::standard::resolve(&keymap, ctrl(KeyCode::Char('v'))),
-            Some(crate::input::action::Action::PasteSystem)
-        );
+        let keymap = crate::input::registry::keymap::Keymap::defaults();
+        assert!(keymap.is_bound(
+            crate::input::registry::Profile::Standard,
+            "paste",
+            ctrl(KeyCode::Char('v'))
+        ));
     }
 
     // ---------------------------------------------------------------

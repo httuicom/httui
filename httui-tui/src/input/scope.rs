@@ -107,25 +107,24 @@ fn handle_scope(kind: ScopeKind, app: &mut App, key: KeyEvent) -> KeyOutcome {
     }
 }
 
-/// Editor scope — routes to the configured engine. Cross-profile
-/// global shortcuts (`is_editor_global_shortcut`) are bound only on
-/// `standard_keymap`; vim's mode parsers don't know them, so we look
-/// them up here before delegating to vim. Standard's `resolve` hits
-/// the same table, so the lookup is skipped on that branch.
+/// Editor scope — the registry router (`crate::input::registry::runtime`)
+/// over the configured engine.
 ///
 /// `Mode::Git` is the exception: the git panel owns its full key
 /// surface (Ctrl+B branch, Ctrl+L log, Ctrl+R resolver, Ctrl+Y
 /// share, …) and those chords overlap the global editor shortcuts
 /// (`Ctrl+B` = tree). We dispatch through the per-mode parser
-/// directly without the global pre-empt so the panel wins.
+/// directly so the panel wins.
 fn handle_editor(app: &mut App, key: KeyEvent) -> KeyOutcome {
     // A form field forwarded this key: straight to the engine editing
     // it — no global shortcuts, no BLOCKS chords (they'd act on the
     // app behind the modal). The engines filter to text editing.
     if app.form_input_active() {
         match app.config.editor.mode {
-            crate::config::EditorMode::Vim => vim_engine(app, key),
-            crate::config::EditorMode::Standard => crate::input::route::route_standard(app, key),
+            crate::config::EditorMode::Vim => crate::input::registry::runtime::vim_engine(app, key),
+            crate::config::EditorMode::Standard => {
+                crate::input::registry::runtime::standard_form_key(app, key)
+            }
         }
         return KeyOutcome::Consumed;
     }
@@ -158,97 +157,8 @@ fn handle_editor(app: &mut App, key: KeyEvent) -> KeyOutcome {
         crate::input::dispatch::dispatch(app, key);
         return KeyOutcome::Consumed;
     }
-    if matches!(
-        app.vim.mode,
-        crate::vim::mode::Mode::Tree | crate::vim::mode::Mode::TreePrompt
-    ) {
-        use crate::input::action::Action;
-        use crate::input::types::WindowCmd;
-        use crossterm::event::{KeyCode, KeyModifiers};
-        // Treat the sidebar as a navigable window for `Ctrl+W` chords.
-        // Without this, `Ctrl+W l` from the tree was dropped because
-        // `parse_tree` ignores Ctrl+W and the vim engine never sees
-        // the chord either. Re-uses the standard mode's flag so the
-        // existing apply path (`Action::Window(FocusLeft/...)`) takes
-        // care of the actual movement (which already knows the tree↔
-        // pane bridge via `apply::window::focus_dir`).
-        if app.standard.pending_window_chord {
-            app.standard.pending_window_chord = false;
-            let cmd = match (key.modifiers, key.code) {
-                (KeyModifiers::NONE | KeyModifiers::SHIFT, KeyCode::Char('h')) => {
-                    Some(WindowCmd::FocusLeft)
-                }
-                (KeyModifiers::NONE | KeyModifiers::SHIFT, KeyCode::Char('l')) => {
-                    Some(WindowCmd::FocusRight)
-                }
-                (KeyModifiers::NONE | KeyModifiers::SHIFT, KeyCode::Char('j')) => {
-                    Some(WindowCmd::FocusDown)
-                }
-                (KeyModifiers::NONE | KeyModifiers::SHIFT, KeyCode::Char('k')) => {
-                    Some(WindowCmd::FocusUp)
-                }
-                _ => None,
-            };
-            if let Some(c) = cmd {
-                return KeyOutcome::Effect(Action::Window(c));
-            }
-            return KeyOutcome::Consumed;
-        }
-        if key.modifiers.contains(KeyModifiers::CONTROL) && matches!(key.code, KeyCode::Char('w')) {
-            app.standard.pending_window_chord = true;
-            return KeyOutcome::Consumed;
-        }
-        // BLOCKS-view sidebar chords (`n` create, `d`/`Delete`,
-        // `Shift+arrow` reorder) take precedence over the generic
-        // tree input. Restricted to `Mode::Tree` so they only fire
-        // when the sidebar actually has focus — the vim engine in
-        // the pane (NAV / EDIT) keeps `d`, `dw`, `dd` etc. for its
-        // own operators.
-        if matches!(app.view(), crate::app::AppView::Blocks) {
-            if let Some(action) = crate::input::apply::blocks_view::resolve_tree_key(app, key) {
-                return KeyOutcome::Effect(action);
-            }
-        }
-        if let Some(action) = crate::input::keymap::lookup(&app.standard_keymap, key) {
-            if crate::input::keymap::is_editor_global_shortcut(action) {
-                return KeyOutcome::Effect(action);
-            }
-        }
-        vim_engine(app, key);
-        return KeyOutcome::Consumed;
-    }
-    if matches!(app.view(), crate::app::AppView::Blocks) {
-        if let Some(action) = crate::input::apply::blocks_view::resolve_pane_key(app, key) {
-            return KeyOutcome::Effect(action);
-        }
-        // EDIT lifecycle chords (Esc, Ctrl+C, Ctrl+S) were claimed by
-        // `resolve_pane_key` above. Anything else falls through to the
-        // editor engine below — `App::document_mut` redirects it to
-        // the field's sub-Document, so every vim motion / operator /
-        // count / search / undo lands on the buffer transparently.
-    }
-    match app.config.editor.mode {
-        crate::config::EditorMode::Vim => {
-            if let Some(action) = crate::input::keymap::lookup(&app.standard_keymap, key) {
-                if crate::input::keymap::is_editor_global_shortcut(action) {
-                    return KeyOutcome::Effect(action);
-                }
-            }
-            vim_engine(app, key);
-        }
-        crate::config::EditorMode::Standard => crate::input::route::route_standard(app, key),
-    }
+    crate::input::registry::runtime::handle_editor_key(app, key);
     KeyOutcome::Consumed
-}
-
-/// Hand `key` to the vim engine. Its grammar binds no Alt / Super /
-/// Meta chord on a printable key, so one the global keymap left
-/// unclaimed is dropped here instead of reaching a command (`Alt+u`
-/// as `u`, undo) or the insert-mode text fallback.
-fn vim_engine(app: &mut App, key: KeyEvent) {
-    if !crate::input::keynorm::is_meta_chord(key) {
-        crate::input::dispatch::dispatch(app, key);
-    }
 }
 
 /// Running-query cancel — catches the profile-specific cancel chord.
@@ -279,9 +189,10 @@ fn handle_modal(app: &mut App, key: KeyEvent) -> KeyOutcome {
     // The settings chord inside the block settings modal moves on to the
     // app Settings page; in BLOCKS view the cursor always sits on a
     // block, so the chord alone never gets there.
+    app.key_pending.clear();
+    let profile = crate::input::registry::Profile::from(app.config.editor.mode);
     if matches!(app.modal, Some(crate::modal::Modal::DbSettings(_)))
-        && crate::input::keymap::lookup(&app.standard_keymap, key)
-            == Some(crate::input::action::Action::OpenSettings)
+        && app.keymap.is_bound(profile, "open_settings", key)
     {
         return KeyOutcome::Effect(crate::input::action::Action::OpenAppSettings);
     }
@@ -482,51 +393,39 @@ mod tests {
         );
     }
 
-    /// `Ctrl+W` while focused on the sidebar (`Mode::Tree`) must set
-    /// the pending-window-chord flag so the next `h/j/k/l` can route
-    /// to the tree↔pane bridge in `apply::window::focus_dir`.
+    /// `Ctrl+W` from the sidebar waits for its suffix, then the
+    /// direction keys move focus out of the tree.
     #[tokio::test(flavor = "multi_thread")]
-    async fn ctrl_w_in_tree_mode_sets_pending_chord_then_routes_focus() {
+    async fn ctrl_w_in_tree_mode_waits_then_routes_focus() {
         let (mut app, _d, _v) = app_fixture(EditorMode::Standard).await;
         app.vim.mode = crate::vim::mode::Mode::Tree;
-        // First Ctrl+W: arms the chord, no action yet.
         dispatch(
             &mut app,
             KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL),
         );
-        assert!(
-            app.standard.pending_window_chord,
-            "Ctrl+W in Mode::Tree should arm the chord"
-        );
-        // Second key `l`: consumes chord + dispatches Window(FocusRight).
+        assert_eq!(app.key_pending.len(), 1, "Ctrl+W waits for its suffix");
         dispatch(&mut app, key(KeyCode::Char('l')));
-        assert!(
-            !app.standard.pending_window_chord,
-            "chord should be cleared after the follow-up key"
+        assert!(app.key_pending.is_empty());
+        assert_ne!(
+            app.vim.mode,
+            crate::vim::mode::Mode::Tree,
+            "focus left the tree"
         );
     }
 
-    /// Every `Ctrl+W` follow-up from the sidebar resolves to a window
-    /// move; anything else just drops the chord.
+    /// An unknown `Ctrl+W` suffix in the tree drops the chord without
+    /// running the tree key.
     #[tokio::test(flavor = "multi_thread")]
-    async fn ctrl_w_from_the_tree_maps_each_direction() {
-        use crate::input::types::WindowCmd;
+    async fn ctrl_w_from_the_tree_drops_an_unknown_suffix() {
         let (mut app, _d, _v) = app_fixture(EditorMode::Standard).await;
-        for (c, want) in [
-            ('h', Some(WindowCmd::FocusLeft)),
-            ('j', Some(WindowCmd::FocusDown)),
-            ('k', Some(WindowCmd::FocusUp)),
-            ('x', None),
-        ] {
-            app.vim.mode = crate::vim::mode::Mode::Tree;
-            app.standard.pending_window_chord = true;
-            let got = handle_editor(&mut app, key(KeyCode::Char(c)));
-            match (got, want) {
-                (KeyOutcome::Effect(Action::Window(cmd)), Some(w)) => assert_eq!(cmd, w),
-                (KeyOutcome::Consumed, None) => {}
-                (other, _) => panic!("{c}: {other:?}"),
-            }
-            assert!(!app.standard.pending_window_chord);
-        }
+        app.vim.mode = crate::vim::mode::Mode::Tree;
+        dispatch(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL),
+        );
+        let got = handle_editor(&mut app, key(KeyCode::Char('x')));
+        assert!(matches!(got, KeyOutcome::Consumed));
+        assert!(app.key_pending.is_empty());
+        assert_eq!(app.vim.mode, crate::vim::mode::Mode::Tree);
     }
 }

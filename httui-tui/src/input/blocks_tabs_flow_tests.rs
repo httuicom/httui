@@ -221,6 +221,7 @@ async fn the_status_bar_hints_the_keys_of_the_current_state() {
     }
 
     app.config.keymap.set("blocks_run", "x".into());
+    app.keymap = crate::input::registry::keymap::Keymap::from_config(&app.config);
     assert!(
         status_line(&mut app, 200).contains("x run"),
         "a remap shows up"
@@ -342,5 +343,6 @@ async fn empty_states_are_centered_and_name_the_run_key() {
     assert!(text.contains("No response yet"), "{text}");
     assert!(text.contains("press r to run"), "{text}");
     app.config.keymap.set("blocks_run", "alt+r".into());
+    app.keymap = crate::input::registry::keymap::Keymap::from_config(&app.config);
     assert!(screen(&mut app).contains("press Alt-R to run"));
 }

@@ -173,9 +173,9 @@ async fn confirm_and_cancel_ignore_other_prompts() {
     assert!(app.shell_trusted.is_empty());
     apply_cancel_shell_run(&mut app);
     assert!(app.modal.is_none());
-    app.modal = Some(crate::modal::Modal::Help);
+    app.modal = Some(crate::modal::Modal::Help(Default::default()));
     apply_confirm_shell_run(&mut app);
-    assert!(matches!(app.modal, Some(crate::modal::Modal::Help)));
+    assert!(matches!(app.modal, Some(crate::modal::Modal::Help(_))));
 }
 
 #[tokio::test(flavor = "multi_thread")]

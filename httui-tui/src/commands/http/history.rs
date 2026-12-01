@@ -350,9 +350,9 @@ mod tests {
     async fn close_block_history_no_op_when_other_modal_active() {
         let md = "prose\n";
         let (mut app, _d, _v) = app_with_doc(md, None).await;
-        app.modal = Some(Modal::Help);
+        app.modal = Some(Modal::Help(Default::default()));
         close_block_history(&mut app);
-        assert!(matches!(app.modal, Some(Modal::Help)));
+        assert!(matches!(app.modal, Some(Modal::Help(_))));
     }
 
     #[tokio::test(flavor = "multi_thread")]

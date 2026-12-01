@@ -226,12 +226,31 @@ async fn blocks_side_refuses_an_unsaved_block_edit_and_an_empty_pane() {
         AppView::Blocks,
         "an unsaved block edit stays put"
     );
-    assert!(app
-        .status_message
-        .as_ref()
-        .unwrap()
-        .text
-        .contains("save the block first"));
+    assert_eq!(
+        app.status_message.as_ref().unwrap().text,
+        "save the block first (Ctrl-S)"
+    );
+
+    // The hint follows a remap, and drops the key when it is unbound.
+    let profile = crate::input::registry::Profile::Vim;
+    app.config
+        .keymap
+        .set_bindings(profile, "blocks_save_draft", vec!["alt+w".into()]);
+    app.keymap = crate::input::registry::keymap::Keymap::from_config(&app.config);
+    keys(&mut app, "go");
+    assert_eq!(
+        app.status_message.as_ref().unwrap().text,
+        "save the block first (Alt-W)"
+    );
+    app.config
+        .keymap
+        .set_bindings(profile, "blocks_save_draft", vec![]);
+    app.keymap = crate::input::registry::keymap::Keymap::from_config(&app.config);
+    keys(&mut app, "go");
+    assert_eq!(
+        app.status_message.as_ref().unwrap().text,
+        "save the block first"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

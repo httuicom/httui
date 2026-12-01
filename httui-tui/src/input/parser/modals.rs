@@ -42,9 +42,7 @@ pub fn parse_db_row_detail(state: &mut VimState, key: KeyEvent) -> Action {
         // be eaten by a standalone `y` intercept the moment it
         // fires.
         (KeyModifiers::SHIFT, KeyCode::Char('Y'))
-            if state.pending_count.is_none()
-                && state.pending_operator.is_none()
-                && !state.pending_window =>
+            if state.pending_count.is_none() && state.pending_operator.is_none() =>
         {
             return Action::CopyDbRowDetailJson;
         }
@@ -139,9 +137,7 @@ pub fn parse_http_response_detail(state: &mut VimState, key: KeyEvent) -> Action
     match (modifiers, code) {
         (KeyModifiers::CONTROL, KeyCode::Char('c')) => return Action::CloseHttpResponseDetail,
         (KeyModifiers::SHIFT, KeyCode::Char('Y'))
-            if state.pending_count.is_none()
-                && state.pending_operator.is_none()
-                && !state.pending_window =>
+            if state.pending_count.is_none() && state.pending_operator.is_none() =>
         {
             return Action::CopyHttpResponseBody;
         }

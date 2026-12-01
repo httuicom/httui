@@ -57,9 +57,14 @@ fn q_closes_lists_pages_and_help_like_esc() {
     assert_eq!(emitted(vim_q(&mut picker)), Some(Action::CloseTabPicker));
     let mut log = Modal::GitLogPage(crate::git::GitLogPageState::new(Vec::new()));
     assert_eq!(emitted(vim_q(&mut log)), Some(Action::CloseGitLogPage));
-    assert!(matches!(vim_q(&mut Modal::Help), ModalOutcome::Close));
+    assert!(matches!(
+        vim_q(&mut Modal::Help(Default::default())),
+        ModalOutcome::Close
+    ));
     for editor in [EditorMode::Vim, EditorMode::Standard] {
-        let mut settings = Modal::Settings(SettingsPageState::new("/tmp/c.toml".into()));
+        let mut page = SettingsPageState::new("/tmp/c.toml".into());
+        page.section = crate::app::SettingsSection::Theme;
+        let mut settings = Modal::Settings(page);
         let out = press(&mut settings, editor, Mode::Modal, key(Q));
         assert_eq!(emitted(out), Some(Action::CloseSettingsPage), "{editor:?}");
     }
@@ -99,15 +104,16 @@ fn q_is_typed_into_query_and_prompt_lines() {
 #[test]
 fn q_during_a_rebind_capture_is_the_captured_key() {
     let mut page = SettingsPageState::new("/tmp/c.toml".into());
-    page.capture = Some(crate::app::CaptureState {
-        action_name: "copy".into(),
-        conflict_with: None,
-        last_invalid: None,
+    page.keymaps.capture = Some(crate::app::CaptureState {
+        entry: 0,
+        profile: crate::input::registry::Profile::Vim,
+        mode: crate::app::CaptureMode::Replace,
+        keys: Vec::new(),
     });
     let mut m = Modal::Settings(page);
     assert_eq!(
         emitted(vim_q(&mut m)),
-        Some(Action::SettingsCommitCapture(key(Q)))
+        Some(Action::SettingsKeymapKey(key(Q)))
     );
 }
 

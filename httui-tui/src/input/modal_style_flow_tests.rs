@@ -84,7 +84,7 @@ fn assert_shared_frame(buf: &Buffer, title: &str) {
 async fn help_settings_picker_form_and_detail_share_the_frame() {
     let (mut app, data, _v) = app().await;
     let cases: Vec<(Modal, &str)> = vec![
-        (Modal::Help, "Keymap help"),
+        (Modal::Help(Default::default()), "Keymap help"),
         (
             Modal::Settings(SettingsPageState::new(data.path().join("c.toml"))),
             "Settings",
@@ -157,7 +157,7 @@ async fn lists_in_modals_select_with_the_sidebar_highlight() {
 #[tokio::test(flavor = "multi_thread")]
 async fn footers_hint_keys_like_the_blocks_status_bar() {
     let (mut app, _d, _v) = app().await;
-    app.modal = Some(Modal::Help);
+    app.modal = Some(Modal::Help(Default::default()));
     let buf = draw(&mut app);
     let (x, y) = find(&buf, "Esc/q close");
     assert_eq!(buf[(x, y)].fg, palette::secondary(), "key");

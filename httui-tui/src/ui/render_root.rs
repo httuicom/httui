@@ -178,6 +178,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     let running_snap = crate::ui::running_chip_label(app);
     let region_layout = crate::ui::blocks_view::RegionLayout::from_config(&app.config.blocks);
     let run_key = crate::ui::blocks_hints::run_key(app);
+    let tree_key = crate::ui::blocks_hints::bound_key(app, "tree_toggle");
     let card_hints = crate::ui::blocks::CardHints::for_app(app);
     let lsp = &app.lsp;
     let mut popup_cursor_cell: Option<(u16, u16)> = None;
@@ -190,7 +191,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         {
             // Single empty DOC leaf — keep the friendly "vault has no
             // files" placeholder.
-            render_empty_state_inline(frame, editor_area, &vault);
+            render_empty_state_inline(frame, editor_area, &vault, &tree_key);
             if let PaneNode::Leaf(ref mut p) = tab.root {
                 p.viewport_height = editor_area.height;
                 p.viewport_width = editor_area.width;
@@ -224,7 +225,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             );
         }
     } else {
-        render_empty_state_inline(frame, editor_area, &vault);
+        render_empty_state_inline(frame, editor_area, &vault, &tree_key);
     }
 
     let tree_focused = matches!(app.vim.mode, Mode::Tree | Mode::TreePrompt);
@@ -246,6 +247,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         } else {
             Default::default()
         };
+        let jump_key = crate::ui::blocks_hints::bound_key(app, "quick_open");
         let panel = super::sidebar_panel::SidebarPanel::from_app(app);
         tree_cursor = tree::render(
             frame,
@@ -255,6 +257,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             &dirty_files,
             &run_dots,
             Some(&panel),
+            &jump_key,
         );
     }
     let git_cursor = if let Some(ga) = git_area {

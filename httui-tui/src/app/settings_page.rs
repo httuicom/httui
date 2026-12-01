@@ -6,6 +6,9 @@
 
 use std::path::PathBuf;
 
+use crate::input::registry::seq::Key;
+use crate::input::registry::{Category, Profile};
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsSection {
     #[default]
@@ -42,27 +45,90 @@ impl SettingsSection {
     }
 }
 
-/// Capture mode — present while waiting for the next key event to
-/// become the new chord for `action_name`.
-#[derive(Debug, Clone)]
+/// What a finished capture does with its keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaptureMode {
+    /// Enter: the keys become the only binding.
+    Replace,
+    /// `a`: the keys are added as an alternate.
+    Add,
+}
+
+/// A binding being recorded for one entry and profile.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CaptureState {
-    pub action_name: String,
-    /// When non-empty, the captured chord collides with another action;
-    /// the renderer surfaces it so the user can pick a different chord.
-    pub conflict_with: Option<String>,
-    /// Last KeyEvent the user pressed that didn't yield a valid chord
-    /// string. Surfaces as inline hint without forcing the user out of
-    /// capture mode.
-    pub last_invalid: Option<String>,
+    /// Index into `crate::input::registry::entries`.
+    pub entry: usize,
+    pub profile: Profile,
+    pub mode: CaptureMode,
+    /// Keys typed so far; a vim sequence grows until Enter.
+    pub keys: Vec<Key>,
+}
+
+/// Outcome of the last keymap edit, shown in the detail panel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    pub error: bool,
+    pub text: String,
+}
+
+impl Notice {
+    pub fn ok(text: impl Into<String>) -> Self {
+        Self {
+            error: false,
+            text: text.into(),
+        }
+    }
+
+    pub fn error(text: impl Into<String>) -> Self {
+        Self {
+            error: true,
+            text: text.into(),
+        }
+    }
+}
+
+/// The Keymaps section: grouped rows, a Standard / Vim column cursor,
+/// folding, search and the capture in progress.
+#[derive(Debug, Clone)]
+pub struct KeymapPageState {
+    /// Index into the visible rows.
+    pub cursor: usize,
+    /// The column Enter / `a` / `d` / `r` act on.
+    pub column: Profile,
+    pub collapsed: Vec<Category>,
+    pub search: String,
+    /// `/` was pressed: keys type into the search.
+    pub searching: bool,
+    pub capture: Option<CaptureState>,
+    pub notice: Option<Notice>,
+}
+
+impl KeymapPageState {
+    pub fn new(column: Profile) -> Self {
+        Self {
+            cursor: 0,
+            column,
+            collapsed: Vec::new(),
+            search: String::new(),
+            searching: false,
+            capture: None,
+            notice: None,
+        }
+    }
+
+    /// Keys go to the capture or the search instead of navigation.
+    pub fn busy(&self) -> bool {
+        self.capture.is_some() || self.searching
+    }
 }
 
 #[derive(Debug)]
 pub struct SettingsPageState {
     pub section: SettingsSection,
-    pub keymap_cursor: usize,
+    pub keymaps: KeymapPageState,
     pub theme_cursor: usize,
     pub editor_cursor: usize,
-    pub capture: Option<CaptureState>,
     /// Captured at open so the applier can `save_config` without
     /// re-resolving on every mutation.
     pub config_path: PathBuf,
@@ -73,10 +139,9 @@ impl SettingsPageState {
     pub fn new(config_path: PathBuf) -> Self {
         Self {
             section: SettingsSection::default(),
-            keymap_cursor: 0,
+            keymaps: KeymapPageState::new(Profile::Standard),
             theme_cursor: 0,
             editor_cursor: 0,
-            capture: None,
             config_path,
             last_error: None,
         }
@@ -84,7 +149,7 @@ impl SettingsPageState {
 
     pub fn active_cursor(&self) -> usize {
         match self.section {
-            SettingsSection::Keymaps => self.keymap_cursor,
+            SettingsSection::Keymaps => self.keymaps.cursor,
             SettingsSection::Theme => self.theme_cursor,
             SettingsSection::Editor => self.editor_cursor,
         }
@@ -92,7 +157,7 @@ impl SettingsPageState {
 
     pub fn active_cursor_mut(&mut self) -> &mut usize {
         match self.section {
-            SettingsSection::Keymaps => &mut self.keymap_cursor,
+            SettingsSection::Keymaps => &mut self.keymaps.cursor,
             SettingsSection::Theme => &mut self.theme_cursor,
             SettingsSection::Editor => &mut self.editor_cursor,
         }
@@ -125,7 +190,7 @@ mod tests {
     #[test]
     fn active_cursor_tracks_section() {
         let mut state = SettingsPageState::new(PathBuf::from("/tmp/cfg.toml"));
-        state.keymap_cursor = 3;
+        state.keymaps.cursor = 3;
         state.theme_cursor = 1;
         state.editor_cursor = 2;
 
@@ -143,7 +208,7 @@ mod tests {
         state.section = SettingsSection::Theme;
         *state.active_cursor_mut() = 5;
         assert_eq!(state.theme_cursor, 5);
-        assert_eq!(state.keymap_cursor, 0);
+        assert_eq!(state.keymaps.cursor, 0);
         assert_eq!(state.editor_cursor, 0);
     }
 
@@ -152,5 +217,22 @@ mod tests {
         for s in SettingsSection::ALL {
             assert!(!s.label().is_empty());
         }
+    }
+
+    #[test]
+    fn keymap_page_is_busy_while_capturing_or_searching() {
+        let mut k = KeymapPageState::new(Profile::Vim);
+        assert!(!k.busy());
+        k.searching = true;
+        assert!(k.busy());
+        k.searching = false;
+        k.capture = Some(CaptureState {
+            entry: 0,
+            profile: Profile::Vim,
+            mode: CaptureMode::Add,
+            keys: Vec::new(),
+        });
+        assert!(k.busy());
+        assert!(Notice::error("x").error && !Notice::ok("y").error);
     }
 }
