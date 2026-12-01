@@ -97,6 +97,7 @@ fn draw(state: &SettingsPageState, km: &KeymapsView, w: u16, h: u16) -> Terminal
             km,
             &fake_themes(),
             &fake_editor(),
+            "Alt-,",
         )
     })
     .unwrap();
@@ -106,7 +107,7 @@ fn draw(state: &SettingsPageState, km: &KeymapsView, w: u16, h: u16) -> Terminal
 #[test]
 fn renders_section_tabs_and_the_search_box() {
     let text = buffer_text(&draw(&fresh_state(), &keymaps(), 80, 16));
-    for s in ["Keymaps", "Theme", "Editor", "/ search"] {
+    for s in ["Settings · Alt-,", "Keymaps", "Theme", "Editor", "/ search"] {
         assert!(text.contains(s), "{s} in\n{text}");
     }
     let mut km = keymaps();
@@ -224,13 +225,28 @@ fn empty_rows_render_without_panicking() {
     let mut km = keymaps();
     km.rows.clear();
     let mut t = term(80, 12);
-    t.draw(|f| render(f, Rect::new(0, 0, 80, 12), &fresh_state(), &km, &[], &[]))
-        .unwrap();
+    t.draw(|f| {
+        render(
+            f,
+            Rect::new(0, 0, 80, 12),
+            &fresh_state(),
+            &km,
+            &[],
+            &[],
+            "",
+        )
+    })
+    .unwrap();
     assert!(buffer_text(&t).contains("No action matches"));
+    let text = buffer_text(&t);
+    assert!(
+        text.contains(" Settings ") && !text.contains("Settings ·"),
+        "an unbound Settings key leaves the bare title: {text}"
+    );
     for section in [SettingsSection::Theme, SettingsSection::Editor] {
         let mut state = fresh_state();
         state.section = section;
-        t.draw(|f| render(f, Rect::new(0, 0, 80, 12), &state, &km, &[], &[]))
+        t.draw(|f| render(f, Rect::new(0, 0, 80, 12), &state, &km, &[], &[], ""))
             .unwrap();
     }
 }

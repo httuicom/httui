@@ -26,7 +26,7 @@ use std::sync::OnceLock;
 use crate::config::EditorMode;
 use crate::input::action::Action;
 
-pub use builtins::builtins;
+pub use builtins::{builtins, CANCEL_RUN};
 
 /// Settings / help grouping, in display order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
