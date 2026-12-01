@@ -1,6 +1,5 @@
 //! The one-key argument of a normal-mode command: `"{reg}`, `m{mark}`,
-//! `'{mark}` / `` `{mark} ``, `q{reg}`, `@{reg}` — and the swallowed
-//! argument of commands httui does not implement (`r{char}`).
+//! `'{mark}` / `` `{mark} ``, `q{reg}`, `@{reg}`.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -47,7 +46,7 @@ pub(super) fn resolve(state: &mut VimState, cmd: ArgCmd, key: KeyEvent) -> Actio
             state.reset_pending();
             Action::PlayMacro(c, count)
         }
-        ArgCmd::Register | ArgCmd::Unsupported => {
+        ArgCmd::Register => {
             state.reset_pending();
             Action::Noop
         }
@@ -65,7 +64,6 @@ pub(super) fn begin(state: &mut VimState, c: char, count: usize) -> Option<Actio
         'q' if state.recording.is_some() => return Some(Action::StopRecording),
         'q' => ArgCmd::Record,
         '@' => ArgCmd::Play,
-        'r' => ArgCmd::Unsupported,
         _ => return None,
     };
     state.pending_count = (count > 1).then_some(count);
@@ -120,7 +118,6 @@ mod tests {
             resolve(&mut s, ArgCmd::Play, k('a')),
             Action::PlayMacro('a', 4)
         );
-        assert_eq!(resolve(&mut s, ArgCmd::Unsupported, k('x')), Action::Noop);
         let jump = resolve(&mut s, ArgCmd::JumpMark { linewise: true }, k('a'));
         let mark = Motion::Mark {
             name: 'a',
@@ -141,6 +138,11 @@ mod tests {
             (Some(ArgCmd::Play), Some(3))
         );
         assert_eq!(begin(&mut s, 'x', 1), None);
+        assert_eq!(
+            begin(&mut s, 'r', 1),
+            None,
+            "r is replace, not an argument command"
+        );
         s.recording = Some(('a', Vec::new()));
         assert_eq!(begin(&mut s, 'q', 1), Some(Action::StopRecording));
         s.recording = None;
@@ -150,7 +152,6 @@ mod tests {
             ('\'', ArgCmd::JumpMark { linewise: true }),
             ('`', ArgCmd::JumpMark { linewise: false }),
             ('q', ArgCmd::Record),
-            ('r', ArgCmd::Unsupported),
         ] {
             begin(&mut s, c, 1);
             assert_eq!(s.pending_arg, Some(cmd), "{c}");

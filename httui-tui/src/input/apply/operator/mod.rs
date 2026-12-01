@@ -3,6 +3,8 @@
 pub(crate) mod registers;
 mod visual;
 
+pub(crate) use visual::{apply_visual_operator, return_from_visual};
+
 use crate::app::App;
 use crate::buffer::Cursor;
 use crate::input::action::Action;

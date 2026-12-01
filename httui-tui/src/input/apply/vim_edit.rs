@@ -44,6 +44,13 @@ pub(crate) fn enter_insert(app: &mut App, pos: InsertPos) {
 /// `<Esc>`: repeat the typed text for a count, drop an indent nothing
 /// was typed after, recoil one column and record the change for `.`.
 pub(crate) fn exit_insert(app: &mut App, recording: bool) {
+    if super::edit::finish_replace(app, recording) {
+        if let Some(doc) = app.document_mut() {
+            recoil_after_exit(doc);
+        }
+        app.vim.enter_normal();
+        return;
+    }
     let session = &app.vim.insert_session;
     let typed = session.typed.clone();
     let (count, pos, auto_indent) = (session.count, session.pos, session.auto_indent);
@@ -188,7 +195,18 @@ pub(crate) fn before_motion(app: &mut App, motion: Motion) -> bool {
             crate::input::apply::marks_macros::jump_to_mark(app, name, linewise);
             true
         }
-        Motion::DocStart | Motion::DocEnd | Motion::GotoLine(_) => {
+        Motion::DocStart
+        | Motion::DocEnd
+        | Motion::GotoLine(_)
+        | Motion::Percent
+        | Motion::MatchPair
+        | Motion::ParagraphForward
+        | Motion::ParagraphBackward
+        | Motion::SentenceForward
+        | Motion::SentenceBackward
+        | Motion::ScreenTop
+        | Motion::ScreenMiddle
+        | Motion::ScreenBottom => {
             crate::input::apply::marks_macros::record_jump(app);
             false
         }
@@ -197,8 +215,8 @@ pub(crate) fn before_motion(app: &mut App, motion: Motion) -> bool {
 }
 
 /// After a vim normal-mode motion: `$` stands on the last char and
-/// keeps aiming at line ends for `j` / `k`; a `j` / `k` that could not
-/// move fails (stopping a macro).
+/// keeps aiming at line ends for `j` / `k`; a `j` / `k`, `f` / `F` or
+/// `%` that could not move fails (stopping a macro).
 pub(crate) fn after_motion(app: &mut App, motion: Motion, from: Option<Cursor>) {
     if !vim_normal(app) {
         return;
@@ -210,7 +228,15 @@ pub(crate) fn after_motion(app: &mut App, motion: Motion, from: Option<Cursor>) 
         clamp_normal_cursor(doc);
         doc.set_goal_col(u16::MAX);
     }
-    let stuck = matches!(motion, Motion::Up | Motion::Down) && from == Some(doc.cursor());
+    let can_fail = matches!(
+        motion,
+        Motion::Up
+            | Motion::Down
+            | Motion::FindForward(_)
+            | Motion::FindBackward(_)
+            | Motion::MatchPair
+    );
+    let stuck = can_fail && from == Some(doc.cursor());
     if stuck {
         app.vim.failed = true;
     }

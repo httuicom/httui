@@ -3,7 +3,7 @@
 //! it against the app.
 
 use crate::input::types::{
-    InsertPos, Motion, Operator, PastePos, ScrollPos, TextObject, WindowCmd,
+    EditCmd, InsertPos, Motion, Operator, PastePos, ScrollPos, TextObject, WindowCmd,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -478,6 +478,14 @@ pub enum Action {
     /// `Ctrl+Space`: open the completion popup for the slot under the
     /// cursor even before any of the word is typed.
     TriggerCompletion,
+    /// Join, replace, case, shift, increment and replace mode (vim).
+    Edit(EditCmd, usize),
+    /// `*` / `#` (`whole`) and `g*` / `g#`: search the word under the
+    /// cursor forward / backward.
+    SearchWord {
+        forward: bool,
+        whole: bool,
+    },
     Noop,
 }
 

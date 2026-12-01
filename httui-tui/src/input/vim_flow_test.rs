@@ -43,6 +43,9 @@ fn key_of(name: &str) -> Option<KeyEvent> {
         "BS" => plain(KeyCode::Backspace),
         "Up" => plain(KeyCode::Up),
         "Down" => plain(KeyCode::Down),
+        "Tab" => plain(KeyCode::Tab),
+        "lt" => plain(KeyCode::Char('<')),
+        "Space" => plain(KeyCode::Char(' ')),
         _ => {
             let c = name.strip_prefix("C-")?.chars().next()?;
             Some(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL))
@@ -51,7 +54,7 @@ fn key_of(name: &str) -> Option<KeyEvent> {
 }
 
 /// Type `text`: plain chars, plus `<Esc>`, `<CR>`, `<BS>`, `<Up>`,
-/// `<Down>` and `<C-x>`.
+/// `<Down>`, `<Tab>`, `<lt>`, `<Space>` and `<C-x>`.
 pub fn keys(app: &mut App, text: &str) {
     let mut rest = text;
     while let Some(c) = rest.chars().next() {

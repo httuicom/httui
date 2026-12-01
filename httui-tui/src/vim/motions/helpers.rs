@@ -14,10 +14,6 @@ pub(super) fn line_start_of_offset(rope: &Rope, offset: usize) -> usize {
     rope.line_to_char(line)
 }
 
-pub(super) fn is_word_char(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
-}
-
 /// Number of lines in a block's editable body (the SQL of `db-*`
 /// blocks for now). Returns 1 for non-DB or empty bodies so motions
 /// always have at least one valid line to land on.

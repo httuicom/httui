@@ -7,6 +7,7 @@
 
 pub mod change;
 pub mod dispatch;
+pub mod edit;
 pub mod ex;
 pub mod insert;
 pub mod lineedit;
@@ -25,6 +26,7 @@ pub mod source_pos;
 pub mod state;
 pub mod substitute;
 pub mod textobject;
+pub(crate) mod textobject_ext;
 pub mod undo;
 
 // `dispatch::dispatch` is no longer re-exported here: its last

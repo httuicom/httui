@@ -6,6 +6,8 @@ pub mod blocks_view;
 pub mod completion;
 /// Create-connection form handlers.
 pub mod connection_form;
+/// Join, replace, case, shift, increment and replace mode.
+pub mod edit;
 /// Connection picker handlers.
 /// Activate-env-by-index handler.
 pub mod env_activate;
@@ -34,6 +36,8 @@ pub mod operator;
 pub mod pickers;
 pub mod replay;
 pub mod result_set;
+/// Search prompt execution, `n` / `N`, `*` / `#`.
+pub mod search;
 /// Settings page handlers (open/close/section/cursor/theme).
 mod settings_editor;
 /// Settings chord pressed from a block, then again in its settings.

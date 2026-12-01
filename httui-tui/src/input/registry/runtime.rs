@@ -75,6 +75,7 @@ pub(crate) fn grammar_busy(vim: &VimState) -> bool {
         || vim.pending_textobj_inner.is_some()
         || vim.pending_arg.is_some()
         || vim.register.is_some()
+        || vim.edit.busy()
 }
 
 /// Route one key through the registry, then the built-in handlers.

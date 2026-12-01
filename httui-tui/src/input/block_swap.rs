@@ -48,6 +48,8 @@ pub(crate) fn action_needs_block_swap(action: &Action) -> bool {
             | Action::OperatorLinewise(..)
             | Action::OperatorTextObject(..)
             | Action::VisualOperator(_)
+            | Action::VisualSelectTextObject(_)
+            | Action::Edit(..)
             | Action::VisualSwap
             | Action::RepeatChange(_)
             | Action::InsertChar(_)
@@ -123,6 +125,9 @@ impl InBlockSwap {
             _ => self.original_query.clone(),
         };
         let cursor_after = doc.cursor();
+        // The goal column is keyed to the swapped (prose) cursor; carry
+        // it over to the block cursor below.
+        let goal = doc.goal_col();
         doc.reblock_snapshots_since(self.history_mark, self.segment_idx, &self.original_block);
         // Rebuild the block from the mutated raw rope. We try to
         // reparse — clean parses update derived fields; broken
@@ -148,6 +153,22 @@ impl InBlockSwap {
                 doc.set_cursor(Cursor::InBlock {
                     segment_idx,
                     offset: clamped,
+                });
+                if let Some(goal) = goal {
+                    doc.set_goal_col(goal);
+                }
+            }
+        }
+        // A visual anchor set while swapped points at the prose stand-in.
+        if let Some(Cursor::InProse {
+            segment_idx,
+            offset,
+        }) = app.vim.visual_anchor
+        {
+            if segment_idx == self.segment_idx {
+                app.vim.visual_anchor = Some(Cursor::InBlock {
+                    segment_idx,
+                    offset,
                 });
             }
         }

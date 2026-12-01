@@ -74,6 +74,16 @@ fn replay_once(app: &mut App, record: ChangeRecord) {
             replay_typed(app, &typed);
             apply_action(app, Action::ExitInsert, false);
         }
+        ChangeRecord::Edit(cmd, c) => crate::input::apply::edit::apply_edit(app, cmd, c, false),
+        ChangeRecord::Replace(typed) => crate::input::apply::edit::replay_replace(app, &typed),
+        ChangeRecord::VisualOperator(op, region) => {
+            crate::input::apply::edit::replay_visual(app, op, region);
+        }
+        ChangeRecord::ChangeVisual { region, typed } => {
+            crate::input::apply::edit::replay_visual(app, Operator::Change, region);
+            replay_typed(app, &typed);
+            apply_action(app, Action::ExitInsert, false);
+        }
     }
 }
 

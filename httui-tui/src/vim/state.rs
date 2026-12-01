@@ -2,6 +2,7 @@ use crossterm::event::KeyEvent;
 
 use crate::buffer::Cursor;
 use crate::vim::change::{ChangeRecord, InsertSession};
+use crate::vim::edit::EditState;
 use crate::vim::mode::Mode;
 use crate::vim::parser::{Motion, Operator};
 use crate::vim::register::{Register, Registers};
@@ -19,9 +20,6 @@ pub enum ArgCmd {
     Record,
     /// `@{reg}` — play a macro.
     Play,
-    /// `r{char}` and other commands httui does not implement: their
-    /// argument is swallowed so it never runs as a command.
-    Unsupported,
 }
 
 /// Which find / till variant is waiting for its target char.
@@ -105,13 +103,10 @@ pub struct VimState {
     pub visual_origin_mode: Option<Mode>,
     /// Anchor + linewise flag of the last visual selection that was
     /// dismissed (Esc / operator completion / mode flip). Read by
-    /// the `gv` chord to restore visual mode at that anchor.
-    /// V1 only stores the anchor — the moving end isn't restored,
-    /// so `gv` re-enters visual with the cursor wherever it
-    /// currently is, and the user re-extends with motions. Good
-    /// enough for "I want to redo something on that selection",
-    /// short of full vim parity.
+    /// the `gv` chord to restore visual mode with both ends.
     pub last_visual: Option<LastVisual>,
+    /// Replace / case / shift / search-operator state; see [`EditState`].
+    pub edit: EditState,
 }
 
 /// Snapshot recorded on every exit from `Mode::Visual` / `Mode::VisualLine`
@@ -121,6 +116,8 @@ pub struct VimState {
 pub struct LastVisual {
     pub anchor: Cursor,
     pub linewise: bool,
+    /// The moving end, when it was known at exit.
+    pub end: Option<Cursor>,
 }
 
 impl VimState {
@@ -152,10 +149,12 @@ impl VimState {
             visual_anchor: None,
             visual_origin_mode: None,
             last_visual: None,
+            edit: EditState::default(),
         }
     }
 
     pub fn enter_insert(&mut self) {
+        self.edit.replaced = None;
         self.snapshot_visual_for_reselect();
         self.mode = Mode::Insert;
         self.reset_pending();
@@ -182,6 +181,7 @@ impl VimState {
             self.last_visual = Some(LastVisual {
                 anchor,
                 linewise: self.mode == Mode::VisualLine,
+                end: self.edit.visual_end,
             });
         }
     }
@@ -220,6 +220,7 @@ impl VimState {
         self.pending_z = false;
         self.pending_arg = None;
         self.register = None;
+        self.edit.reset_pending();
         // `last_find` intentionally persists across resets — `;` and `,`
         // can repeat a find from any subsequent normal-mode state.
     }

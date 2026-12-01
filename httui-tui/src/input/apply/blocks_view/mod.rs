@@ -1120,6 +1120,16 @@ mod tests {
         let vim = Profile::Vim;
         assert_eq!(
             bound(vim, EDIT, false, knone(KeyCode::Char('r'))),
+            None,
+            "r is vim's replace in a field"
+        );
+        assert_eq!(
+            bound(
+                vim,
+                EDIT,
+                false,
+                with(KeyCode::Char('r'), KeyModifiers::ALT)
+            ),
             Some(BlocksRunFocused)
         );
         assert_eq!(

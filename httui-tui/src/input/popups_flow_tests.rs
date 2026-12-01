@@ -70,7 +70,7 @@ fn block_segment(app: &App) -> usize {
 async fn the_env_picker_beside_the_sidebar_at_80_cols_shows_its_whole_footer() {
     let (mut app, _d, _v) = app_on_note(EditorMode::Vim).await;
     app.tree.visible = true;
-    keys(&mut app, "gE");
+    press(&mut app, KeyCode::Char('e'), KeyModifiers::ALT);
     assert!(matches!(
         app.modal,
         Some(crate::modal::Modal::EnvironmentPicker(_))

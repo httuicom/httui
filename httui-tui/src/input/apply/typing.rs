@@ -5,6 +5,10 @@ use crate::app::App;
 
 pub(crate) fn insert_char(app: &mut App, c: char) {
     use crate::buffer::autopairs::{self, PairOutcome};
+    if app.vim.edit.replaced.is_some() {
+        super::edit::replace_char(app, c);
+        return;
+    }
     let auto = app.auto_pairs_active();
     let mut typed = true;
     if let Some(doc) = app.document_mut() {

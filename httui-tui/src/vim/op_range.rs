@@ -178,7 +178,10 @@ pub fn motion_span(
     let dst = match target {
         Some(Some(c)) => c,
         Some(None) => return Span::Failed,
-        None => motions::target(motion, doc, count, viewport),
+        None => match motions::target_checked(motion, doc, count, viewport) {
+            Some(c) => c,
+            None => return Span::Failed,
+        },
     };
     let Cursor::InProse {
         segment_idx: dst_seg,
@@ -191,7 +194,7 @@ pub fn motion_span(
         return Span::Failed;
     }
     let dst = clamp_horizontal(motion, &rope, src, dst.min(rope.len_chars()));
-    if motion_failed(motion, doc, &rope, src, dst, count, viewport) {
+    if motion_failed(motion, &rope, src, dst) {
         return Span::Failed;
     }
     let (lo, hi) = (src.min(dst), src.max(dst));
@@ -230,34 +233,20 @@ fn clamp_horizontal(motion: Motion, rope: &Rope, src: usize, dst: usize) -> usiz
     }
 }
 
-/// Motions that fail when they can't move: vim aborts the operator.
-/// `t` / `T` fail exactly when the matching `f` / `F` does. A stuck
-/// `w` / `e` is not a failure under an operator (`de` on the last char
-/// still deletes it).
-fn motion_failed(
-    motion: Motion,
-    doc: &mut Document,
-    rope: &Rope,
-    src: usize,
-    dst: usize,
-    count: usize,
-    viewport: u16,
-) -> bool {
+/// Motions that fail under an operator when they can't move, besides
+/// the ones the motion engine reports itself (finds, `%`, search, …):
+/// vim aborts the operator. A stuck `w` / `e` is not a failure (`de`
+/// on the last char still deletes it).
+fn motion_failed(motion: Motion, rope: &Rope, src: usize, dst: usize) -> bool {
     match motion {
         Motion::Up | Motion::Down | Motion::HalfPageUp | Motion::HalfPageDown => {
             rope.char_to_line(src) == rope.char_to_line(dst)
         }
-        Motion::FindForward(_) | Motion::FindBackward(_) | Motion::WordBackward | Motion::Left => {
-            dst == src
-        }
-        Motion::TillForward(c) | Motion::TillBackward(c) => {
-            let find = if matches!(motion, Motion::TillForward(_)) {
-                Motion::FindForward(c)
-            } else {
-                Motion::FindBackward(c)
-            };
-            motions::target(find, doc, count, viewport) == doc.cursor()
-        }
+        Motion::WordBackward
+        | Motion::BigWordBackward
+        | Motion::WordEndBackward
+        | Motion::BigWordEndBackward
+        | Motion::Left => dst == src,
         _ => false,
     }
 }

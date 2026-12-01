@@ -123,7 +123,10 @@ fn uppercase_shortcuts_decompose_into_operators() {
 fn modifiers_must_match_and_unsupported_commands_swallow_an_argument() {
     let ctrl = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
     assert_eq!(run(&[ctrl('o')]).0, Action::Noop);
-    assert_eq!(run(&[ctrl('a')]).0, Action::Noop);
+    assert_eq!(
+        run(&[ctrl('a')]).0,
+        Action::Edit(crate::input::types::EditCmd::Increment { down: false }, 1)
+    );
     assert_eq!(run(&[ctrl('d')]).0, Action::Motion(Motion::HalfPageDown, 1));
     assert_eq!(run(&[ctrl('r')]).0, Action::Redo);
     let (a, s) = run(&[k('d'), ctrl('w')]);
@@ -140,7 +143,6 @@ fn modifiers_must_match_and_unsupported_commands_swallow_an_argument() {
         ('\'', Action::Motion(mark(true), 1)),
         ('`', Action::Motion(mark(false), 1)),
         ('@', Action::PlayMacro('x', 1)),
-        ('r', Action::Noop),
     ] {
         let (a, s) = run(&[k(prefix), k('x')]);
         assert_eq!(a, want, "{prefix}");
@@ -158,7 +160,12 @@ fn modifiers_must_match_and_unsupported_commands_swallow_an_argument() {
         (a, s.insert_count),
         (Action::EnterInsert(InsertPos::Current), 3)
     );
-    assert_eq!(run(&chars("R")).0, Action::Noop);
-    assert_eq!(run(&chars("d/")).0, Action::EnterSearch(true));
+    assert_eq!(
+        run(&chars("R")).0,
+        Action::Edit(crate::input::types::EditCmd::EnterReplace, 1)
+    );
+    let (a, s) = run(&chars("d/"));
+    assert_eq!(a, Action::EnterSearch(true));
+    assert_eq!(s.edit.search_operator, Some((Operator::Delete, 1)));
     assert_eq!(run(&chars("y?")).0, Action::EnterSearch(false));
 }

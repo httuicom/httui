@@ -4,20 +4,22 @@ use crate::app::App;
 use crate::buffer::Cursor;
 use crate::input::block_swap::InBlockSwap;
 use crate::input::types::{InsertPos, Operator, PastePos, TextObject};
+use crate::vim::change::{ChangeOrigin, ChangeRecord};
 use crate::vim::mode::Mode;
 use crate::vim::operator;
 
 use super::registers;
 use crate::vim::register::Register;
 
-pub(crate) fn apply_visual_paste(app: &mut App, recording: bool) {
+pub(crate) fn apply_visual_paste(app: &mut App, _recording: bool) {
     let name = app.vim.register.take();
     let reg = registers::for_paste(app, name);
     if reg.is_empty() {
         return;
     }
     let start = selection_start(app);
-    apply_visual_operator(app, Operator::Delete, recording);
+    // `.` must not replay the paste as a plain delete.
+    apply_visual_operator(app, Operator::Delete, false);
     // A selection that ran to the line's end leaves the cursor pulled
     // back onto the char before it: the text goes after that char.
     let pos = match (start, app.document().map(|d| d.cursor())) {
@@ -42,7 +44,7 @@ fn selection_start(app: &App) -> Option<usize> {
     (a_seg == c_seg && app.vim.mode == Mode::Visual).then_some(a.min(c))
 }
 
-pub(crate) fn apply_visual_operator(app: &mut App, op: Operator, _recording: bool) {
+pub(crate) fn apply_visual_operator(app: &mut App, op: Operator, recording: bool) {
     let Some(anchor) = app.vim.visual_anchor else {
         return;
     };
@@ -113,14 +115,34 @@ pub(crate) fn apply_visual_operator(app: &mut App, op: Operator, _recording: boo
             other => other,
         }
     } else {
-        anchor
+        // Under the dispatcher's swap the anchor's block is already prose.
+        match anchor {
+            Cursor::InBlock {
+                segment_idx,
+                offset,
+            } if app.document().is_some_and(|d| {
+                matches!(
+                    d.segments().get(segment_idx),
+                    Some(crate::buffer::Segment::Prose(_))
+                )
+            }) =>
+            {
+                Cursor::InProse {
+                    segment_idx,
+                    offset,
+                }
+            }
+            other => other,
+        }
     };
 
+    let mut region = None;
     if let Some(doc) = app.document_mut() {
         if !matches!(op, Operator::Yank) {
             doc.snapshot();
         }
         let cursor = doc.cursor();
+        region = selection_region(doc, translated_anchor, cursor, linewise);
         outcome =
             operator::apply_visual(op, translated_anchor, cursor, linewise, doc, &mut scratch);
         if let Some(c) = outcome.undo_cursor.filter(|_| op != Operator::Yank) {
@@ -133,11 +155,38 @@ pub(crate) fn apply_visual_operator(app: &mut App, op: Operator, _recording: boo
     registers::commit(app, name, op, scratch);
     if outcome.enter_insert {
         app.vim.enter_insert();
-        app.vim.insert_session.start_plain(InsertPos::Current);
+        match region {
+            Some(region) => app
+                .vim
+                .insert_session
+                .start_change(ChangeOrigin::Visual { region }),
+            None => app.vim.insert_session.start_plain(InsertPos::Current),
+        }
     } else {
+        if let (true, Operator::Delete, Some(region)) = (recording, op, region) {
+            app.vim.last_change = Some(ChangeRecord::VisualOperator(op, region));
+        }
         return_from_visual(app);
     }
     app.refresh_viewport_for_cursor();
+}
+
+/// Extent of a one-segment selection, for `.` to replay.
+fn selection_region(
+    doc: &crate::buffer::Document,
+    anchor: Cursor,
+    cursor: Cursor,
+    linewise: bool,
+) -> Option<crate::input::types::Region> {
+    let (Some((seg, a)), Some((c_seg, c))) = (endpoint_of(anchor), endpoint_of(cursor)) else {
+        return None;
+    };
+    match doc.segments().get(seg) {
+        Some(crate::buffer::Segment::Prose(rope)) if seg == c_seg => {
+            Some(crate::vim::edit::range::region_of(rope, a, c, linewise))
+        }
+        _ => None,
+    }
 }
 
 /// Visual operator (d / y / c) on a selection that crosses segment
@@ -265,14 +314,33 @@ pub(crate) fn apply_visual_select_textobject(app: &mut App, textobj: TextObject)
     if end == 0 || end <= start {
         return;
     }
+    // `gn` starts visual mode itself; a linewise object (`ip`) makes the
+    // selection linewise.
+    if !matches!(app.vim.mode, Mode::Visual | Mode::VisualLine) {
+        let here = app.document().map(|d| d.cursor());
+        if let Some(c) = here {
+            app.vim.enter_visual(c);
+        }
+    }
+    let linewise = crate::vim::textobject::is_linewise(textobj);
+    if linewise {
+        app.vim.mode = Mode::VisualLine;
+    }
     app.vim.visual_anchor = Some(Cursor::InProse {
         segment_idx,
         offset: start,
     });
     if let Some(doc) = app.document_mut() {
+        // A linewise object leaves the cursor at its last line's start.
+        let offset = match doc.segments().get(segment_idx) {
+            Some(crate::buffer::Segment::Prose(rope)) if linewise => {
+                rope.line_to_char(rope.char_to_line(end - 1))
+            }
+            _ => end - 1,
+        };
         doc.set_cursor(Cursor::InProse {
             segment_idx,
-            offset: end - 1,
+            offset,
         });
     }
     app.refresh_viewport_for_cursor();

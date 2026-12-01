@@ -141,12 +141,18 @@ pub fn apply_text_object(
         }
         return OpOutcome::failed();
     };
+    let range = match doc.segments().get(seg) {
+        Some(Segment::Prose(rope)) if textobject::is_linewise(textobj) && end > start => {
+            op_range::lines_range(rope, rope.char_to_line(start), rope.char_to_line(end - 1))
+        }
+        _ => Range::chars(start, end),
+    };
     let span = if end <= start {
         Span::Empty
     } else {
         Span::Text {
             seg,
-            range: Range::chars(start, end),
+            range,
             origin: start,
             undo: start,
         }
@@ -159,8 +165,18 @@ fn counted_range(
     count: usize,
     doc: &mut Document,
 ) -> Option<(usize, usize, usize)> {
-    let (seg, start, mut end) = textobject::compute_range(textobj, doc)?;
-    if count <= 1 || !matches!(textobj, TextObject::Word { .. }) {
+    // Sentences and paragraphs count themselves; words repeat here.
+    let own = matches!(
+        textobj,
+        TextObject::Sentence { .. } | TextObject::Paragraph { .. }
+    );
+    let first = if own { count } else { 1 };
+    let (seg, start, mut end) = textobject::compute_range_n(textobj, doc, first)?;
+    let repeats = matches!(
+        textobj,
+        TextObject::Word { .. } | TextObject::BigWord { .. }
+    );
+    if count <= 1 || !repeats {
         return Some((seg, start, end));
     }
     // Each further object starts where the last one ended; running out

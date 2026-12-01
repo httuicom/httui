@@ -10,6 +10,7 @@
 //! immediate translation of a keystroke. `ChangeRecord` is the
 //! aggregated, replay-friendly description of an entire change unit.
 
+use crate::input::types::{EditCmd, Region};
 use crate::vim::parser::{InsertPos, Motion, Operator, PastePos, TextObject};
 
 /// One replayable edit. Constructed when a change command finishes
@@ -47,6 +48,17 @@ pub enum ChangeRecord {
         op_count: usize,
         typed: String,
     },
+    /// `J`, `r`, `~`, `g~`, `>`, `Ctrl-A`, ... — replayed as is.
+    Edit(EditCmd, usize),
+    /// `R…<Esc>`: overwrite the typed text again.
+    Replace(String),
+    /// Visual `d` / `y`: the same extent from the cursor.
+    VisualOperator(Operator, Region),
+    /// Visual `c…<Esc>`.
+    ChangeVisual {
+        region: Region,
+        typed: String,
+    },
 }
 
 impl ChangeRecord {
@@ -74,6 +86,12 @@ impl ChangeRecord {
                 op_count: n,
                 typed,
             },
+            Self::Edit(cmd, _) => Self::Edit(cmd, n),
+            // `R` text and visual changes replay as recorded; a count
+            // does not scale them.
+            other @ (Self::Replace(_) | Self::VisualOperator(..) | Self::ChangeVisual { .. }) => {
+                other
+            }
         }
     }
 }
@@ -107,6 +125,9 @@ pub enum ChangeOrigin {
     TextObject {
         textobj: TextObject,
         op_count: usize,
+    },
+    Visual {
+        region: Region,
     },
 }
 
@@ -161,6 +182,7 @@ impl InsertSession {
                     op_count,
                     typed,
                 },
+                ChangeOrigin::Visual { region } => ChangeRecord::ChangeVisual { region, typed },
             });
         }
         let pos = self.pos.take()?;

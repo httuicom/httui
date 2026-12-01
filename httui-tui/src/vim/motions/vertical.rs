@@ -1,11 +1,10 @@
-//! Vertical / cross-segment motions (`j`, `k`, `gg`, `G`, `nG`,
-//! `Ctrl-D`, `Ctrl-U`).
+//! Vertical / cross-segment motions (`j`, `k`, `gg`, `G`, `Ctrl-D`,
+//! `Ctrl-U`). `{N}G` addresses source lines in `line.rs`.
 
 use crate::buffer::block::{raw_section_at, RawSection};
-use crate::buffer::layout::layout_document;
 use crate::buffer::{Cursor, Document, Segment};
 
-use super::goal;
+use super::goal::{self, Caret};
 use super::helpers::{
     block_at, block_query_line_count, block_result_row_count, body_cursor, closer_cursor,
     header_cursor, jump_to_segment,
@@ -15,8 +14,8 @@ use super::helpers::{
 /// across every step and remembering it for the next vertical motion.
 /// Stops early at the document edge, where a step would only slide
 /// the caret sideways on its own line.
-pub(super) fn walk(doc: &mut Document, delta: i32) {
-    let col = goal::current(doc);
+pub(super) fn walk(doc: &mut Document, delta: i32, caret: Caret) {
+    let col = goal::current(doc, caret);
     for _ in 0..delta.unsigned_abs() {
         let line_start = if delta > 0 {
             apply_down(doc)
@@ -26,7 +25,7 @@ pub(super) fn walk(doc: &mut Document, delta: i32) {
         if line_start == doc.cursor() {
             break;
         }
-        let next = goal::aim(doc, line_start, col);
+        let next = goal::aim(doc, line_start, col, caret);
         doc.set_cursor(next);
     }
     doc.set_goal_col(col);
@@ -216,37 +215,6 @@ pub(super) fn apply_doc_end(doc: &Document) -> Cursor {
     }
 }
 
-pub(super) fn apply_goto_line(doc: &Document, n: usize) -> Cursor {
-    let layouts = layout_document(doc, 80);
-    let mut accum = 0usize;
-    for layout in &layouts {
-        let height = layout.height as usize;
-        if accum + height >= n {
-            let seg = match doc.segments().get(layout.segment_idx) {
-                Some(s) => s,
-                None => return doc.cursor(),
-            };
-            return match seg {
-                Segment::Prose(rope) => {
-                    let line_in_seg = n.saturating_sub(accum + 1);
-                    let off = if line_in_seg < rope.len_lines() {
-                        rope.line_to_char(line_in_seg)
-                    } else {
-                        0
-                    };
-                    Cursor::InProse {
-                        segment_idx: layout.segment_idx,
-                        offset: off,
-                    }
-                }
-                Segment::Block(b) => body_cursor(layout.segment_idx, b, 0, 0),
-            };
-        }
-        accum += height;
-    }
-    apply_doc_end(doc)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -265,7 +233,7 @@ mod tests {
     #[test]
     fn walk_goes_down_when_positive_delta() {
         let mut d = Document::from_markdown("a\nb\nc\nd\ne\n").unwrap();
-        walk(&mut d, 2);
+        walk(&mut d, 2, Caret::Block);
         match d.cursor() {
             Cursor::InProse { offset, .. } => assert!(offset > 0),
             _ => panic!(),
@@ -279,7 +247,7 @@ mod tests {
             segment_idx: 0,
             offset: 4,
         });
-        walk(&mut d, -1);
+        walk(&mut d, -1, Caret::Block);
         match d.cursor() {
             Cursor::InProse { offset, .. } => assert!(offset < 4),
             _ => panic!(),
@@ -289,9 +257,9 @@ mod tests {
     #[test]
     fn walk_stops_when_cursor_does_not_move() {
         let mut d = Document::from_markdown("only\n").unwrap();
-        walk(&mut d, 1);
+        walk(&mut d, 1, Caret::Block);
         let bottom = d.cursor();
-        walk(&mut d, 50);
+        walk(&mut d, 50, Caret::Block);
         assert_eq!(d.cursor(), bottom);
     }
 
@@ -371,29 +339,6 @@ mod tests {
         match after {
             Cursor::InProse { .. } | Cursor::InBlock { .. } => {}
             _ => panic!(),
-        }
-    }
-
-    #[test]
-    fn apply_goto_line_falls_back_to_doc_end_when_past_end() {
-        let d = Document::from_markdown("a\nb\nc\n").unwrap();
-        let after = apply_goto_line(&d, 999);
-        // Should land somewhere valid (doc end fallback).
-        match after {
-            Cursor::InProse { .. } | Cursor::InBlock { .. } => {}
-            _ => panic!(),
-        }
-    }
-
-    #[test]
-    fn apply_goto_line_walks_to_specified_line_in_prose() {
-        let d = Document::from_markdown("a\nb\nc\nd\n").unwrap();
-        let after = apply_goto_line(&d, 2);
-        // Should land on line 1 (0-based) in prose.
-        if let Cursor::InProse { offset, .. } = after {
-            assert!(offset > 0);
-        } else {
-            panic!()
         }
     }
 }

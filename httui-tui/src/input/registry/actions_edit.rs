@@ -187,7 +187,7 @@ pub(super) static ENTRIES: &[Entry] = &[
         A::OpenEnvironmentPicker,
     )
     .std(&["alt+e"])
-    .vim(&["g E", "alt+e"])
+    .vim(&["alt+e"])
     .global(),
     Entry::new(
         "open_connections_page",

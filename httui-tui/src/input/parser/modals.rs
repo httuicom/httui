@@ -89,6 +89,8 @@ pub(crate) fn is_blocked_in_modal(action: &Action) -> bool {
             | Action::OperatorTextObject(Delete | Change, _, _)
             | Action::OperatorLinewise(Delete | Change, _)
             | Action::VisualOperator(Delete | Change)
+            | Action::Edit(..)
+            | Action::SearchWord { .. }
             // Mode transitions that would break the modal's render
             // path. Search and ex are still blocked — supporting
             // them needs a "return to modal mode after the transient

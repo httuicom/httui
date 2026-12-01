@@ -96,6 +96,9 @@ pub fn dispatch(app: &mut App, key: KeyEvent) {
         s.exit(app);
     }
     after_vim_action(app, action, marks_before);
+    if matches!(app.vim.mode, Mode::Visual | Mode::VisualLine) {
+        app.vim.edit.visual_end = app.document().map(|d| d.cursor());
+    }
 
     // ExitInsert from genuine prose: the user might have just typed a
     // closing fence, so re-scan the prose for newly complete blocks
@@ -216,6 +219,7 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
             doc.clear_goal_col();
         }
     }
+    crate::vim::motions::env::refresh(app);
     // Every variant routes to its domain's `apply_<group>` in
     // `crate::input::apply::*`. The match stays EXHAUSTIVE — the
     // compiler proves every `Action` is routed; each group's own
@@ -407,6 +411,12 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
             crate::input::apply::marks_macros::apply_marks_macros(app, action)
         }
         Action::ShowRefPreview => crate::lsp::show_hover(app),
+        Action::Edit(cmd, count) => {
+            crate::input::apply::edit::apply_edit(app, cmd, count, recording)
+        }
+        Action::SearchWord { forward, whole } => {
+            crate::input::apply::search::search_word(app, forward, whole)
+        }
         Action::ResultSetNext => crate::input::apply::result_set::cycle_result_set(app, 1),
         Action::ResultSetPrev => crate::input::apply::result_set::cycle_result_set(app, -1),
         Action::JumpNextBlock

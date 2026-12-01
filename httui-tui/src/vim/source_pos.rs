@@ -74,7 +74,16 @@ pub fn undo_cursor(before: &str, after: &str, saved: Pos) -> Option<Pos> {
         .take_while(|&i| b[b.len() - 1 - i] == a[a.len() - 1 - i])
         .count();
     let newsize = a.len() - suffix - top;
-    let mut line = if saved.0 + 1 >= top && saved.0 <= top + newsize {
+    // Repeated lines let the changed run slide (`J` onto a blank line
+    // before more blanks); vim knows the run the change saved, so
+    // `saved` counts as in it when it is in either extreme.
+    let short = b.len().min(a.len());
+    let tail = (0..short)
+        .take_while(|&i| b[b.len() - 1 - i] == a[a.len() - 1 - i])
+        .count();
+    let high = top.min(short - tail);
+    let near = |top: usize, size: usize| saved.0 + 1 >= top && saved.0 <= top + size;
+    let mut line = if near(top, newsize) || near(high, a.len() - tail - high) {
         saved.0
     } else {
         top
@@ -134,5 +143,8 @@ mod tests {
         // One line below the saved line (`o`): back to the saved line.
         assert_eq!(undo_cursor("a\nZ\nb\n", "a\nb\n", (0, 0)), Some((0, 0)));
         assert_eq!(undo_cursor("same\n", "same\n", (0, 0)), None);
+        // `J` onto a blank line before more blanks: the changed run can
+        // slide down; the saved line still counts as in it.
+        assert_eq!(undo_cursor("a\n\nb\n", "a\n\n\nb\n", (0, 1)), Some((0, 1)));
     }
 }

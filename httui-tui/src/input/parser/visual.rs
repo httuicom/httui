@@ -27,6 +27,10 @@ pub fn parse_visual(state: &mut VimState, key: KeyEvent) -> Action {
         return Action::ExitVisual;
     }
 
+    if let Some(action) = super::visual_ext::pre(state, key) {
+        return action;
+    }
+
     // Resolve a pending text-object trigger from a previous `a` /
     // `i` keystroke (e.g. `va{` arriving here on the `{`). Build the
     // object via the shared resolver and snap the selection to its

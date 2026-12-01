@@ -20,6 +20,19 @@ use crate::vim::parser::TextObject;
 /// `end` is exclusive. Returns `None` for non-prose cursor positions or
 /// when no matching object is found around the cursor.
 pub fn compute_range(textobj: TextObject, doc: &Document) -> Option<(usize, usize, usize)> {
+    compute_range_n(textobj, doc, 1)
+}
+
+/// [`compute_range`] for `count` sentences or paragraphs (`d2ap`);
+/// other objects take one (the operator repeats words itself).
+pub fn compute_range_n(
+    textobj: TextObject,
+    doc: &Document,
+    count: usize,
+) -> Option<(usize, usize, usize)> {
+    if let TextObject::SearchMatch { forward } = textobj {
+        return crate::vim::textobject_ext::search_match(doc, forward);
+    }
     let Cursor::InProse {
         segment_idx,
         offset,
@@ -36,21 +49,29 @@ pub fn compute_range(textobj: TextObject, doc: &Document) -> Option<(usize, usiz
         return None;
     }
     let cursor = offset.min(total.saturating_sub(1));
+    let count = count.max(1);
 
     let (start, end) = match textobj {
-        TextObject::Word { around } => word_range(rope, cursor, around)?,
+        TextObject::Word { around } => word_range(rope, cursor, around, false)?,
+        TextObject::BigWord { around } => word_range(rope, cursor, around, true)?,
         TextObject::Quote { delim, around } => quote_range(rope, cursor, delim, around)?,
         TextObject::Pair {
             open,
             close,
             around,
         } => pair_range(rope, cursor, open, close, around)?,
+        other => crate::vim::textobject_ext::range(rope, cursor, other, count)?,
     };
 
     if end <= start {
         return None;
     }
     Some((segment_idx, start, end))
+}
+
+/// Operators take these objects whole lines.
+pub fn is_linewise(textobj: TextObject) -> bool {
+    matches!(textobj, TextObject::Paragraph { .. })
 }
 
 // ───────────── word ─────────────
@@ -63,19 +84,21 @@ enum CharClass {
     Newline,
 }
 
-fn class(c: char) -> CharClass {
+fn class(c: char, big: bool) -> CharClass {
     if c == '\n' {
         CharClass::Newline
     } else if c.is_whitespace() {
         CharClass::Space
-    } else if c.is_alphanumeric() || c == '_' {
+    } else if big || c.is_alphanumeric() || c == '_' {
         CharClass::Word
     } else {
         CharClass::Punct
     }
 }
 
-fn word_range(rope: &Rope, cursor: usize, around: bool) -> Option<(usize, usize)> {
+/// `iw` / `aw`, or `iW` / `aW` when `big` (WORDs: any non-blank run).
+fn word_range(rope: &Rope, cursor: usize, around: bool, big: bool) -> Option<(usize, usize)> {
+    let class = |c: char| class(c, big);
     let total = rope.len_chars();
     let cls = class(rope.char(cursor));
     if cls == CharClass::Newline {
@@ -118,18 +141,22 @@ fn word_range(rope: &Rope, cursor: usize, around: bool) -> Option<(usize, usize)
         }
         return Some((l, end));
     }
-    // `aw` on whitespace itself: extend onto the adjacent word too.
-    // Vim attaches the trailing word; fall back to leading.
-    if end < total && class(rope.char(end)) == CharClass::Word {
+    // `aw` on whitespace itself: extend onto the adjacent word too, a
+    // keyword or a run of punctuation. Vim attaches the trailing word;
+    // fall back to leading.
+    let wordy = |c: CharClass| matches!(c, CharClass::Word | CharClass::Punct);
+    if end < total && wordy(class(rope.char(end))) {
+        let next = class(rope.char(end));
         let mut t = end;
-        while t < total && class(rope.char(t)) == CharClass::Word {
+        while t < total && class(rope.char(t)) == next {
             t += 1;
         }
         return Some((start, t));
     }
-    if start > 0 && class(rope.char(start - 1)) == CharClass::Word {
+    if start > 0 && wordy(class(rope.char(start - 1))) {
+        let prev = class(rope.char(start - 1));
         let mut l = start;
-        while l > 0 && class(rope.char(l - 1)) == CharClass::Word {
+        while l > 0 && class(rope.char(l - 1)) == prev {
             l -= 1;
         }
         return Some((l, end));

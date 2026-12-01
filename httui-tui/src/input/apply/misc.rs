@@ -16,9 +16,7 @@
 
 use crate::app::{App, StatusKind};
 use crate::input::action::Action;
-use crate::input::apply::navigation::{
-    execute_search, list_vault_md_files, maybe_prefetch_db_more_rows,
-};
+use crate::input::apply::navigation::{list_vault_md_files, maybe_prefetch_db_more_rows};
 use crate::input::types::Motion;
 use crate::vim::ex::{self, ExResult};
 use crate::vim::mode::Mode;
@@ -59,9 +57,18 @@ pub(crate) fn apply_misc(app: &mut App, action: Action, recording: bool) {
             let viewport = app.viewport_height();
             let caret_between = app.config.editor.mode == crate::config::EditorMode::Standard
                 || app.vim.mode == Mode::Insert;
+            // A visual selection may reach a shorter line's end, taking
+            // its line break (vim's 'selection' = inclusive).
+            let caret = if caret_between {
+                motions::Caret::Between
+            } else if matches!(app.vim.mode, Mode::Visual | Mode::VisualLine) {
+                motions::Caret::BlockOrEnd
+            } else {
+                motions::Caret::Block
+            };
             let from = app.document().map(|d| d.cursor());
             if let Some(doc) = app.document_mut() {
-                motions::apply(m, doc, count, viewport);
+                motions::apply_caret(m, doc, count, viewport, caret);
                 if caret_between && matches!(m, Motion::LineEnd) {
                     motions::caret_line_end(doc);
                 }
@@ -182,6 +189,9 @@ pub(crate) fn apply_misc(app: &mut App, action: Action, recording: bool) {
         }
         Action::InsertChar(c) => super::typing::insert_char(app, c),
         Action::InsertNewline => super::typing::insert_newline(app),
+        Action::DeleteBackward if app.vim.edit.replaced.is_some() => {
+            crate::input::apply::edit::replace_backspace(app)
+        }
         Action::DeleteBackward => {
             let auto = app.auto_pairs_active();
             if let Some(doc) = app.document_mut() {
@@ -324,6 +334,7 @@ pub(crate) fn apply_misc(app: &mut App, action: Action, recording: bool) {
         }
         Action::SearchCancel => {
             app.modal = None;
+            app.vim.edit.search_operator = None;
             app.vim.enter_normal();
         }
         Action::SearchExecute => {
@@ -333,20 +344,9 @@ pub(crate) fn apply_misc(app: &mut App, action: Action, recording: bool) {
             };
             app.modal = None;
             app.vim.enter_normal();
-            execute_search(app, &pattern, forward, /* save = */ true);
+            crate::input::apply::search::execute_prompt(app, &pattern, forward);
         }
-        Action::SearchRepeat { reverse } => {
-            let Some(pattern) = app.vim.last_search.clone() else {
-                app.set_status(StatusKind::Error, "no previous search");
-                return;
-            };
-            let forward = if reverse {
-                !app.vim.last_search_forward
-            } else {
-                app.vim.last_search_forward
-            };
-            execute_search(app, &pattern, forward, /* save = */ false);
-        }
+        Action::SearchRepeat { reverse } => crate::input::apply::search::repeat(app, reverse),
         Action::EnterQuickOpen => {
             let files = list_vault_md_files(&app.vault_path.to_string_lossy());
             let mut qo = crate::vim::quickopen::QuickOpen::default();

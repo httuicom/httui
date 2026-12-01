@@ -1,11 +1,13 @@
 //! Normal-mode key decoder — the vim grammar only: counts, motions,
-//! operators, text objects, finds, mode entries. App commands (`r`,
-//! `K`, `g s`, `ctrl+w v`, …) are registry bindings matched before this
+//! operators, text objects, finds, mode entries; the edit commands and
+//! `g` families beyond d / c / y live in `normal_ext`. App commands
+//! (`K`, `g s`, `ctrl+w v`, …) are registry bindings matched before this
 //! runs (`crate::input::registry::runtime`).
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::input::action::Action;
+use crate::input::parser::normal_ext;
 use crate::input::parser::{
     doubled_for, find_kind_to_motion, key_to_find_kind, key_to_operator, try_motion,
 };
@@ -15,6 +17,16 @@ use crate::vim::state::VimState;
 /// Translate one key in Normal mode to an [`Action`]. Mutates the
 /// parser state to handle multi-key prefixes (counts, `gg`, operators).
 pub fn parse_normal(state: &mut VimState, key: KeyEvent) -> Action {
+    if key.code != KeyCode::Esc {
+        if let Some(action) = normal_ext::pre(state, key) {
+            return action;
+        }
+    }
+    let action = parse_core(state, key);
+    normal_ext::finish(state, action)
+}
+
+fn parse_core(state: &mut VimState, key: KeyEvent) -> Action {
     let KeyEvent {
         code, modifiers, ..
     } = key;
@@ -358,13 +370,12 @@ pub fn parse_normal(state: &mut VimState, key: KeyEvent) -> Action {
         // Emergency quit.
         (KeyModifiers::CONTROL, KeyCode::Char('c')) => Action::Quit,
 
-        // Commands that take one argument key: registers, marks, macros
-        // (and replace-char, whose argument is swallowed).
-        (_, KeyCode::Char(c @ ('"' | 'q' | 'm' | '\'' | '`' | '@' | 'r'))) => {
+        // Commands that take one argument key: registers, marks, macros.
+        (_, KeyCode::Char(c @ ('"' | 'q' | 'm' | '\'' | '`' | '@'))) => {
             super::normal_args::begin(state, c, count).unwrap_or(Action::Noop)
         }
 
-        _ => Action::Noop,
+        _ => normal_ext::command(state, key, count),
     }
 }
 

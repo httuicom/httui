@@ -20,7 +20,7 @@ pub(super) static ENTRIES: &[Entry] = &[
         A::RunBlock,
     )
     .std(&["alt+r"])
-    .vim(&["r", "alt+r"])
+    .vim(&["alt+r"])
     .global(),
     Entry::new(
         "rerun_last_block",
@@ -42,7 +42,7 @@ pub(super) static ENTRIES: &[Entry] = &[
         A::ExplainBlock,
     )
     .std(&["alt+x"])
-    .vim(&["ctrl+x", "alt+x"])
+    .vim(&["alt+x"])
     .global(),
     Entry::new(
         "block_settings",
@@ -147,7 +147,7 @@ pub(super) static ENTRIES: &[Entry] = &[
         A::OpenBlockTemplatePicker,
     )
     .std(&["alt+n"])
-    .vim(&["g N", "alt+n"])
+    .vim(&["alt+n"])
     .global(),
     Entry::new(
         "show_ref_preview",
@@ -384,13 +384,13 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry::new(
         "blocks_field_run",
         "Run (editing)",
-        "Run the block while a field is open (vim: r in normal mode)",
+        "Run the block while a field is open",
         C::BlocksView,
         EDIT,
         A::BlocksRunFocused,
     )
     .std(&["alt+r"])
-    .vim(&["alt+r", "r"]),
+    .vim(&["alt+r"]),
     Entry::new(
         "blocks_field_cancel_run",
         "Cancel run (editing)",
