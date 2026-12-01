@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **TUI**: with the bundled httui-lsp, hover on an environment variable shows its value and environment (secrets stay hidden) and works on refs in prose too; ref completion shows each field's last value (`42`, `Array(12)`) and offers array indices (`items.0`); an unknown `{{VAR}}` is underlined while an environment is active; JSON request bodies, `?k=` / `&k=` lines and `#` comment lines are colored again; legacy `connection_id=` fences get SQL completion.
 - **TUI**: the BLOCKS "used by" footer lists the lines of the same note that reference the block. It used to search other notes, whose refs can never reach it (a ref only sees blocks above it in its own note).
 - **TUI**: themes gain syntax colors (`syntax_keyword`, `syntax_string`, `syntax_number`, `syntax_function`, `syntax_variable`, `syntax_property`, `syntax_type`) and `error_line_bg`, all overridable in `[palette]`.
-- The `httui-core` pin moves to a revision with the shared language-server client, which the desktop's bridge now uses too.
+- The `httui-core` pin moves to v0.1.3, which adds the shared language-server client the desktop's bridge now uses too; release bundles ship httui-lsp 0.2.8.
 
 ### Fixed
 
