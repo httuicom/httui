@@ -7,11 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Post-0.4.16 work lands here.
+
+## [0.4.16] - 2026-12-01
+
 ### Added
 
 - **TUI**: every command is listed and remappable from one table. Settings › Keymaps shows each action by name, grouped by category, with its Standard and Vim keys side by side, a `/` search, and a detail line with the description, the exact config line, the default and any conflict; Enter records a new key (a sequence such as `g s` for Vim), `a` adds an alternate, `d` removes, `r` resets, and conflicting keys are refused. Vim's app commands (`g s`, `g h`, `g x`, `K`, BLOCKS keys, tabs and panes…) are now remappable through a new `[keymap.vim]` table in config.toml (a string or a list of alternates, keys separated by spaces); `[keymap]` keeps the Standard keys as before. The vim grammar (motions, operators, text objects) and dialog keys stay built in but are listed. The help (`g?`) and on-screen hints show your keys. Settings writes config.toml in place, keeping your comments and order.
 - **TUI**: bindings can use the Command key (`cmd+`, also `super+`) in terminals that report it through the kitty keyboard protocol, such as Rex or kitty. Run block is `Cmd-Enter` by default, both from the editor and while a BLOCKS field is open, with `Alt-R` kept as an alternate. Help and hints only show Cmd keys when the terminal can deliver them.
-
 - **TUI**: vim registers, marks and macros. Registers `"a`–`"z` (`"A`–`"Z` append), `"0` (last yank), `"1`–`"9` (delete history), `"-` (small delete), `"_` (black hole) and `"+` / `"*` (system clipboard), plus `Ctrl-R {reg}` in insert mode. Marks `m{a-z}` with `'` / `` ` `` and `''`, which follow their line when lines are added or removed above them. Macros `q{reg}` … `q`, `[count]@{reg}`, `@@` and `@:`; a failing command stops the macro. Counted inserts (`3iZ<Esc>`, `3oZ<Esc>`) and autoindent on `o` / `O`.
 - **TUI**: vim motions, search and edits closer to neovim. New motions `W` `B` `E` `ge` `gE`, `{` `}`, `(` `)`, `%` (and `{N}%`), `H` `M` `L`, `_` `+` `-` `g_` `|`, `<BS>` / `<Space>`, all taking counts; text objects `iW` `aW` `is` `as` `ip` `ap` `it` `at` (and counts); `J` / `gJ`, `r{char}` (`r<CR>` splits), replace mode `R`, `~` / `g~` / `gu` / `gU`, `>` / `<` (by the indent unit, in spaces), `Ctrl-A` / `Ctrl-X` (decimal and hex), all undoable and repeatable with `.`. Search takes vim regex (`\<word\>`, `\(a\|b\)`, `\+`, `\{n,m}`, classes, `\c`) and offsets (`/pat/e`, `/pat/+1`), `*` / `#` / `g*` / `g#` search the word under the cursor, `gn` / `gN` select the next match, and a search works as an operator motion (`d/pat<CR>`, `c?pat<CR>`, `dn`). Visual mode gains `f` `t` `%` `}` and the new objects, `v` ↔ `V` switching, `~` `u` `U` `>` `<` `J` `r` `D` `Y` `C`, and `.` repeats visual changes.
 
