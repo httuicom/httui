@@ -7,8 +7,6 @@
 use std::collections::HashMap;
 
 use crate::app::App;
-use crate::buffer::Segment;
-use crate::commands::db::load_active_env_vars;
 
 /// Tuple form of `(method, url, params, headers, body)` ready for
 /// `compute_http_cache_hash`. Drops disabled params/headers — matches
@@ -21,20 +19,6 @@ pub(super) type HttpCacheInputs = (
     Vec<(String, String)>,
     String,
 );
-
-/// Snapshot the cache-input slice of an HTTP block. Returns `None`
-/// when the segment is missing, not HTTP, or has no document context.
-pub(super) fn http_block_cache_inputs(app: &App, segment_idx: usize) -> Option<HttpCacheInputs> {
-    let doc = app.document()?;
-    let block = match doc.segments().get(segment_idx)? {
-        Segment::Block(b) => b,
-        _ => return None,
-    };
-    if !block.is_http() {
-        return None;
-    }
-    Some(http_cache_inputs_of(block))
-}
 
 /// Cache inputs straight off an HTTP block — shared with hydration so
 /// reads compute the exact hash the runner wrote.
@@ -93,7 +77,7 @@ fn enabled_kv_pairs(value: Option<&serde_json::Value>) -> Vec<(String, String)> 
 /// `key->value` snapshot is read on the calling thread (cheap,
 /// already cached in the store) so the spawned task only does the
 /// hash + insert. Failure is logged via `tracing::warn` — cache
-/// writes are best-effort.
+/// writes are best-effort. The task resolves to whether the row landed.
 pub(super) fn persist_http_cache_async(
     app: &App,
     file_path: String,
@@ -101,11 +85,8 @@ pub(super) fn persist_http_cache_async(
     inputs: HttpCacheInputs,
     response_json: serde_json::Value,
     elapsed_ms: i64,
-) {
-    let env_vars: HashMap<String, String> = tokio::task::block_in_place(|| {
-        tokio::runtime::Handle::current().block_on(load_active_env_vars(&app.environments_store))
-    })
-    .unwrap_or_default();
+) -> tokio::task::JoinHandle<bool> {
+    let env_vars: HashMap<String, String> = crate::commands::db::active_env_vars(app);
     let pool = app.pool_manager.app_pool().clone();
     let refresh = app.lsp.refresh_handle();
     tokio::spawn(async move {
@@ -117,7 +98,7 @@ pub(super) fn persist_http_cache_async(
             Ok(s) => s,
             Err(e) => {
                 tracing::warn!("http cache: serialize failed: {e}");
-                return;
+                return false;
             }
         };
         match httui_core::block_results::save_block_result_with_alias(
@@ -133,10 +114,16 @@ pub(super) fn persist_http_cache_async(
         .await
         {
             // The save also stored the inferred shape the server reads.
-            Ok(_) => refresh.notify(),
-            Err(e) => tracing::warn!("http cache: save failed: {e}"),
+            Ok(_) => {
+                refresh.notify();
+                true
+            }
+            Err(e) => {
+                tracing::warn!("http cache: save failed: {e}");
+                false
+            }
         }
-    });
+    })
 }
 
 #[cfg(test)]
@@ -205,8 +192,8 @@ mod tests {
     async fn http_block_cache_inputs_extracts_canonical_request() {
         let md = "```http alias=a\nGET https://x.com?q=1\nAccept: */*\n\nbody-content\n```\n";
         let (app, idx, _d, _v) = app_with_block(md).await;
-        let (method, url, params, headers, body) =
-            http_block_cache_inputs(&app, idx).expect("cache inputs present");
+        let block = app.document().unwrap().block_at(idx).unwrap();
+        let (method, url, params, headers, body) = http_cache_inputs_of(block);
         assert_eq!(method, "GET");
         assert!(url.contains("x.com"));
         // params come from the parsed `params` array (which the http
@@ -217,13 +204,6 @@ mod tests {
         );
         assert!(headers.iter().any(|(k, v)| k == "Accept" && v == "*/*"));
         assert!(body.contains("body-content"));
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn http_block_cache_inputs_returns_none_for_non_http_block() {
-        let md = "```db-sqlite alias=q\nSELECT 1;\n```\n";
-        let (app, idx, _d, _v) = app_with_block(md).await;
-        assert!(http_block_cache_inputs(&app, idx).is_none());
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -244,8 +224,8 @@ mod tests {
                 ]);
             }
         }
-        let (_m, _u, params, headers, _b) =
-            http_block_cache_inputs(&app, idx).expect("cache inputs present");
+        let block = app.document().unwrap().block_at(idx).unwrap();
+        let (_m, _u, params, headers, _b) = http_cache_inputs_of(block);
         assert_eq!(headers, vec![("Authorization".into(), "Bearer t".into())]);
         assert_eq!(params, vec![("live".into(), "1".into())]);
     }

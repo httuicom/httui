@@ -3,8 +3,6 @@
 use crate::app::{App, StatusKind};
 use crate::buffer::{Cursor, Segment};
 
-use super::load_active_env_vars;
-
 /// `gx` on a DB or HTTP block — open the export-format picker.
 /// Block-type aware:
 ///   - DB: validates the active result set is a SELECT with ≥1
@@ -207,21 +205,11 @@ pub fn confirm_export_picker(app: &mut App) {
             // serializing — the user expects a snippet they can
             // paste as-is. Carrying placeholders into the output
             // means the cURL command fails when run.
-            let env_vars = tokio::task::block_in_place(|| {
-                tokio::runtime::Handle::current()
-                    .block_on(load_active_env_vars(&app.environments_store))
-            })
-            .unwrap_or_default();
-            let segments_snapshot: Vec<Segment> = app
-                .document()
-                .map(|d| d.segments().to_vec())
-                .unwrap_or_default();
+            let inputs = crate::commands::xref::RefInputs::for_active(app, state.segment_idx);
             let mut resolved = block.params.clone();
             if let Err(msg) = crate::commands::http::resolve_in_http_params(
                 &mut resolved,
-                &segments_snapshot,
-                state.segment_idx,
-                &env_vars,
+                &inputs.scope(state.segment_idx),
             ) {
                 let msg = crate::commands::hints::missing_ref(app, msg);
                 app.set_status(StatusKind::Error, format!("ref resolution failed: {msg}"));

@@ -20,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 use crate::app::{App, RunningKind, RunningQuery, StatusKind};
 use crate::buffer::block::{BlockNode, ExecutionState};
 use crate::buffer::Segment;
-use crate::commands::db::load_active_env_vars;
+use crate::commands::xref::RefInputs;
 
 /// Key under which a command counts as approved: where it runs and what
 /// it says, before refs resolve, so an edited command asks again.
@@ -55,17 +55,12 @@ pub fn apply_run_shell_block(app: &mut App, segment_idx: usize) {
         return;
     }
 
-    let env_vars = tokio::task::block_in_place(|| {
-        tokio::runtime::Handle::current().block_on(load_active_env_vars(&app.environments_store))
-    })
-    .unwrap_or_default();
-    let segments = upstream_segments(app, &env_vars);
+    let inputs = RefInputs::for_active(app, segment_idx);
+    let scope = inputs.scope(segment_idx);
     let resolve = |name: &str| {
-        crate::commands::db::resolve_one_ref(&segments, segment_idx, name, &env_vars).map(|v| {
-            match v {
-                serde_json::Value::String(s) => s,
-                other => other.to_string(),
-            }
+        crate::commands::db::resolve_one_ref(&scope, name).map(|v| match v {
+            serde_json::Value::String(s) => s,
+            other => other.to_string(),
         })
     };
     let prepared = match rewrite_refs(&command, resolve) {
@@ -76,12 +71,7 @@ pub fn apply_run_shell_block(app: &mut App, segment_idx: usize) {
             return;
         }
     };
-    let cwd_text = match crate::commands::http::refs::resolve_text_refs(
-        &cwd,
-        &segments,
-        segment_idx,
-        &env_vars,
-    ) {
+    let cwd_text = match crate::commands::http::refs::resolve_text_refs(&cwd, &scope) {
         Ok(c) => c,
         Err(msg) => {
             let msg = crate::commands::hints::missing_ref(app, msg);
@@ -89,13 +79,13 @@ pub fn apply_run_shell_block(app: &mut App, segment_idx: usize) {
             return;
         }
     };
-    let cache_key = persist::cache_key(app, &block, &env_vars);
+    let cache_key = persist::cache_key(app, &block, &inputs.env_vars);
     let params = ShellParams {
         script: prepared.script,
         cwd: resolve_cwd(&cwd_text, &app.vault_path),
         timeout_ms: block.params.get("timeout_ms").and_then(|v| v.as_u64()),
         env: prepared.env,
-        secrets: secret_values(app, &env_vars),
+        secrets: secret_values(app, &inputs.env_vars),
         shell: test_shell(),
         interactive: test_shell().is_none(),
         output: block
@@ -248,25 +238,6 @@ fn fail(app: &mut App, segment_idx: usize, msg: String) {
         b.cached_result = None;
     }
     app.set_status(StatusKind::Error, msg);
-}
-
-/// The document's segments with every upstream block's latest result
-/// from SQLite, so a ref sees what a sibling pane just ran.
-fn upstream_segments(app: &App, env_vars: &HashMap<String, String>) -> Vec<Segment> {
-    let mut segments: Vec<Segment> = app
-        .document()
-        .map(|d| d.segments().to_vec())
-        .unwrap_or_default();
-    if let Some(abs) = app.active_pane().and_then(|p| p.document_path.clone()) {
-        crate::block_hydrate::hydrate_segments_blocking(
-            app.pool_manager.app_pool(),
-            &mut segments,
-            env_vars,
-            &app.vault_path,
-            &abs,
-        );
-    }
-    segments
 }
 
 /// Values of the active environment's secret variables, masked in the

@@ -155,6 +155,99 @@ async fn a_dot_after_an_alias_asks_for_its_fields() {
     assert_eq!(popup_labels(&h.app), ["body", "headers", "status"]);
 }
 
+/// In `mode`: `/` after `{{notes` asks for the folder's entries, typing
+/// narrows them by the step after the `/`, and accepting a note keeps
+/// the path going — its aliases are asked for at once.
+async fn a_slash_walks_a_note_path(mode: EditorMode) {
+    let src = "__paths__\n\n```http alias=a\nGET https://x.test/?t={{notes\n```\n";
+    let mut h = Harness::ready(&[("note.md", src)]).await;
+    h.app.config.editor.mode = mode;
+    if mode == EditorMode::Vim {
+        h.app.vim.mode = crate::vim::mode::Mode::Insert;
+    }
+    cursor_after(&mut h.app, "{{notes");
+    type_text(&mut h.app, "/");
+    popup_open(&mut h).await;
+    asked_at(&h, 3, 30).await;
+    let popup = h.app.completion_popup().unwrap();
+    assert_eq!(popup.prefix, "");
+    assert_eq!(popup_labels(&h.app), ["api/", "auth.md/"]);
+    assert_eq!(popup.items[0].kind, CompletionKind::Folder);
+    assert_eq!(popup.items[1].kind, CompletionKind::Note);
+
+    type_text(&mut h.app, "au");
+    assert_eq!(popup_labels(&h.app), ["auth.md/"]);
+    assert_eq!(h.app.completion_popup().unwrap().prefix, "au");
+    press(&mut h.app, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(
+        source(&h.app).contains("?t={{notes/auth.md/\n"),
+        "{}",
+        source(&h.app)
+    );
+    asked_at(&h, 3, 38).await;
+}
+
+/// In `mode`, over an autopaired `{{notes}}`: with no popup a typed `/`
+/// asks for the folder's entries; with the popup open on `api`, a typed
+/// `/` drops the stale popup and asks for the next level; accepting a
+/// folder opens the level after it.
+async fn the_open_popup_follows_a_note_path(mode: EditorMode) {
+    let src = "__paths__\n\n```http alias=a\nGET https://x.test/\nX-C: {{notes}}\n```\n";
+    let mut h = Harness::ready(&[("note.md", src)]).await;
+    h.app.config.editor.mode = mode;
+    if mode == EditorMode::Vim {
+        h.app.vim.mode = crate::vim::mode::Mode::Insert;
+    }
+    cursor_after(&mut h.app, "{{notes");
+    type_text(&mut h.app, "/");
+    asked_at(&h, 4, 13).await;
+    popup_open(&mut h).await;
+    type_text(&mut h.app, "api");
+    assert_eq!(popup_labels(&h.app), ["api/"]);
+    assert_eq!(h.app.completion_popup().unwrap().prefix, "api");
+
+    type_text(&mut h.app, "/");
+    assert!(
+        source(&h.app).contains("X-C: {{notes/api/}}\n"),
+        "{}",
+        source(&h.app)
+    );
+    asked_at(&h, 4, 17).await;
+    h.pump_until(|app| app.completion_popup().is_some_and(|p| p.prefix.is_empty()))
+        .await;
+    assert_eq!(h.app.completion_popup().unwrap().anchor_offset, 17);
+
+    // Accept `api/` again: the level after it is asked for and shown.
+    press(&mut h.app, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(source(&h.app).contains("X-C: {{notes/api/api/}}\n"));
+    asked_at(&h, 4, 21).await;
+    h.pump_until(|app| {
+        app.completion_popup()
+            .is_some_and(|p| p.anchor_offset == 21 && p.prefix.is_empty())
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_open_popup_follows_a_note_path_in_standard() {
+    the_open_popup_follows_a_note_path(EditorMode::Standard).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_open_popup_follows_a_note_path_in_vim_insert() {
+    the_open_popup_follows_a_note_path(EditorMode::Vim).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slash_walks_a_note_path_in_standard() {
+    a_slash_walks_a_note_path(EditorMode::Standard).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slash_walks_a_note_path_in_vim_insert() {
+    a_slash_walks_a_note_path(EditorMode::Vim).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_dot_after_a_table_asks_with_nothing_typed() {
     let src = "__sql__\n\n```db-postgres alias=q\nSELECT users\n```\n";

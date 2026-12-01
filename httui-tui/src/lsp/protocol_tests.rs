@@ -17,6 +17,7 @@ fn initialize_announces_every_httui_token_kind_the_server_knows() {
         "httui.alias",
         "httui.env_var",
         "httui.ref_path",
+        "httui.note",
         "httui.http_method",
         "httui.http_header_name",
         "httui.http_header_value",

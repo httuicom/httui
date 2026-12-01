@@ -22,3 +22,7 @@ pub mod http;
 pub mod refs;
 pub mod search;
 pub mod shell;
+pub mod xref;
+
+/// A run asked for before the main loop wired its event sender.
+pub(crate) const NO_EVENT_SENDER: &str = "internal: no event sender wired (spawn aborted)";

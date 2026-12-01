@@ -15,11 +15,14 @@ const VARIABLE: u32 = 6;
 const CLASS: u32 = 7;
 const MODULE: u32 = 9;
 const KEYWORD: u32 = 14;
+const FILE: u32 = 17;
+const FOLDER: u32 = 19;
 const CONSTANT: u32 = 21;
 
 /// Popup category of an LSP `CompletionItemKind`. Tables come as
 /// classes, columns and ref fields as fields, schemas as modules,
-/// aliases as variables and environment variables as constants.
+/// aliases as variables, environment variables as constants, and the
+/// vault's folders and notes of a ref's note path as folders and files.
 pub fn kind_of(kind: Option<u32>) -> CompletionKind {
     match kind {
         Some(KEYWORD) => CompletionKind::Keyword,
@@ -28,6 +31,8 @@ pub fn kind_of(kind: Option<u32>) -> CompletionKind {
         Some(FIELD) => CompletionKind::Column,
         Some(MODULE) => CompletionKind::Schema,
         Some(VARIABLE | CONSTANT) => CompletionKind::Reference,
+        Some(FOLDER) => CompletionKind::Folder,
+        Some(FILE) => CompletionKind::Note,
         _ => CompletionKind::Text,
     }
 }
@@ -122,6 +127,8 @@ mod tests {
             (Some(MODULE), CompletionKind::Schema),
             (Some(VARIABLE), CompletionKind::Reference),
             (Some(CONSTANT), CompletionKind::Reference),
+            (Some(FOLDER), CompletionKind::Folder),
+            (Some(FILE), CompletionKind::Note),
             (Some(1), CompletionKind::Text),
             (None, CompletionKind::Text),
         ];
@@ -129,6 +136,8 @@ mod tests {
             assert_eq!(kind_of(kind), want, "{kind:?}");
         }
         assert_eq!(CompletionKind::Schema.label(), "schema");
+        assert_eq!(CompletionKind::Folder.label(), "folder");
+        assert_eq!(CompletionKind::Note.label(), "note");
         assert_eq!(CompletionKind::Text.label(), "text");
     }
 

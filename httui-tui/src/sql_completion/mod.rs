@@ -38,6 +38,10 @@ pub enum CompletionKind {
     /// A block alias, an environment variable or a ref path segment.
     Reference,
     Schema,
+    /// A vault folder or note on the way to a ref into another note; its
+    /// text ends in `/` to keep the path going.
+    Folder,
+    Note,
     /// A server item of a kind the popup has no category for.
     Text,
 }
@@ -51,6 +55,8 @@ impl CompletionKind {
             CompletionKind::Column => "column",
             CompletionKind::Reference => "ref",
             CompletionKind::Schema => "schema",
+            CompletionKind::Folder => "folder",
+            CompletionKind::Note => "note",
             CompletionKind::Text => "text",
         }
     }

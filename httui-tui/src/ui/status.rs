@@ -384,6 +384,11 @@ fn field_label(field: &crate::app::EditField) -> &'static str {
 pub(crate) fn running_chip_label(app: &App) -> Option<String> {
     let rq = app.running_query.as_ref()?;
     let elapsed = rq.started_at.elapsed().as_secs_f32();
+    // A dependency in another note: its segment index means nothing in
+    // the focused document, so name it by alias.
+    if let Some(crate::app::RunStep::Foreign { alias, .. }) = app.run_chain.first() {
+        return Some(format!("▶ {alias} · {elapsed:.1}s"));
+    }
     let kind = app
         .document()
         .and_then(|d| d.segments().get(rq.segment_idx))

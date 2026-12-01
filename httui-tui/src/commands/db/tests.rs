@@ -183,10 +183,8 @@ fn resolve_block_refs_replaces_refs_with_question_marks() {
     let blocks = block_indices(&doc);
     set_cache(&mut doc, blocks[0], serde_json::json!({ "id": 7 }));
     let (sql, binds) = resolve_block_refs(
-        doc.segments(),
-        blocks[1],
+        &RefScope::local(doc.segments(), blocks[1], &empty_env()),
         "SELECT * FROM users WHERE id = {{upstream.response.id}}",
-        &empty_env(),
     )
     .expect("resolves");
     assert_eq!(sql, "SELECT * FROM users WHERE id = ?");
@@ -200,10 +198,8 @@ fn resolve_block_refs_keeps_non_ascii_sql_intact() {
     let blocks = block_indices(&doc);
     set_cache(&mut doc, blocks[0], serde_json::json!({ "id": 7 }));
     let (sql, binds) = resolve_block_refs(
-        doc.segments(),
-        blocks[1],
+        &RefScope::local(doc.segments(), blocks[1], &empty_env()),
         "SELECT 'São Paulo', 'ação' WHERE id = {{upstream.response.id}} -- ç {{ unclosed",
-        &empty_env(),
     )
     .expect("resolves");
     assert_eq!(
@@ -246,10 +242,8 @@ fn resolve_block_refs_blocks_sql_injection_via_string_value() {
     let payload = "7'; DROP TABLE users; --";
     set_cache(&mut doc, blocks[0], serde_json::json!({ "id": payload }));
     let (sql, binds) = resolve_block_refs(
-        doc.segments(),
-        blocks[1],
+        &RefScope::local(doc.segments(), blocks[1], &empty_env()),
         "SELECT * FROM users WHERE id = {{evil.response.id}}",
-        &empty_env(),
     )
     .expect("resolves");
     assert_eq!(sql, "SELECT * FROM users WHERE id = ?");
@@ -273,10 +267,8 @@ fn resolve_block_refs_emits_one_bind_per_placeholder_in_order() {
         serde_json::json!({ "a": 1, "b": "two", "c": true }),
     );
     let (sql, binds) = resolve_block_refs(
-        doc.segments(),
-        blocks[1],
+        &RefScope::local(doc.segments(), blocks[1], &empty_env()),
         "SELECT {{src.response.a}}, {{src.response.b}}, {{src.response.c}}",
-        &empty_env(),
     )
     .expect("resolves");
     assert_eq!(sql, "SELECT ?, ?, ?");
@@ -303,10 +295,8 @@ fn resolve_block_refs_preserves_value_types() {
         serde_json::json!({ "n": 42, "f": false, "z": serde_json::Value::Null }),
     );
     let (_, binds) = resolve_block_refs(
-        doc.segments(),
-        blocks[1],
+        &RefScope::local(doc.segments(), blocks[1], &empty_env()),
         "SELECT {{src.response.n}}, {{src.response.f}}, {{src.response.z}}",
-        &empty_env(),
     )
     .expect("resolves");
     assert!(binds[0].is_number(), "number type lost: {:?}", binds[0]);
@@ -321,8 +311,11 @@ fn resolve_block_refs_env_var_becomes_string_bind() {
     let md = "```db-postgres alias=q\nSELECT 1\n```\n";
     let doc = make_doc(md);
     let blocks = block_indices(&doc);
-    let (sql, binds) = resolve_block_refs(doc.segments(), blocks[0], "SELECT {{API_TOKEN}}", &env)
-        .expect("resolves");
+    let (sql, binds) = resolve_block_refs(
+        &RefScope::local(doc.segments(), blocks[0], &env),
+        "SELECT {{API_TOKEN}}",
+    )
+    .expect("resolves");
     assert_eq!(sql, "SELECT ?");
     assert_eq!(binds, vec![serde_json::json!("abc-123")]);
 }
@@ -341,10 +334,8 @@ fn resolve_block_refs_rejects_array_or_object_value() {
         serde_json::json!({ "items": [1, 2, 3] }),
     );
     let err = resolve_block_refs(
-        doc.segments(),
-        blocks[1],
+        &RefScope::local(doc.segments(), blocks[1], &empty_env()),
         "SELECT * FROM x WHERE y = {{src.response.items}}",
-        &empty_env(),
     )
     .expect_err("array values can't bind");
     assert!(err.contains("non-scalar"), "got: {err}");
@@ -356,10 +347,8 @@ fn resolve_block_refs_unknown_alias_errors() {
     let doc = make_doc(md);
     let blocks = block_indices(&doc);
     let err = resolve_block_refs(
-        doc.segments(),
-        blocks[0],
+        &RefScope::local(doc.segments(), blocks[0], &empty_env()),
         "SELECT * FROM x WHERE y = {{ghost.response.id}}",
-        &empty_env(),
     )
     .expect_err("ghost alias has no upstream block");
     assert!(err.contains("ghost"), "got: {err}");
@@ -375,8 +364,11 @@ fn resolve_block_refs_block_alias_wins_over_env_var_with_same_name() {
     let blocks = block_indices(&doc);
     set_cache(&mut doc, blocks[0], serde_json::json!("from-block"));
     let env = env_map(&[("token", "from-env")]);
-    let (sql, binds) =
-        resolve_block_refs(doc.segments(), blocks[1], "SELECT {{token}}", &env).expect("resolves");
+    let (sql, binds) = resolve_block_refs(
+        &RefScope::local(doc.segments(), blocks[1], &env),
+        "SELECT {{token}}",
+    )
+    .expect("resolves");
     assert_eq!(sql, "SELECT ?");
     assert_eq!(binds, vec![serde_json::json!("from-block")]);
 }
@@ -387,10 +379,8 @@ fn resolve_block_refs_preserves_query_when_no_refs_present() {
     let doc = make_doc(md);
     let blocks = block_indices(&doc);
     let (sql, binds) = resolve_block_refs(
-        doc.segments(),
-        blocks[0],
+        &RefScope::local(doc.segments(), blocks[0], &empty_env()),
         "SELECT 1 FROM users LIMIT 10",
-        &empty_env(),
     )
     .expect("resolves");
     assert_eq!(sql, "SELECT 1 FROM users LIMIT 10");
@@ -421,10 +411,8 @@ fn db_shim_legacy_response_col_resolves_first_row_first_result() {
         ),])),
     );
     let (sql, binds) = resolve_block_refs(
-        doc.segments(),
-        blocks[1],
+        &RefScope::local(doc.segments(), blocks[1], &empty_env()),
         "SELECT * FROM users WHERE id = {{src.response.id}}",
-        &empty_env(),
     )
     .expect("resolves");
     assert_eq!(sql, "SELECT * FROM users WHERE id = ?");
@@ -444,10 +432,8 @@ fn db_shim_explicit_path_walks_results_array() {
         ),])),
     );
     let (_, binds) = resolve_block_refs(
-        doc.segments(),
-        blocks[1],
+        &RefScope::local(doc.segments(), blocks[1], &empty_env()),
         "SELECT {{src.response.0.rows.1.id}}",
-        &empty_env(),
     )
     .expect("resolves");
     assert_eq!(binds, vec![serde_json::json!(8)]);
@@ -472,10 +458,8 @@ fn db_shim_numeric_shortcut_targets_second_result_set() {
         ])),
     );
     let (_, binds) = resolve_block_refs(
-        doc.segments(),
-        blocks[1],
+        &RefScope::local(doc.segments(), blocks[1], &empty_env()),
         "SELECT {{src.response.2.rows.0.y}}",
-        &empty_env(),
     )
     .expect("resolves");
     assert_eq!(binds, vec![serde_json::json!(99)]);
@@ -494,10 +478,8 @@ fn db_shim_passthrough_stats_returns_elapsed_ms() {
         ),])),
     );
     let (_, binds) = resolve_block_refs(
-        doc.segments(),
-        blocks[1],
+        &RefScope::local(doc.segments(), blocks[1], &empty_env()),
         "SELECT {{src.response.stats.elapsed_ms}}",
-        &empty_env(),
     )
     .expect("resolves");
     assert_eq!(binds, vec![serde_json::json!(12)]);
@@ -519,10 +501,8 @@ fn db_shim_mutation_rows_affected_via_explicit_path() {
         ])),
     );
     let (_, binds) = resolve_block_refs(
-        doc.segments(),
-        blocks[1],
+        &RefScope::local(doc.segments(), blocks[1], &empty_env()),
         "SELECT {{src.response.0.rows_affected}}",
-        &empty_env(),
     )
     .expect("resolves");
     assert_eq!(binds, vec![serde_json::json!(7)]);
@@ -543,10 +523,8 @@ fn db_shim_legacy_against_mutation_errors_clearly() {
         ])),
     );
     let err = resolve_block_refs(
-        doc.segments(),
-        blocks[1],
+        &RefScope::local(doc.segments(), blocks[1], &empty_env()),
         "SELECT {{src.response.id}}",
-        &empty_env(),
     )
     .expect_err("mutation has no rows");
     assert!(
@@ -568,10 +546,8 @@ fn db_shim_out_of_bounds_result_index_errors() {
         ),])),
     );
     let err = resolve_block_refs(
-        doc.segments(),
-        blocks[1],
+        &RefScope::local(doc.segments(), blocks[1], &empty_env()),
         "SELECT {{src.response.5.rows.0.id}}",
-        &empty_env(),
     )
     .expect_err("only 1 result, idx 5 out of bounds");
     assert!(err.contains("out of bounds"), "got: {err}");
@@ -587,10 +563,8 @@ fn db_shim_skipped_when_cached_lacks_results_array() {
     let blocks = block_indices(&doc);
     set_cache(&mut doc, blocks[0], serde_json::json!({ "id": 42 }));
     let (_, binds) = resolve_block_refs(
-        doc.segments(),
-        blocks[1],
+        &RefScope::local(doc.segments(), blocks[1], &empty_env()),
         "SELECT {{src.response.id}}",
-        &empty_env(),
     )
     .expect("resolves via legacy dot-nav");
     assert_eq!(binds, vec![serde_json::json!(42)]);

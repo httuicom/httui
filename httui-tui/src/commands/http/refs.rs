@@ -2,32 +2,30 @@
 //! from `resolve_one_ref` (same source the SQL path uses); env vars
 //! resolve as plain strings.
 
-use crate::buffer::Segment;
 use crate::commands::db::resolve_one_ref;
+use crate::commands::xref::RefScope;
 
 /// Walk the HTTP block's params object and replace every
 /// `{{...}}` placeholder in URL / headers / params / body with its
 /// resolved text value.
-pub fn resolve_in_http_params(
+pub(crate) fn resolve_in_http_params(
     params: &mut serde_json::Value,
-    segments: &[Segment],
-    current_segment: usize,
-    env_vars: &std::collections::HashMap<String, String>,
+    scope: &RefScope<'_>,
 ) -> Result<(), String> {
     if let Some(s) = params.get("url").and_then(|v| v.as_str()).map(String::from) {
-        let resolved = resolve_text_refs(&s, segments, current_segment, env_vars)?;
+        let resolved = resolve_text_refs(&s, scope)?;
         if let Some(slot) = params.get_mut("url") {
             *slot = serde_json::Value::String(resolved);
         }
     }
     if let Some(arr) = params.get_mut("headers").and_then(|v| v.as_array_mut()) {
         for h in arr.iter_mut() {
-            resolve_kv_in_place(h, segments, current_segment, env_vars)?;
+            resolve_kv_in_place(h, scope)?;
         }
     }
     if let Some(arr) = params.get_mut("params").and_then(|v| v.as_array_mut()) {
         for p in arr.iter_mut() {
-            resolve_kv_in_place(p, segments, current_segment, env_vars)?;
+            resolve_kv_in_place(p, scope)?;
         }
     }
     if let Some(s) = params
@@ -35,7 +33,7 @@ pub fn resolve_in_http_params(
         .and_then(|v| v.as_str())
         .map(String::from)
     {
-        let resolved = resolve_text_refs(&s, segments, current_segment, env_vars)?;
+        let resolved = resolve_text_refs(&s, scope)?;
         if let Some(slot) = params.get_mut("body") {
             *slot = serde_json::Value::String(resolved);
         }
@@ -43,15 +41,10 @@ pub fn resolve_in_http_params(
     Ok(())
 }
 
-fn resolve_kv_in_place(
-    obj: &mut serde_json::Value,
-    segments: &[Segment],
-    current_segment: usize,
-    env_vars: &std::collections::HashMap<String, String>,
-) -> Result<(), String> {
+fn resolve_kv_in_place(obj: &mut serde_json::Value, scope: &RefScope<'_>) -> Result<(), String> {
     for field in ["key", "value"] {
         if let Some(s) = obj.get(field).and_then(|v| v.as_str()).map(String::from) {
-            let resolved = resolve_text_refs(&s, segments, current_segment, env_vars)?;
+            let resolved = resolve_text_refs(&s, scope)?;
             if let Some(slot) = obj.get_mut(field) {
                 *slot = serde_json::Value::String(resolved);
             }
@@ -64,12 +57,7 @@ fn resolve_kv_in_place(
 /// value as plain text. Strings unquote; other JSON values use
 /// their JSON form. Used by HTTP for URL / header / param / body
 /// substitution (DB uses `?`-bind placeholders instead).
-pub(crate) fn resolve_text_refs(
-    text: &str,
-    segments: &[Segment],
-    current_segment: usize,
-    env_vars: &std::collections::HashMap<String, String>,
-) -> Result<String, String> {
+pub(crate) fn resolve_text_refs(text: &str, scope: &RefScope<'_>) -> Result<String, String> {
     let mut out = String::with_capacity(text.len());
     let bytes = text.as_bytes();
     let mut i = 0usize;
@@ -86,7 +74,7 @@ pub(crate) fn resolve_text_refs(
             let inner = std::str::from_utf8(&bytes[i + 2..close])
                 .map_err(|_| "invalid utf-8 inside reference".to_string())?
                 .trim();
-            let value = resolve_one_ref(segments, current_segment, inner, env_vars)?;
+            let value = resolve_one_ref(scope, inner)?;
             let s = match value {
                 serde_json::Value::String(s) => s,
                 other => other.to_string(),
@@ -108,6 +96,7 @@ fn find_close(bytes: &[u8]) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::buffer::Segment;
     use std::collections::HashMap;
 
     fn empty_segs() -> Vec<Segment> {
@@ -125,7 +114,11 @@ mod tests {
     fn resolve_text_refs_substitutes_env_vars() {
         let segs = empty_segs();
         let env = env(&[("TOKEN", "abc123"), ("HOST", "api.x.com")]);
-        let out = resolve_text_refs("https://{{HOST}}/v1?t={{TOKEN}}", &segs, 0, &env).unwrap();
+        let out = resolve_text_refs(
+            "https://{{HOST}}/v1?t={{TOKEN}}",
+            &RefScope::local(&segs, 0, &env),
+        )
+        .unwrap();
         assert_eq!(out, "https://api.x.com/v1?t=abc123");
     }
 
@@ -133,7 +126,7 @@ mod tests {
     fn resolve_text_refs_passes_through_text_without_refs() {
         let segs = empty_segs();
         let env = env(&[]);
-        let out = resolve_text_refs("plain text", &segs, 0, &env).unwrap();
+        let out = resolve_text_refs("plain text", &RefScope::local(&segs, 0, &env)).unwrap();
         assert_eq!(out, "plain text");
     }
 
@@ -141,7 +134,7 @@ mod tests {
     fn resolve_text_refs_keeps_unmatched_open_brace() {
         let segs = empty_segs();
         let env = env(&[]);
-        let out = resolve_text_refs("oops {{ nope", &segs, 0, &env).unwrap();
+        let out = resolve_text_refs("oops {{ nope", &RefScope::local(&segs, 0, &env)).unwrap();
         assert!(out.contains("{ nope"), "got: {out}");
     }
 
@@ -149,7 +142,7 @@ mod tests {
     fn resolve_text_refs_errors_on_missing_env_var() {
         let segs = empty_segs();
         let env = env(&[]);
-        let err = resolve_text_refs("{{MISSING}}", &segs, 0, &env).unwrap_err();
+        let err = resolve_text_refs("{{MISSING}}", &RefScope::local(&segs, 0, &env)).unwrap_err();
         assert!(
             err.contains("MISSING") || err.to_lowercase().contains("missing"),
             "got: {err}"
@@ -171,7 +164,7 @@ mod tests {
             ],
             "body": "{\"t\":\"{{TOKEN}}\"}"
         });
-        resolve_in_http_params(&mut params, &segs, 0, &env).unwrap();
+        resolve_in_http_params(&mut params, &RefScope::local(&segs, 0, &env)).unwrap();
         assert_eq!(
             params.get("url").and_then(|v| v.as_str()),
             Some("https://api.x.com?key=secret")

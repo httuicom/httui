@@ -24,6 +24,8 @@ pub(crate) fn token_style(token_type: &str, modifiers: &[String], text: &str) ->
             fg(palette::syntax_variable()).add_modifier(Modifier::BOLD)
         }
         "property" | "httui.ref_path" | "httui.http_header_name" => fg(palette::syntax_property()),
+        // The note a cross-note ref reads from, underlined like a link.
+        "httui.note" => fg(palette::syntax_string()).add_modifier(Modifier::UNDERLINED),
         "type" | "namespace" => fg(palette::syntax_type()),
         "parameter" | "httui.fence_info" => fg(palette::secondary()),
         "operator" | "punctuation" | "delimiter" => fg(palette::muted()),
@@ -96,6 +98,15 @@ mod tests {
             Style::default()
         );
         assert_eq!(token_style("", &[], "t"), Style::default());
+    }
+
+    #[test]
+    fn a_cross_note_path_reads_as_a_link() {
+        let note = token_style("httui.note", &[], "notes/api/auth.md");
+        assert_eq!(note.fg, Some(palette::syntax_string()));
+        assert!(note.add_modifier.contains(Modifier::UNDERLINED));
+        let missing = token_style("httui.note", &mods(&["unresolved"]), "gone.md");
+        assert_eq!(missing.fg, Some(palette::error()));
     }
 
     #[test]

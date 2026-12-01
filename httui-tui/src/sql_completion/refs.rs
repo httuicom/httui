@@ -2,7 +2,7 @@
 /// `detect_ref_context` finds when the cursor sits between an opener
 /// and the matching `}}`. Completion then offers refs only (refs and
 /// SQL keywords don't mix). A segment is what follows the opener or
-/// the last `.` of the path.
+/// the last `.` of the path — or `/`, in a note path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RefDetect {
     /// Where the *prefix* word starts in the body (column on the
@@ -10,9 +10,9 @@ pub struct RefDetect {
     /// how many characters to backspace before splicing the chosen
     /// label.
     pub anchor_offset: usize,
-    /// What the user has typed since the last `{{` or `.` — the
-    /// item the popup will filter on. Empty when the cursor sits
-    /// right after `{{` or `.`.
+    /// What the user has typed since the last `{{`, `.` or note-path
+    /// `/` — the item the popup will filter on. Empty when the cursor
+    /// sits right after one of them.
     pub prefix: String,
 }
 
@@ -37,12 +37,7 @@ pub fn detect_ref_context(body: &str, line: usize, cursor_offset: usize) -> Opti
         return None;
     }
 
-    // The current segment is everything since the last `.`, or the
-    // whole `after_open` when there's no dot yet.
-    let prefix = match after_open.rfind('.') {
-        Some(dot_idx) => after_open[dot_idx + 1..].to_string(),
-        None => after_open.to_string(),
-    };
+    let prefix = ref_segment(after_open).to_string();
 
     let anchor_offset = cursor_offset.saturating_sub(prefix.chars().count());
     Some(RefDetect {
@@ -51,9 +46,38 @@ pub fn detect_ref_context(body: &str, line: usize, cursor_offset: usize) -> Opti
     })
 }
 
+/// The segment of a ref body being typed. A path step follows a `.`;
+/// in a note path (`{{notes/api/auth.md/login.…}}`) a `/` starts a step
+/// too, and the dots of a file name don't.
+fn ref_segment(body: &str) -> &str {
+    if let Some(at) = body.rfind(".md/") {
+        return ref_segment(&body[at + 4..]);
+    }
+    let cut = if body.contains('/') { '/' } else { '.' };
+    body.rfind(cut).map_or(body, |at| &body[at + 1..])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_note_path_completes_by_its_own_steps() {
+        let prefix = |head: &str| {
+            let col = head.chars().count();
+            let got = detect_ref_context(head, 0, col).unwrap();
+            assert_eq!(got.anchor_offset, col - got.prefix.chars().count());
+            got.prefix
+        };
+        assert_eq!(prefix("GET {{notes/ap"), "ap");
+        assert_eq!(prefix("GET {{notes/api/auth.m"), "auth.m");
+        assert_eq!(prefix("GET {{notes/api/auth.md/"), "");
+        assert_eq!(prefix("GET {{notes/api/auth.md/lo"), "lo");
+        assert_eq!(prefix("GET {{notes/api/auth.md/login."), "");
+        assert_eq!(prefix("GET {{notes/api/auth.md/login.response.bo"), "bo");
+        assert_eq!(prefix("GET {{auth.md/login.st"), "st");
+        assert_eq!(prefix("GET {{req.response.md"), "md");
+    }
 
     #[test]
     fn detect_ref_context_returns_none_when_no_open_brace() {

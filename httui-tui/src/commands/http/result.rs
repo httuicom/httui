@@ -3,8 +3,8 @@
 //! pull canonical metadata (alias/method/url/size) off the
 //! in-document block, and persist a metadata-only history row.
 
-use crate::app::App;
-use crate::buffer::Segment;
+use crate::app::{App, HttpRunCacheMeta};
+use crate::buffer::block::BlockNode;
 use httui_core::executor::http::types::HttpResponse;
 
 /// Best-effort lookup of the active tab's document path, formatted
@@ -20,28 +20,14 @@ pub(super) fn active_file_path_string(app: &App) -> Option<String> {
     )
 }
 
-/// Pull `(alias, method, url+query, request_size)` out of the
-/// block at `segment_idx`. Returns `None` when there's no doc /
-/// no block / wrong type. URL is rebuilt from
-/// `url + ?key=value&...` so the canonical form stays stable
-/// regardless of whether the source used inline or
+/// Pull `(url+query, request_size)` out of an HTTP block for its history
+/// row. URL is rebuilt from `url + ?key=value&...` so the canonical form
+/// stays stable regardless of whether the source used inline or
 /// continuation-line query syntax.
 ///
 /// `request_size` is a coarse approximation of bytes sent on the
 /// wire: serialized request line + headers + body separator + body.
-pub(super) fn snapshot_block_meta(
-    app: &App,
-    segment_idx: usize,
-) -> Option<(Option<String>, String, String, Option<i64>)> {
-    let doc = app.document()?;
-    let block = match doc.segments().get(segment_idx)? {
-        Segment::Block(b) => b,
-        _ => return None,
-    };
-    if !block.is_http() {
-        return None;
-    }
-    let alias = block.alias.clone();
+pub(super) fn request_meta(block: &BlockNode) -> (String, Option<i64>) {
     let method = block
         .params
         .get("method")
@@ -101,7 +87,7 @@ pub(super) fn snapshot_block_meta(
         size += body.len();
     }
 
-    Some((alias, method, canonical, Some(size as i64)))
+    (canonical, Some(size as i64))
 }
 
 /// Spawn the SQLite insert in the background. We don't `await` here
@@ -111,16 +97,17 @@ pub(super) fn snapshot_block_meta(
 /// errors (history is best-effort by design).
 pub(super) fn record_history_async(
     app: &App,
-    file_path: Option<String>,
-    block_alias: Option<String>,
-    method: String,
-    url_canonical: String,
-    request_size: Option<i64>,
-    outcome: Result<HttpResponse, String>,
+    meta: &HttpRunCacheMeta,
+    outcome: &Result<HttpResponse, String>,
 ) {
-    let (Some(file_path), Some(block_alias)) = (file_path, block_alias) else {
+    let (Some(file_path), Some(block_alias)) = (meta.file_path.clone(), meta.alias.clone()) else {
         return; // in-memory doc or anonymous block — no history key.
     };
+    let (method, url_canonical, request_size) = (
+        meta.method.clone(),
+        meta.url_canonical.clone(),
+        meta.request_size,
+    );
     let pool = app.pool_manager.app_pool().clone();
     let entry = match outcome {
         Ok(response) => httui_core::block_history::InsertEntry {

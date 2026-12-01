@@ -173,9 +173,10 @@ pub struct App {
     /// the editor (auto-opens) or re-open the picker on top
     /// (chord-driven flow). Cleared in the same close handler.
     pub resume_vault_picker: bool,
-    /// Auto-exec queue (deepest deps first, target last). Drained by
-    /// `commands::refs::on_block_complete` as each link finishes.
-    pub run_chain: Vec<usize>,
+    /// Auto-exec queue (deepest deps first, target last), dependencies
+    /// in other notes included. Drained by `commands::refs` as each
+    /// link finishes.
+    pub run_chain: Vec<RunStep>,
     /// Commit-message template from `user.toml [ui].git_commit_template`.
     /// Empty → built-in default. Placeholders: `{{notes}}`,
     /// `{{count}}`, `{{date}}`.

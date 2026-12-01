@@ -28,6 +28,7 @@ pub const TOKEN_TYPES: &[&str] = &[
     "httui.alias",
     "httui.env_var",
     "httui.ref_path",
+    "httui.note",
     "httui.http_method",
     "httui.http_header_name",
     "httui.http_header_value",

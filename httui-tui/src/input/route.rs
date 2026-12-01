@@ -151,11 +151,15 @@ pub(crate) fn finish_standard(app: &mut App, action: crate::input::action::Actio
     }
     // Mirror the vim dispatcher's post-action refresh so SQL/ref
     // completion works in standard mode too. The popup engine itself
-    // is profile-agnostic.
+    // is profile-agnostic. `/` types itself in a block, where it walks
+    // a ref's note path.
     if !in_form
         && matches!(
             action_for_refresh,
-            Action::InsertChar(_) | Action::DeleteBackward | Action::DeleteForward
+            Action::InsertChar(_)
+                | Action::DeleteBackward
+                | Action::DeleteForward
+                | Action::SlashKey
         )
     {
         crate::input::apply::completion::refresh_completion_popup(app);

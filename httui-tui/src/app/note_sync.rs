@@ -29,9 +29,9 @@ pub struct ShownDoc {
 }
 
 /// One open copy of a note.
-struct OpenCopy<'a> {
-    document: &'a mut Option<Document>,
-    path: Option<&'a Path>,
+pub(super) struct OpenCopy<'a> {
+    pub(super) document: &'a mut Option<Document>,
+    pub(super) path: Option<&'a Path>,
     viewport_top: &'a mut u16,
     viewport_height: u16,
     /// On screen: a pane's own document in the active tab.
@@ -279,7 +279,7 @@ impl Loader {
 
 /// Visit every open copy: each pane's own document, then the ones
 /// parked in its inactive BLOCKS tabs.
-fn for_each_copy(tabs: &mut super::TabBar, f: &mut impl FnMut(OpenCopy<'_>)) {
+pub(super) fn for_each_copy(tabs: &mut super::TabBar, f: &mut impl FnMut(OpenCopy<'_>)) {
     let active = tabs.active;
     for (idx, tab) in tabs.tabs.iter_mut().enumerate() {
         for_each_leaf(&mut tab.root, &mut |pane| {

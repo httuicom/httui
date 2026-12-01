@@ -43,18 +43,34 @@ pub struct RunningQuery {
     pub doc_key: Option<std::path::PathBuf>,
 }
 
-/// Snapshot of everything needed to write a `block_results` row for an
-/// HTTP run that's in flight: where to key it, the alias to attach,
-/// and the canonical inputs that produce the hash.
-#[derive(Clone)]
+/// Snapshot of everything needed to store an HTTP run that's in flight:
+/// where to key it (`None` for a buffer never saved), the alias to
+/// attach, the canonical inputs that produce the hash, and what its
+/// history row shows.
+#[derive(Debug, Clone)]
 pub struct HttpRunCacheMeta {
-    pub file_path: String,
+    pub file_path: Option<String>,
     pub alias: Option<String>,
     pub method: String,
     pub url: String,
     pub params: Vec<(String, String)>,
     pub headers: Vec<(String, String)>,
     pub body: String,
+    pub url_canonical: String,
+    pub request_size: Option<i64>,
+}
+
+/// One link of the auto-exec chain (`App::run_chain`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RunStep {
+    /// A block of the focused document, by segment.
+    Local(usize),
+    /// An aliased block of another note (vault-relative), run headless
+    /// and stored under that note.
+    Foreign {
+        note: std::path::PathBuf,
+        alias: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy)]
