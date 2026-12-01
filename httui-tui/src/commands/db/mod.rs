@@ -2,8 +2,8 @@
 //!
 //! Pulled out of `vim::dispatch` so the vim layer stops growing
 //! database-specific logic. Today this module owns:
-//! - SQL query classification helpers (`is_cacheable_query`,
-//!   `is_writing_query`, `is_unscoped_destructive`)
+//! - SQL query classification helpers (`is_writing_query`,
+//!   `is_unscoped_destructive`)
 //! - Cache key derivation (`compute_db_cache_hash`) and async save
 //! - Connection slug → UUID resolver (`resolve_connection_id_sync`)
 //! - Ref / bind resolution (`resolve_block_refs` and friends)

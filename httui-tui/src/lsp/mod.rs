@@ -49,6 +49,8 @@ mod blocks_tests;
 #[cfg(all(test, unix))]
 mod completion_flow_tests;
 #[cfg(all(test, unix))]
+mod db_persist_flow_tests;
+#[cfg(all(test, unix))]
 mod fake_server;
 #[cfg(all(test, unix))]
 mod harness;

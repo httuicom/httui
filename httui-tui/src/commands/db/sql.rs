@@ -24,7 +24,7 @@ pub fn strip_leading_sql_comments(query: &str) -> &str {
 
 /// The `;`-separated statements of a block, as the executor runs them.
 /// The classifiers below judge EVERY statement: `SELECT 1; DELETE …`
-/// is a write, needs the confirm, and must never be served from cache.
+/// is a write and needs the confirm.
 fn statements(query: &str) -> Vec<String> {
     let stmts = httui_core::db::sql_scanner::split_statements(query);
     if stmts.is_empty() {
@@ -32,13 +32,6 @@ fn statements(query: &str) -> Vec<String> {
     } else {
         stmts
     }
-}
-
-/// Read-only statements cache (SELECT/EXPLAIN/WITH/SHOW/PRAGMA/DESC);
-/// a block with any other statement (UPDATE/DELETE/INSERT/DDL) bypasses
-/// the cache.
-pub fn is_cacheable_query(query: &str) -> bool {
-    statements(query).iter().all(|s| stmt_is_cacheable(s))
 }
 
 /// Read-only gate uses this — strict allowlist, true when any statement
@@ -71,15 +64,6 @@ pub fn writing_statement_verb(query: &str) -> Option<String> {
             .take_while(|c| c.is_ascii_alphabetic())
             .collect::<String>()
             .to_ascii_uppercase(),
-    )
-}
-
-fn stmt_is_cacheable(query: &str) -> bool {
-    let s = strip_leading_sql_comments(query);
-    let first_word: String = s.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
-    matches!(
-        first_word.to_ascii_uppercase().as_str(),
-        "SELECT" | "WITH" | "EXPLAIN" | "SHOW" | "PRAGMA" | "DESC" | "DESCRIBE"
     )
 }
 
@@ -193,5 +177,20 @@ pub fn save_db_cache_async(
         )
         .await
         .is_ok()
+    })
+}
+
+/// Fire-and-forget upsert of the inferred shape of `value` for `alias`,
+/// without a `block_results` row. Resolves to whether it landed.
+pub fn save_db_shape_async(
+    pool: sqlx::SqlitePool,
+    file_path: String,
+    alias: String,
+    value: serde_json::Value,
+) -> tokio::task::JoinHandle<bool> {
+    tokio::spawn(async move {
+        httui_core::block_schema::upsert_block_schema(&pool, &file_path, &alias, &value)
+            .await
+            .is_ok()
     })
 }

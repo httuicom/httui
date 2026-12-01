@@ -23,10 +23,9 @@ pub fn handle_db_block_result(
     kind: crate::event::DbBlockResultKind,
     outcome: Result<httui_core::executor::db::types::DbResponse, String>,
 ) {
-    // Cache key was stored on the running-query handle when
-    // `apply_run_block` decided this was a cacheable read. Take it
-    // *before* clearing the slot so the success branch below can
-    // write back without re-deriving the hash.
+    // Cache key was stored on the running-query handle when the run
+    // started. Take it *before* clearing the slot so the success branch
+    // below can write back without re-deriving the hash.
     let (cache_key, doc_key) = match app.running_query.take() {
         Some(q) => (q.cache_key, q.doc_key),
         None => (None, None),
@@ -70,18 +69,22 @@ pub fn handle_db_block_result(
                 // query and re-runs; we don't want to serve the old
                 // error). Mirrors desktop behavior.
                 if !first_was_error {
-                    if let (Some((file_path, hash)), Some(value)) = (cache_key, value) {
-                        let alias = history_meta.as_ref().map(|m| m.block_alias.clone());
-                        let saved = save_db_cache_async(
-                            app.pool_manager.app_pool().clone(),
-                            file_path,
-                            hash,
-                            alias,
-                            value,
-                            response.stats.elapsed_ms,
-                            &response.results,
-                        );
-                        crate::lsp::refresh_after(saved, app.lsp.refresh_handle());
+                    let alias = history_meta.as_ref().map(|m| m.block_alias.clone());
+                    match (cache_key, value) {
+                        (Some((file_path, hash)), Some(value)) => {
+                            let saved = save_db_cache_async(
+                                app.pool_manager.app_pool().clone(),
+                                file_path,
+                                hash,
+                                alias,
+                                value,
+                                response.stats.elapsed_ms,
+                                &response.results,
+                            );
+                            crate::lsp::refresh_after(saved, app.lsp.refresh_handle());
+                        }
+                        (None, Some(value)) => save_shape(app, doc_key.as_deref(), alias, &value),
+                        _ => {}
                     }
                 }
                 // Record run history (metadata only — never the
@@ -229,6 +232,13 @@ pub fn handle_db_block_result(
                     let msg = summarize_db_response(&response);
                     app.set_status(StatusKind::Error, format!("explain: {msg}"));
                 } else {
+                    let merged = app
+                        .run_target_document_mut(doc_key.as_deref())
+                        .and_then(|d| d.block_at(segment_idx))
+                        .and_then(|b| Some((b.alias.clone(), b.cached_result.clone()?)));
+                    if let Some((alias, value)) = merged {
+                        save_shape(app, doc_key.as_deref(), alias, &value);
+                    }
                     // Auto-switch to the Plan tab so the user sees the
                     // result without an extra `gt`-cycle through tabs.
                     if let Some(id) = block_id {
@@ -375,6 +385,26 @@ pub(crate) fn load_more_db_block(app: &mut App, segment_idx: usize) -> Result<()
         None,
     );
     Ok(())
+}
+
+/// A result that gets no row (EXPLAIN, a session override) still
+/// records its inferred shape, so the language server types refs to it.
+fn save_shape(
+    app: &App,
+    doc_key: Option<&std::path::Path>,
+    alias: Option<String>,
+    value: &serde_json::Value,
+) {
+    let (Some(file), Some(alias)) = (doc_key, alias.filter(|a| !a.is_empty())) else {
+        return;
+    };
+    let saved = super::save_db_shape_async(
+        app.pool_manager.app_pool().clone(),
+        file.to_string_lossy().into_owned(),
+        alias,
+        value.clone(),
+    );
+    crate::lsp::refresh_after(saved, app.lsp.refresh_handle());
 }
 
 #[cfg(test)]

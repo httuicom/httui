@@ -23,9 +23,9 @@ pub struct RunningQuery {
     pub started_at: Instant,
     pub kind: RunningKind,
     /// Cache key for save-on-success: `(file_path, hash)`. Populated
-    /// by `apply_run_block` only for cacheable queries (SELECT-ish)
-    /// and only when the active pane has a file path. `None` for
-    /// mutations and load-more pages — they never write to the cache.
+    /// when the active pane has a file path. `None` for load-more
+    /// pages, EXPLAIN and DB runs under a session override — they
+    /// never write a row.
     pub cache_key: Option<(String, String)>,
     /// Cumulative response bytes received so far (HTTP only). Driven
     /// by `AppEvent::HttpBlockChunk` events emitted from the

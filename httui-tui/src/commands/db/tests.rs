@@ -58,45 +58,6 @@ fn select_result(rows: serde_json::Value) -> serde_json::Value {
 // ───────────── SQL classifiers ─────────────
 
 #[test]
-fn cacheable_query_recognizes_select_family() {
-    for q in &[
-        "SELECT 1",
-        "select 1",
-        "  SELECT * FROM foo",
-        "WITH x AS (...) SELECT 1",
-        "EXPLAIN SELECT 1",
-        "PRAGMA table_info('users')",
-        "SHOW TABLES",
-        "DESC users",
-    ] {
-        assert!(is_cacheable_query(q), "expected cacheable: {q}");
-    }
-}
-
-#[test]
-fn cacheable_query_rejects_mutations() {
-    for q in &[
-        "UPDATE users SET x = 1",
-        "DELETE FROM users",
-        "INSERT INTO users VALUES (1)",
-        "REPLACE INTO users VALUES (1)",
-        "CREATE TABLE x (id INT)",
-        "DROP TABLE x",
-        "ALTER TABLE x ADD COLUMN y INT",
-        "TRUNCATE TABLE x",
-    ] {
-        assert!(!is_cacheable_query(q), "expected mutation: {q}");
-    }
-}
-
-#[test]
-fn cacheable_query_strips_leading_comments() {
-    assert!(is_cacheable_query("-- daily report\nSELECT 1"));
-    assert!(is_cacheable_query("/* multi\n   line */\nSELECT 1"));
-    assert!(!is_cacheable_query("-- cleanup job\nDELETE FROM users"));
-}
-
-#[test]
 fn writing_query_recognizes_mutations() {
     for q in &[
         "UPDATE users SET x=1",
@@ -254,14 +215,13 @@ fn resolve_block_refs_keeps_non_ascii_sql_intact() {
 
 #[test]
 fn multi_statement_classifiers_judge_every_statement() {
-    use super::{is_cacheable_query, is_unscoped_destructive, is_writing_query};
+    use super::{is_unscoped_destructive, is_writing_query};
     assert!(is_writing_query("SELECT 1; DELETE FROM t WHERE id = 1"));
-    assert!(!is_cacheable_query("SELECT 1; DELETE FROM t WHERE id = 1"));
     assert!(is_unscoped_destructive("SELECT 1; DELETE FROM t"));
     assert!(!is_unscoped_destructive(
         "SELECT 1; DELETE FROM t WHERE id = 1"
     ));
-    assert!(is_cacheable_query("SELECT 1; SELECT ';' AS semi"));
+    assert!(!is_writing_query("SELECT 1; SELECT ';' AS semi"));
     assert!(!is_writing_query("SELECT 1; -- DELETE FROM t\nSELECT 2"));
     use super::sql::writing_statement_verb;
     assert_eq!(
@@ -899,8 +859,8 @@ fn strip_leading_sql_comments_handles_unterminated_comments() {
 
 #[test]
 fn empty_query_is_classified_as_a_single_statement() {
-    use super::{is_cacheable_query, is_writing_query};
-    assert!(!is_cacheable_query(""));
+    use super::is_writing_query;
+    assert!(!is_writing_query(""));
     assert!(!is_writing_query("   "));
 }
 

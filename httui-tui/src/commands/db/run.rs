@@ -7,8 +7,8 @@ use crate::buffer::block::ExecutionState;
 use crate::buffer::Segment;
 
 use super::{
-    compute_db_cache_hash, is_cacheable_query, is_unscoped_destructive, is_writing_query,
-    load_active_env_vars, resolve_block_refs, resolve_connection_id, writing_statement_verb,
+    compute_db_cache_hash, is_unscoped_destructive, is_writing_query, load_active_env_vars,
+    resolve_block_refs, resolve_connection_id, writing_statement_verb,
 };
 
 // ───────────── executor params + response summary ─────────────
@@ -306,34 +306,27 @@ pub fn run_db_block_inner(
         return;
     }
 
-    // A run always executes — the cache only feeds the result back on
-    // reopen (`block_hydrate`). `cache_key` marks where a successful
-    // read-only result gets saved for that: same hash recipe as the
-    // desktop (`raw_query` + only the env vars the body references).
+    // A run always executes — the stored row only feeds the result back
+    // on reopen (`block_hydrate`) and the language server, so writes are
+    // kept like reads, as HTTP mutations are. `cache_key` marks where a
+    // successful result gets saved: same hash recipe as the desktop
+    // (`raw_query` + only the env vars the body references).
     //
-    // EXPLAIN output is dialect-specific and stat-sensitive — never
-    // saved. A session override changes the target server, so the
-    // same SQL against staging vs prod must not share a slot.
+    // EXPLAIN output is dialect-specific and stat-sensitive, and a
+    // session override changes the target server (staging vs prod must
+    // not share a slot): neither gets a row, only the inferred shape
+    // (see `handle_db_block_result`).
     let has_override = app.session_overrides.is_active(&connection_id);
     let cache_key: Option<(String, String)> = if as_explain || has_override {
         None
     } else {
-        let file_path: Option<String> = app
-            .active_pane()
+        app.active_pane()
             .and_then(|p| p.document_path.as_ref())
             .map(|p| {
-                crate::app::vault_relative(&app.vault_path, p)
-                    .to_string_lossy()
-                    .into_owned()
-            });
-        if is_cacheable_query(&raw_query) {
-            file_path.as_deref().map(|fp| {
+                let fp = crate::app::vault_relative(&app.vault_path, p);
                 let hash = compute_db_cache_hash(&raw_query, Some(&connection_id), &env_vars);
-                (fp.to_string(), hash)
+                (fp.to_string_lossy().into_owned(), hash)
             })
-        } else {
-            None
-        }
     };
     // Flip state to `Running` so the renderer paints the spinner /
     // yellow border. Skipped for EXPLAIN — the original query's
