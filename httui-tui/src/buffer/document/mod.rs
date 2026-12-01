@@ -8,6 +8,7 @@ use crate::error::TuiResult;
 use crate::vim::undo::UndoStack;
 
 mod edit;
+mod goal;
 mod helpers;
 mod markdown;
 mod undo;
@@ -32,6 +33,9 @@ pub struct Document {
     pub(super) next_block_id: u64,
     pub(super) dirty: bool,
     pub(super) undo: UndoStack,
+    /// Display column vertical motions aim for, paired with the cursor
+    /// the last one left. See [`Document::goal_col`].
+    pub(super) goal: Option<(Cursor, u16)>,
 }
 
 impl Document {
@@ -79,6 +83,7 @@ impl Document {
             next_block_id: next_id,
             dirty: false,
             undo: UndoStack::new(),
+            goal: None,
         })
     }
 
@@ -97,6 +102,7 @@ impl Document {
             next_block_id: 0,
             dirty: false,
             undo: UndoStack::new(),
+            goal: None,
         }
     }
 

@@ -469,3 +469,37 @@ pub enum Action {
     TriggerCompletion,
     Noop,
 }
+
+impl Action {
+    /// `true` for the moves that keep aiming at the column a run of
+    /// vertical motions started from. Every other action re-anchors
+    /// that column at wherever the caret ends up.
+    pub fn keeps_goal_col(&self) -> bool {
+        matches!(
+            self,
+            Action::Noop
+                | Action::Motion(
+                    Motion::Up | Motion::Down | Motion::HalfPageUp | Motion::HalfPageDown,
+                    _
+                )
+                | Action::SelectExtend(Motion::Up | Motion::Down)
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_vertical_moves_keep_the_goal_column() {
+        assert!(Action::Motion(Motion::Down, 3).keeps_goal_col());
+        assert!(Action::Motion(Motion::HalfPageUp, 1).keeps_goal_col());
+        assert!(Action::SelectExtend(Motion::Up).keeps_goal_col());
+        assert!(Action::Noop.keeps_goal_col());
+        assert!(!Action::Motion(Motion::Left, 1).keeps_goal_col());
+        assert!(!Action::SelectExtend(Motion::Right).keeps_goal_col());
+        assert!(!Action::InsertChar('x').keeps_goal_col());
+        assert!(!Action::Undo.keeps_goal_col());
+    }
+}

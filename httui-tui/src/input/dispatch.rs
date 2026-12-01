@@ -177,6 +177,13 @@ fn handle_modal_key(app: &mut App, key: KeyEvent) {
 /// resulting change updates `last_change` — `.` replay sets it to
 /// `false` so a `.` after a `.` doesn't trample its own record.
 pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
+    // An edit at the caret leaves the cursor where the goal was stored,
+    // so the cursor-keyed goal alone would survive it.
+    if !action.keeps_goal_col() {
+        if let Some(doc) = app.document_mut() {
+            doc.clear_goal_col();
+        }
+    }
     // Every variant routes to its domain's `apply_<group>` in
     // `crate::input::apply::*`. The match stays EXHAUSTIVE — the
     // compiler proves every `Action` is routed; each group's own

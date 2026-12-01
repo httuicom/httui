@@ -5,26 +5,35 @@ use crate::buffer::block::{raw_section_at, RawSection};
 use crate::buffer::layout::layout_document;
 use crate::buffer::{Cursor, Document, Segment};
 
+use super::goal;
 use super::helpers::{
     block_at, block_query_line_count, block_result_row_count, body_cursor, closer_cursor,
     header_cursor, jump_to_segment,
 };
 
-pub(super) fn half_page(doc: &mut Document, delta: i32) {
-    let count = delta.unsigned_abs() as usize;
-    for _ in 0..count {
-        let next = if delta > 0 {
+/// Move `delta` lines down (positive) or up, keeping the goal column
+/// across every step and remembering it for the next vertical motion.
+/// Stops early at the document edge, where a step would only slide
+/// the caret sideways on its own line.
+pub(super) fn walk(doc: &mut Document, delta: i32) {
+    let col = goal::current(doc);
+    for _ in 0..delta.unsigned_abs() {
+        let line_start = if delta > 0 {
             apply_down(doc)
         } else {
             apply_up(doc)
         };
-        if next == doc.cursor() {
+        if line_start == doc.cursor() {
             break;
         }
+        let next = goal::aim(doc, line_start, col);
         doc.set_cursor(next);
     }
+    doc.set_goal_col(col);
 }
 
+/// Next stop below the cursor, parked at its line start; [`walk`]
+/// moves it onto the goal column.
 pub(super) fn apply_down(doc: &Document) -> Cursor {
     match doc.cursor() {
         Cursor::InProse {
@@ -95,6 +104,7 @@ pub(super) fn apply_down(doc: &Document) -> Cursor {
     }
 }
 
+/// Mirror of [`apply_down`].
 pub(super) fn apply_up(doc: &Document) -> Cursor {
     match doc.cursor() {
         Cursor::InProse {
@@ -253,9 +263,9 @@ mod tests {
     }
 
     #[test]
-    fn half_page_walks_down_when_positive_delta() {
+    fn walk_goes_down_when_positive_delta() {
         let mut d = Document::from_markdown("a\nb\nc\nd\ne\n").unwrap();
-        half_page(&mut d, 2);
+        walk(&mut d, 2);
         match d.cursor() {
             Cursor::InProse { offset, .. } => assert!(offset > 0),
             _ => panic!(),
@@ -263,13 +273,13 @@ mod tests {
     }
 
     #[test]
-    fn half_page_walks_up_when_negative_delta() {
+    fn walk_goes_up_when_negative_delta() {
         let mut d = Document::from_markdown("a\nb\nc\n").unwrap();
         d.set_cursor(Cursor::InProse {
             segment_idx: 0,
             offset: 4,
         });
-        half_page(&mut d, -1);
+        walk(&mut d, -1);
         match d.cursor() {
             Cursor::InProse { offset, .. } => assert!(offset < 4),
             _ => panic!(),
@@ -277,10 +287,12 @@ mod tests {
     }
 
     #[test]
-    fn half_page_stops_when_cursor_does_not_move() {
+    fn walk_stops_when_cursor_does_not_move() {
         let mut d = Document::from_markdown("only\n").unwrap();
-        // Try to scroll way down — should bail out.
-        half_page(&mut d, 50);
+        walk(&mut d, 1);
+        let bottom = d.cursor();
+        walk(&mut d, 50);
+        assert_eq!(d.cursor(), bottom);
     }
 
     #[test]

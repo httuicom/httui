@@ -3,6 +3,7 @@
 //! / word); this module owns the dispatcher + `target` / `apply`
 //! entry points.
 
+mod goal;
 mod helpers;
 mod horizontal;
 mod vertical;
@@ -33,13 +34,12 @@ pub fn caret_line_end(doc: &mut Document) {
 /// Apply a motion `count` times, mutating the document's cursor in place.
 pub fn apply(motion: Motion, doc: &mut Document, count: usize, viewport_height: u16) {
     let count = count.max(1);
+    let half_page = (viewport_height as i32 / 2) * count as i32;
     match motion {
-        Motion::HalfPageDown => {
-            vertical::half_page(doc, (viewport_height as i32 / 2) * count as i32)
-        }
-        Motion::HalfPageUp => {
-            vertical::half_page(doc, -(viewport_height as i32 / 2) * count as i32)
-        }
+        Motion::Down => vertical::walk(doc, count as i32),
+        Motion::Up => vertical::walk(doc, -(count as i32)),
+        Motion::HalfPageDown => vertical::walk(doc, half_page),
+        Motion::HalfPageUp => vertical::walk(doc, -half_page),
         _ => {
             for _ in 0..count {
                 let next = compute_next(motion, doc);
@@ -71,8 +71,6 @@ fn compute_next(motion: Motion, doc: &Document) -> Cursor {
     match motion {
         Motion::Left => horizontal::apply_left(doc),
         Motion::Right => horizontal::apply_right(doc),
-        Motion::Down => vertical::apply_down(doc),
-        Motion::Up => vertical::apply_up(doc),
         Motion::LineStart => horizontal::apply_line_start(doc),
         Motion::FirstNonBlank => horizontal::apply_first_non_blank(doc),
         Motion::LineEnd => horizontal::apply_line_end(doc),
@@ -86,8 +84,9 @@ fn compute_next(motion: Motion, doc: &Document) -> Cursor {
         Motion::FindBackward(c) => word::apply_find(doc, c, false, false),
         Motion::TillForward(c) => word::apply_find(doc, c, true, true),
         Motion::TillBackward(c) => word::apply_find(doc, c, false, true),
-        // half-page handled by `apply` directly
-        Motion::HalfPageDown | Motion::HalfPageUp => doc.cursor(),
+        // Vertical motions carry a goal column across steps, so
+        // `apply` walks them as a whole.
+        Motion::Down | Motion::Up | Motion::HalfPageDown | Motion::HalfPageUp => doc.cursor(),
     }
 }
 

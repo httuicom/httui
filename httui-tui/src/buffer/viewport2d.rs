@@ -23,6 +23,27 @@ pub(crate) fn display_col(chars: impl Iterator<Item = char>, char_col: usize) ->
         .fold(0u16, u16::saturating_add)
 }
 
+/// Inverse of [`display_col`]: the char column of the last cell that
+/// starts at or before display column `target`, never past the line's
+/// content (the `\n` ends it). A wide char straddling `target` keeps
+/// the caret on its first cell.
+pub(crate) fn char_col_at(chars: impl Iterator<Item = char>, target: u16) -> usize {
+    let mut x = 0u16;
+    let mut col = 0usize;
+    for c in chars {
+        if c == '\n' {
+            break;
+        }
+        let next = x.saturating_add(c.width().unwrap_or(0) as u16);
+        if next > target {
+            break;
+        }
+        x = next;
+        col += 1;
+    }
+    col
+}
+
 /// Largest pan that still shows something of a line `line_width`
 /// cells wide: its end, the caret cell after it and the scrolloff
 /// margin. A line that shrank under a pan (undo, delete) snaps back
@@ -222,6 +243,34 @@ mod tests {
     #[test]
     fn window_slice_window_covering_tail() {
         assert_eq!(window_slice("abcdef", 4, 10), "ef");
+    }
+
+    #[test]
+    fn char_col_at_is_identity_for_ascii_inside_the_line() {
+        assert_eq!(char_col_at("hello\n".chars(), 3), 3);
+    }
+
+    #[test]
+    fn char_col_at_clamps_to_the_line_content() {
+        assert_eq!(char_col_at("ab\n".chars(), 9), 2);
+        assert_eq!(char_col_at("ab".chars(), 9), 2);
+        assert_eq!(char_col_at("\n".chars(), 4), 0);
+    }
+
+    #[test]
+    fn char_col_at_keeps_a_straddled_wide_char_under_the_caret() {
+        // Cols: 日 0-2, 本 2-4. Column 3 sits on 本's second cell.
+        assert_eq!(char_col_at("日本語".chars(), 3), 1);
+        assert_eq!(char_col_at("日本語".chars(), 4), 2);
+    }
+
+    #[test]
+    fn char_col_at_round_trips_display_col() {
+        let line = "a日b😀c";
+        for col in 0..=line.chars().count() {
+            let x = display_col(line.chars(), col);
+            assert_eq!(char_col_at(line.chars(), x), col, "col {col}");
+        }
     }
 
     #[test]

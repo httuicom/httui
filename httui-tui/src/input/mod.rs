@@ -40,6 +40,8 @@ mod dispatch_modes_tests;
 #[cfg(test)]
 mod form_flow_tests;
 #[cfg(test)]
+mod goal_column_flow_tests;
+#[cfg(test)]
 mod modal_style_flow_tests;
 #[cfg(test)]
 mod popups_flow_tests;
