@@ -2,6 +2,8 @@ use std::path::PathBuf;
 
 use httui_core::blocks::parser::ParsedBlock;
 
+use super::EditField;
+
 /// The two key/value tables of an HTTP request, stored as arrays of
 /// `{key, value, enabled?}` under `params` / `headers`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +47,15 @@ pub struct BlockDraft {
 }
 
 impl BlockDraft {
+    /// Whether these edits belong to the block at `line_start` in
+    /// `file_path` (vault-relative). A pane keeps its draft while the
+    /// selection moves, so every reader checks this first.
+    pub fn is_for(&self, file_path: &std::path::Path, line_start: usize, block_type: &str) -> bool {
+        self.file_path == file_path
+            && self.block_line_start == line_start
+            && self.block.block_type == block_type
+    }
+
     /// The rows of `list`, created empty when the block has none yet.
     pub fn kv_rows_mut(&mut self, list: KvList) -> &mut Vec<serde_json::Value> {
         let params = self
@@ -178,10 +189,55 @@ impl BlockDraft {
     pub fn command(&self) -> &str {
         self.string("command")
     }
+
+    /// The value of the slot `field` points at; empty when it (or its
+    /// table row) doesn't exist yet.
+    pub fn field(&self, field: &EditField) -> &str {
+        match field {
+            EditField::HttpUrl => self.url(),
+            EditField::HttpBody => self.body(),
+            EditField::DbQuery => self.query(),
+            EditField::ShellCommand => self.command(),
+            f => f
+                .kv_cell()
+                .map_or("", |(list, row, col)| self.kv_at(list, row, col)),
+        }
+    }
+
+    /// Store `value` in the slot `field` points at, growing its table
+    /// to fit a cell past the last row.
+    pub fn set_field(&mut self, field: &EditField, value: String) {
+        match field {
+            EditField::HttpUrl => self.set_url(value),
+            EditField::HttpBody => self.set_body(value),
+            EditField::DbQuery => self.set_query(value),
+            EditField::ShellCommand => self.set_command(value),
+            f => {
+                if let Some((list, row, col)) = f.kv_cell() {
+                    self.set_kv(list, row, col, value);
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn is_for_matches_file_line_and_type() {
+        let draft = super::BlockDraft {
+            file_path: std::path::PathBuf::from("a.md"),
+            block_line_start: 4,
+            block: httui_core::blocks::parse_blocks("```http alias=x\nGET https://x.test\n```\n")
+                .remove(0),
+        };
+        let a = std::path::Path::new("a.md");
+        assert!(draft.is_for(a, 4, "http"));
+        assert!(!draft.is_for(std::path::Path::new("b.md"), 4, "http"));
+        assert!(!draft.is_for(a, 9, "http"));
+        assert!(!draft.is_for(a, 4, "shell"));
+    }
+
     use super::*;
 
     fn http_draft(body: &str) -> BlockDraft {
@@ -224,6 +280,29 @@ mod tests {
         assert_eq!(d.kv_count(KvList::Params), 1);
         assert_eq!(KvList::Params.noun(), "param");
         assert_eq!(KvList::Headers.noun(), "header");
+    }
+
+    #[test]
+    fn every_edit_field_reads_and_writes_its_slot() {
+        let mut d = http_draft("GET https://x.test");
+        let fields = [
+            EditField::HttpUrl,
+            EditField::HttpBody,
+            EditField::DbQuery,
+            EditField::ShellCommand,
+            EditField::HttpParamKey(0),
+            EditField::HttpParamValue(0),
+            EditField::HttpHeaderKey(1),
+            EditField::HttpHeaderValue(1),
+        ];
+        for (i, f) in fields.iter().enumerate() {
+            d.set_field(f, format!("v{i}"));
+        }
+        for (i, f) in fields.iter().enumerate() {
+            assert_eq!(d.field(f), format!("v{i}"), "{f:?}");
+        }
+        assert_eq!(d.kv_count(KvList::Headers), 2, "the table grew to the cell");
+        assert_eq!(d.field(&EditField::HttpHeaderKey(0)), "");
     }
 
     #[test]

@@ -10,7 +10,7 @@
 
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::Paragraph,
     Frame,
@@ -66,6 +66,10 @@ const SECTIONS: &[Section] = &[
             Entry {
                 chord: "/  ?",
                 label: "search forward / backward",
+            },
+            Entry {
+                chord: "Ctrl-Space",
+                label: "open completion (insert / standard)",
             },
         ],
     },
@@ -318,7 +322,7 @@ pub fn render(frame: &mut Frame, editor_area: Rect, mode: EditorMode) {
         lines.push(Line::from(Span::styled(
             format!("  {}", section.title),
             Style::default()
-                .fg(Color::LightCyan)
+                .fg(crate::ui::palette::accent())
                 .add_modifier(Modifier::BOLD),
         )));
         for entry in section.entries {
@@ -407,6 +411,17 @@ mod tests {
         assert!(!text.contains(":q!"), "no ex line in standard mode");
         assert!(rows_for(&text, "Esc").contains(&"cancel running query".to_string()));
         assert!(text.contains("Ctrl-S"), "untouched rows stay");
+    }
+
+    #[test]
+    fn help_lists_the_completion_trigger_in_both_profiles() {
+        for mode in [EditorMode::Standard, EditorMode::Vim] {
+            let text = screen(mode);
+            assert_eq!(
+                rows_for(&text, "Ctrl-Space"),
+                vec!["open completion (insert / standard)"]
+            );
+        }
     }
 
     #[test]

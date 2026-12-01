@@ -96,9 +96,10 @@ pub(crate) fn clamp_viewport(viewport_top: u16, height: u16, cursor_y: u16) -> u
 /// New horizontal pan for the cursor's segment. Pans only where a
 /// caret can actually sit on a long text line: prose lines and block
 /// BODY lines. Fence header / closer rows and result tables stay at
-/// 0 — their cursor clamps to the card edge as before.
+/// 0 — their cursor clamps to the card edge as before. The pan never
+/// exceeds what the cursor's line needs, so a line that got shorter
+/// (undo, delete) is shown from its start again.
 pub(crate) fn follow_cursor_x(doc: &Document, left: u16, width: u16) -> u16 {
-    use crate::buffer::viewport2d::{display_col, follow_x};
     match doc.cursor() {
         Cursor::InProse {
             segment_idx,
@@ -107,11 +108,7 @@ pub(crate) fn follow_cursor_x(doc: &Document, left: u16, width: u16) -> u16 {
             let Some(Segment::Prose(rope)) = doc.segments().get(segment_idx) else {
                 return 0;
             };
-            let off = offset.min(rope.len_chars());
-            let line = rope.char_to_line(off);
-            let col = off - rope.line_to_char(line);
-            let cursor_x = display_col(rope.line(line).chars(), col);
-            follow_x(left, width, cursor_x)
+            follow_line(rope, offset, left, width)
         }
         Cursor::InBlock {
             segment_idx,
@@ -122,19 +119,26 @@ pub(crate) fn follow_cursor_x(doc: &Document, left: u16, width: u16) -> u16 {
                 return 0;
             };
             let raw = &b.raw;
-            let off = offset.min(raw.len_chars());
-            if !matches!(raw_section_at(raw, off), RawSection::Body { .. }) {
+            if !matches!(raw_section_at(raw, offset), RawSection::Body { .. }) {
                 return 0;
             }
-            let line = raw.char_to_line(off);
-            let col = off - raw.line_to_char(line);
-            let cursor_x = display_col(raw.line(line).chars(), col);
             // Body text sits one cell inside the card's left border and
             // one short of the right border (see `place_block_caret` in ui::document).
-            follow_x(left, width.saturating_sub(2), cursor_x)
+            follow_line(raw, offset, left, width.saturating_sub(2))
         }
         Cursor::InBlockResult { .. } => 0,
     }
+}
+
+fn follow_line(rope: &ropey::Rope, offset: usize, left: u16, width: u16) -> u16 {
+    use crate::buffer::viewport2d::{clamp_left_to_line, display_col, follow_x};
+    let off = offset.min(rope.len_chars());
+    let line = rope.char_to_line(off);
+    let col = off - rope.line_to_char(line);
+    let text = rope.line(line);
+    let cursor_x = display_col(text.chars(), col);
+    let line_width = display_col(text.chars(), usize::MAX);
+    clamp_left_to_line(follow_x(left, width, cursor_x), width, line_width)
 }
 
 #[cfg(test)]

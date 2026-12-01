@@ -1,17 +1,15 @@
-// coverage:exclude file — legacy vim engine relocated by tui-V1/Fase1
-// (behavior-identical, suite-proven); coverage tracked in
-// docs-llm/tui-v2/vim-coverage-debt.md (2026-05-19), paid by dedicated épico.
-//! SQL/ref completion-popup + DB-confirm appliers. Mechanically moved
-//! out of `vim/dispatch.rs` (tui-v2 vertical 1, fase 1 p5c) with no
-//! logic change.
+//! The completion popup: what opens it, the keys it claims and what
+//! accepting types. Candidates come from `httui-lsp` (`lsp_popup`), for
+//! DOC block bodies and BLOCKS fields alike. Also home of the DB
+//! run-confirm appliers, which share the action group.
 
 use crate::app::{App, StatusKind};
-use crate::buffer::{Cursor, Segment};
-use crate::commands::db::{load_active_env_vars, resolve_connection_id_sync};
 use crate::input::action::Action;
 
-mod blocks_edit;
-use blocks_edit::{blocks_edit_completion_active, rebuild_completion_popup_blocks_edit};
+mod lsp_popup;
+mod spot;
+pub use lsp_popup::LspCompletion;
+pub(crate) use lsp_popup::{on_completion_reply, refresh_open_popup};
 
 /// Map a key event to a `CompletionPopup*` action, or `None` if the
 /// key isn't one the popup wants to claim. Caller (the dispatcher)
@@ -35,247 +33,23 @@ pub(crate) fn parse_completion_popup_key(key: crossterm::event::KeyEvent) -> Opt
     }
 }
 
-/// Recompute the completion popup against the cursor's current
-/// position. Called after every keystroke that may have shifted the
-/// prefix word (insert, backspace). Closes the popup when:
-/// - cursor isn't in a DB block body, or
-/// - prefix is empty, or
-/// - no candidates match (avoids painting an empty popup).
+/// Re-evaluate the popup after a keystroke that may have shifted the
+/// word at the cursor (insert, backspace, delete). It closes when the
+/// cursor leaves a completable spot or nothing matches.
 pub(crate) fn refresh_completion_popup(app: &mut App) {
     rebuild_completion_popup(app, /* allow_empty_prefix = */ false);
 }
 
-/// `Ctrl+Space` — manual trigger. Opens the popup even when the
-/// cursor sits right after a non-word char (where there's no prefix
-/// yet) so the user can browse the full dialect listing without
-/// having to type the first letter. Inside a partial word it
-/// behaves like the auto-trigger and shows the filtered list.
+/// `Ctrl+Space` — manual trigger. Asks even when nothing of the word
+/// is typed yet, so the whole listing for the slot shows.
 pub(crate) fn force_open_completion_popup(app: &mut App) {
     rebuild_completion_popup(app, /* allow_empty_prefix = */ true);
 }
 
-/// Shared body for both the auto trigger and the manual one. The
-/// only knob is whether an empty prefix is acceptable — auto closes
-/// the popup, manual opens it with the full dialect listing.
+/// Shared body of both triggers; `allow_empty_prefix` is the manual one.
 pub(crate) fn rebuild_completion_popup(app: &mut App, allow_empty_prefix: bool) {
-    // BLOCKS view EDIT: the doc redirect points at the sub-doc
-    // (`pane.block_edit.doc`), so the cursor is `InProse` not
-    // `InBlock`. Detect that here and route to the helper that
-    // knows how to extract body + line/col from the sub-doc plus
-    // pull the block node from the pane.
-    if blocks_edit_completion_active(app) {
-        rebuild_completion_popup_blocks_edit(app, allow_empty_prefix);
-        return;
-    }
-    let Some(doc) = app.document() else {
-        if matches!(app.modal, Some(crate::modal::Modal::CompletionPopup(_))) {
-            app.modal = None;
-        }
-        return;
-    };
-    let Cursor::InBlock {
-        segment_idx,
-        offset: raw_offset,
-    } = doc.cursor()
-    else {
-        if matches!(app.modal, Some(crate::modal::Modal::CompletionPopup(_))) {
-            app.modal = None;
-        }
-        return;
-    };
-    let Some(seg) = doc.segments().get(segment_idx) else {
-        if matches!(app.modal, Some(crate::modal::Modal::CompletionPopup(_))) {
-            app.modal = None;
-        }
-        return;
-    };
-    let Segment::Block(block) = seg else {
-        if matches!(app.modal, Some(crate::modal::Modal::CompletionPopup(_))) {
-            app.modal = None;
-        }
-        return;
-    };
-    // Ref completion (`{{...}}`) works in HTTP and DB; SQL completion
-    // only in DB. Other block kinds get no popup.
-    let is_db = block.is_db();
-    let is_http = block.is_http();
-    if !is_db && !is_http {
-        if matches!(app.modal, Some(crate::modal::Modal::CompletionPopup(_))) {
-            app.modal = None;
-        }
-        return;
-    }
-    // The completion engine speaks body `(line, col)` — convert the
-    // cursor's raw-rope offset to body coords and bail out on
-    // header / closer rows (no completion in fence text).
-    let (line, offset) = match crate::buffer::block::raw_section_at(&block.raw, raw_offset) {
-        crate::buffer::block::RawSection::Body { line, col } => (line, col),
-        _ => {
-            if matches!(app.modal, Some(crate::modal::Modal::CompletionPopup(_))) {
-                app.modal = None;
-            }
-            return;
-        }
-    };
-    // DB blocks expose a parsed `query`; HTTP keeps the request body
-    // distributed across params, so we fall back to the raw body text
-    // (everything between header and closer). Both produce the same
-    // (line, col)-addressable string the completion engine expects.
-    let body = if is_db {
-        match block.params.get("query").and_then(|v| v.as_str()) {
-            Some(s) => s.to_string(),
-            None => {
-                if matches!(app.modal, Some(crate::modal::Modal::CompletionPopup(_))) {
-                    app.modal = None;
-                }
-                return;
-            }
-        }
-    } else {
-        crate::buffer::block::body_text(&block.raw)
-    };
-    // Refs win over SQL completion: when the cursor sits inside an
-    // open `{{...}}` ref, the popup switches to alias / env-var /
-    // ref-path mode entirely. The prefix the popup tracks is what's
-    // typed since the last `{{` or `.` — same accept semantics as
-    // the SQL path (backspace prefix, splice label).
-    if let Some(ref_detect) = crate::sql_completion::detect_ref_context(&body, line, offset) {
-        // Need env vars to populate top-level ref candidates.
-        let env_vars: std::collections::HashMap<String, String> =
-            tokio::task::block_in_place(|| {
-                tokio::runtime::Handle::current()
-                    .block_on(load_active_env_vars(&app.environments_store))
-            })
-            .unwrap_or_default();
-        let segments_snapshot: Vec<crate::buffer::Segment> = app
-            .document()
-            .map(|d| d.segments().to_vec())
-            .unwrap_or_default();
-        let items = crate::sql_completion::complete_refs(
-            &ref_detect,
-            &segments_snapshot,
-            segment_idx,
-            &env_vars,
-        );
-        if items.is_empty() {
-            if matches!(app.modal, Some(crate::modal::Modal::CompletionPopup(_))) {
-                app.modal = None;
-            }
-            return;
-        }
-        let prior_label = app
-            .completion_popup()
-            .and_then(|p| p.items.get(p.selected))
-            .map(|i| i.label.clone());
-        let selected = prior_label
-            .and_then(|lbl| items.iter().position(|i| i.label == lbl))
-            .unwrap_or(0);
-        app.modal = Some(crate::modal::Modal::CompletionPopup(
-            crate::app::CompletionPopupState {
-                segment_idx,
-                items,
-                selected,
-                anchor_line: line,
-                anchor_offset: ref_detect.anchor_offset,
-                prefix: ref_detect.prefix,
-            },
-        ));
-        return;
-    }
-
-    // Outside `{{...}}`, only DB blocks have an SQL completion path —
-    // HTTP / other kinds close the popup.
-    if !is_db {
-        if matches!(app.modal, Some(crate::modal::Modal::CompletionPopup(_))) {
-            app.modal = None;
-        }
-        return;
-    }
-
-    // Detect the prefix word at the cursor. When we got there via a
-    // manual trigger and the cursor isn't on a word char, fall back
-    // to "no prefix, anchor at cursor" so the popup still opens.
-    let (anchor_offset, prefix) = match crate::sql_completion::prefix_at_cursor(&body, line, offset)
-    {
-        Some(p) => p,
-        None if allow_empty_prefix => (offset, String::new()),
-        None => {
-            if matches!(app.modal, Some(crate::modal::Modal::CompletionPopup(_))) {
-                app.modal = None;
-            }
-            return;
-        }
-    };
-    let dialect = crate::sql_completion::Dialect::from_block(block);
-    let context = crate::sql_completion::detect_context(&body, line, anchor_offset);
-    // The fence may carry either a UUID (canonical, written by the
-    // picker) or a human slug (legacy / hand-typed). The schema
-    // cache is always keyed by UUID, so resolve here via the
-    // `connection_names` map (id → name) — a reverse scan finds the
-    // id when the fence has a slug.
-    let conn_raw = block
-        .params
-        .get("connection")
-        .or_else(|| block.params.get("connection_id"))
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string());
-    let conn_id = conn_raw
-        .as_deref()
-        .map(|raw| resolve_connection_id_sync(raw, &app.connection_names));
-    // Borrow of `block` ends here — the snapshot below clones the
-    // schema tables so we can mutate `app` after.
-    let schema_tables: Option<Vec<crate::schema::SchemaTable>> = conn_id
-        .as_deref()
-        .and_then(|id| app.schema_cache.get(id))
-        .map(|e| e.tables.clone());
-    // First-time popup on this connection? Kick off the background
-    // introspection now. The fetch is idempotent + dedup'd, so
-    // calling it again on every keystroke is free; the result lands
-    // via `AppEvent::SchemaLoaded` and the next popup refresh sees
-    // it cached.
-    if let Some(id) = conn_id.as_deref() {
-        if schema_tables.is_none() {
-            app.ensure_schema_loaded(id);
-        }
-    }
-    let items =
-        crate::sql_completion::complete(dialect, &prefix, context, schema_tables.as_deref());
-    if items.is_empty() {
-        if matches!(app.modal, Some(crate::modal::Modal::CompletionPopup(_))) {
-            app.modal = None;
-        }
-        return;
-    }
-    // Preserve the previous selection's label so re-filtering on a
-    // longer prefix doesn't reset the highlight to the top — useful
-    // when the user is typing toward a known target.
-    let prior_label = app
-        .completion_popup()
-        .and_then(|p| p.items.get(p.selected))
-        .map(|i| i.label.clone());
-    let selected = prior_label
-        .and_then(|lbl| items.iter().position(|i| i.label == lbl))
-        .unwrap_or(0);
-    app.modal = Some(crate::modal::Modal::CompletionPopup(
-        crate::app::CompletionPopupState {
-            segment_idx,
-            items,
-            selected,
-            anchor_line: line,
-            anchor_offset,
-            prefix,
-        },
-    ));
+    lsp_popup::rebuild(app, allow_empty_prefix);
 }
-
-// All DB-domain helpers (`build_db_executor_params`,
-// `compute_db_cache_hash`, the SQL classifiers, ref/bind resolvers,
-// `summarize_db_response`, `load_active_env_vars`, `resolve_connection_id`,
-// `resolve_connection_id_sync`, `save_db_cache_async`) moved to
-// `crate::commands::db`. The imports
-// at the top bring them into local scope so the existing
-// `apply_run_block` / `handle_db_block_result` / `rebuild_completion_popup`
-// call sites keep working until those flows migrate too (next session).
 
 /// `y` (or `Enter`) inside the run-confirm modal — close the
 /// modal, drop back to normal mode, then re-run the original
@@ -393,32 +167,35 @@ pub(crate) fn apply_completion_accept(app: &mut App) {
 }
 
 /// `apply_action` sub-match for the completion-popup + DB-confirm
-/// domain. Mechanically split out of the `apply_action` router in
-/// `vim/dispatch.rs` (tui-v2 vertical 1, fase 1 p6b) — arm bodies are
-/// copied verbatim. The outer router routes only this group's variants
-/// here, so the `unreachable!` is a compile-time-backed invariant.
+/// domain. The outer router routes only this group's variants here,
+/// so the `unreachable!` is a compile-time-backed invariant.
 pub(crate) fn apply_completion(app: &mut App, action: Action, _recording: bool) {
     match action {
+        Action::TriggerCompletion => force_open_completion_popup(app),
         Action::CompletionNext => apply_completion_next(app),
         Action::CompletionPrev => apply_completion_prev(app),
         Action::CompletionAccept => apply_completion_accept(app),
         Action::CompletionDismiss => apply_completion_dismiss(app),
         Action::ConfirmDbRun => apply_confirm_db_run(app),
         Action::CancelDbRun => apply_cancel_db_run(app),
-        _ => unreachable!("apply_completion: variante fora do grupo"),
+        _ => unreachable!("apply_completion: action outside the group"),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::buffer::Segment;
+    use crate::app::{CompletionPopupState, ConfirmPayload, ConfirmPromptState};
+    use crate::buffer::Cursor;
     use crate::config::{Config, EditorMode};
+    use crate::modal::Modal;
+    use crate::sql_completion::{CompletionItem, CompletionKind};
     use crate::vault::ResolvedVault;
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use httui_core::db::init_db;
     use tempfile::TempDir;
 
-    async fn app_with(md: &str) -> (App, TempDir, TempDir) {
+    async fn app_with(md: &str, mode: EditorMode) -> (App, TempDir, TempDir) {
         let data = TempDir::new().unwrap();
         let vault = TempDir::new().unwrap();
         std::fs::write(vault.path().join("note.md"), md).unwrap();
@@ -427,89 +204,159 @@ mod tests {
             vault: vault.path().to_path_buf(),
         };
         let mut cfg = Config::default();
-        cfg.editor.mode = EditorMode::Standard;
-        let app = App::new(cfg, resolved, pool);
-        (app, data, vault)
+        cfg.editor.mode = mode;
+        (App::new(cfg, resolved, pool), data, vault)
+    }
+
+    fn popup(labels: &[&str], prefix: &str) -> Modal {
+        Modal::CompletionPopup(CompletionPopupState {
+            segment_idx: 0,
+            items: labels
+                .iter()
+                .map(|l| CompletionItem {
+                    label: (*l).into(),
+                    kind: CompletionKind::Keyword,
+                    detail: None,
+                })
+                .collect(),
+            selected: 0,
+            anchor_line: 0,
+            anchor_offset: 0,
+            prefix: prefix.into(),
+        })
+    }
+
+    fn confirm(payload: ConfirmPayload) -> Modal {
+        Modal::ConfirmPrompt(ConfirmPromptState {
+            title: "Confirm".into(),
+            body: "run it?".into(),
+            on_confirm: Action::ConfirmDbRun,
+            on_cancel: Action::CancelDbRun,
+            payload,
+        })
+    }
+
+    fn selected(app: &App) -> usize {
+        app.completion_popup().unwrap().selected
+    }
+
+    #[test]
+    fn the_popup_claims_navigation_accept_and_dismiss_keys_only() {
+        let key = |code, mods| KeyEvent::new(code, mods);
+        let none = KeyModifiers::NONE;
+        let ctrl = KeyModifiers::CONTROL;
+        let cases = [
+            (key(KeyCode::Esc, none), Some(Action::CompletionDismiss)),
+            (
+                key(KeyCode::Char('c'), ctrl),
+                Some(Action::CompletionDismiss),
+            ),
+            (key(KeyCode::Tab, none), Some(Action::CompletionAccept)),
+            (key(KeyCode::Enter, none), Some(Action::CompletionAccept)),
+            (key(KeyCode::Down, none), Some(Action::CompletionNext)),
+            (key(KeyCode::Char('n'), ctrl), Some(Action::CompletionNext)),
+            (key(KeyCode::Up, none), Some(Action::CompletionPrev)),
+            (key(KeyCode::Char('p'), ctrl), Some(Action::CompletionPrev)),
+            (key(KeyCode::Char('a'), none), None),
+            (key(KeyCode::Enter, KeyModifiers::SHIFT), None),
+        ];
+        for (k, want) in cases {
+            assert_eq!(parse_completion_popup_key(k), want, "{k:?}");
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn http_block_opens_ref_popup_inside_double_brace() {
-        // Regression: ref autocomplete (`{{`) used to be DB-only — the
-        // rebuild_completion_popup short-circuited on !is_db. HTTP now
-        // shares the ref completion path so `{{` inside a header value
-        // or URL surfaces aliases (and env keys) just like in DB.
-        // The fixture includes an earlier block with `alias=ping` so
-        // complete_refs has at least one candidate to surface.
-        let md = "```http alias=ping\nGET https://x\n```\n\n```http alias=req\nGET https://api.example.com\nAuthorization: Bearer {{\n```\n";
-        let (mut app, _d, _v) = app_with(md).await;
-        // Pick the SECOND block (alias=req) — that's where we'll type.
-        let block_idx = app
-            .document()
-            .unwrap()
-            .segments()
-            .iter()
-            .enumerate()
-            .filter(|(_, s)| matches!(s, Segment::Block(_)))
-            .nth(1)
-            .map(|(i, _)| i)
-            .expect("fixture has two http blocks");
+    async fn next_and_prev_wrap_around_the_list() {
+        let (mut app, _d, _v) = app_with("x\n", EditorMode::Standard).await;
+        apply_completion(&mut app, Action::CompletionNext, false);
+        app.modal = Some(popup(&["a", "b", "c"], ""));
+        apply_completion(&mut app, Action::CompletionPrev, false);
+        assert_eq!(selected(&app), 2);
+        apply_completion(&mut app, Action::CompletionNext, false);
+        assert_eq!(selected(&app), 0);
+        apply_completion(&mut app, Action::CompletionNext, false);
+        assert_eq!(selected(&app), 1);
+        apply_completion(&mut app, Action::CompletionPrev, false);
+        assert_eq!(selected(&app), 0);
 
-        let raw = match app.document().unwrap().segments().get(block_idx) {
-            Some(Segment::Block(b)) => b.raw.to_string(),
-            _ => unreachable!(),
-        };
-        let off = raw.find("{{").map(|i| i + 2).unwrap();
-        app.document_mut().unwrap().set_cursor(Cursor::InBlock {
-            segment_idx: block_idx,
-            offset: off,
-        });
-
-        rebuild_completion_popup(&mut app, /* allow_empty_prefix = */ true);
-
-        let popup = app
-            .completion_popup()
-            .expect("popup should open for {{ context in HTTP block");
-        assert_eq!(popup.segment_idx, block_idx);
-        assert!(
-            popup.prefix.is_empty(),
-            "prefix should be empty right after `{{{{`, got {:?}",
-            popup.prefix
-        );
-        // And the earlier alias must show up as a candidate.
-        assert!(
-            popup.items.iter().any(|i| i.label == "ping"),
-            "popup should list the earlier `ping` alias, got {:?}",
-            popup.items.iter().map(|i| &i.label).collect::<Vec<_>>()
-        );
+        app.modal = Some(popup(&[], ""));
+        apply_completion_next(&mut app);
+        apply_completion_prev(&mut app);
+        assert_eq!(selected(&app), 0);
+        app.modal = None;
+        apply_completion_prev(&mut app);
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn http_block_closes_popup_outside_double_brace() {
-        // Outside `{{...}}`, HTTP has no completion path (no SQL
-        // dialect). Popup must NOT open.
-        let md = "```http alias=req\nGET https://api.example.com\n```\n";
-        let (mut app, _d, _v) = app_with(md).await;
-        let block_idx = app
-            .document()
-            .unwrap()
-            .segments()
-            .iter()
-            .position(|s| matches!(s, Segment::Block(_)))
-            .expect("fixture has an http block");
-        let raw = match app.document().unwrap().segments().get(block_idx) {
-            Some(Segment::Block(b)) => b.raw.to_string(),
-            _ => unreachable!(),
-        };
-        let off = raw.find("GET ").map(|i| i + 4).unwrap();
-        app.document_mut().unwrap().set_cursor(Cursor::InBlock {
-            segment_idx: block_idx,
-            offset: off,
-        });
+    async fn dismiss_closes_and_leaves_vim_insert() {
+        let (mut app, _d, _v) = app_with("x\n", EditorMode::Vim).await;
+        app.vim.mode = crate::vim::mode::Mode::Insert;
+        app.modal = Some(popup(&["a"], ""));
+        apply_completion(&mut app, Action::CompletionDismiss, false);
+        assert!(app.modal.is_none());
+        assert_eq!(app.vim.mode, crate::vim::mode::Mode::Normal);
+    }
 
-        rebuild_completion_popup(&mut app, true);
-        assert!(
-            app.completion_popup().is_none(),
-            "HTTP plain text shouldn't open the SQL popup"
+    #[tokio::test(flavor = "multi_thread")]
+    async fn accept_replaces_the_prefix_with_the_selected_label() {
+        let (mut app, _d, _v) = app_with("SELECT us\n", EditorMode::Standard).await;
+        app.document_mut().unwrap().set_cursor(Cursor::InProse {
+            segment_idx: 0,
+            offset: 9,
+        });
+        app.modal = Some(popup(&["users", "user_settings"], "us"));
+        apply_completion_next(&mut app);
+        apply_completion(&mut app, Action::CompletionAccept, false);
+        assert!(app.modal.is_none());
+        assert_eq!(
+            app.document().unwrap().to_markdown(),
+            "SELECT user_settings\n"
         );
+        // Nothing to accept: no popup, or an empty one.
+        apply_completion_accept(&mut app);
+        app.modal = Some(popup(&[], ""));
+        apply_completion_accept(&mut app);
+        assert_eq!(
+            app.document().unwrap().to_markdown(),
+            "SELECT user_settings\n"
+        );
+        app.modal = Some(confirm(ConfirmPayload::DbSegment(0)));
+        apply_completion_accept(&mut app);
+        assert!(matches!(app.modal, Some(Modal::ConfirmPrompt(_))));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn confirming_a_db_run_closes_the_prompt_and_runs_the_segment() {
+        let (mut app, _d, _v) = app_with("prose only\n", EditorMode::Vim).await;
+        app.vim.mode = crate::vim::mode::Mode::Modal;
+        app.modal = Some(confirm(ConfirmPayload::DbSegment(0)));
+        apply_completion(&mut app, Action::ConfirmDbRun, false);
+        assert!(app.modal.is_none());
+        assert_eq!(app.vim.mode, crate::vim::mode::Mode::Normal);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_confirm_for_another_flow_or_no_prompt_runs_nothing() {
+        let (mut app, _d, _v) = app_with("x\n", EditorMode::Vim).await;
+        app.modal = Some(confirm(ConfirmPayload::EnvName("dev".into())));
+        apply_confirm_db_run(&mut app);
+        let Some(Modal::ConfirmPrompt(state)) = &app.modal else {
+            panic!("prompt kept: {:?}", app.modal);
+        };
+        assert!(matches!(&state.payload, ConfirmPayload::EnvName(n) if n == "dev"));
+        app.modal = Some(popup(&["a"], ""));
+        apply_confirm_db_run(&mut app);
+        assert!(matches!(app.modal, Some(Modal::CompletionPopup(_))));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn cancelling_a_db_run_says_so_once_a_prompt_was_open() {
+        let (mut app, _d, _v) = app_with("x\n", EditorMode::Vim).await;
+        apply_completion(&mut app, Action::CancelDbRun, false);
+        assert!(app.status_message.is_none());
+        app.modal = Some(confirm(ConfirmPayload::DbSegment(0)));
+        apply_cancel_db_run(&mut app);
+        assert!(app.modal.is_none());
+        assert_eq!(app.status_message.unwrap().text, "run cancelled");
     }
 }

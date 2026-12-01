@@ -424,7 +424,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn apply_run_http_block_ref_resolution_failure_errors() {
-        let md = "```http alias=a\nGET https://x.com/{{ghost.body.id}}\n```\n";
+        let md = "```http alias=a\nGET https://x.com/{{ghost.response.body.id}}\n```\n";
         let (mut app, idx, _d, _v) = app_with_block(md).await;
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         app.event_sender = Some(tx);

@@ -2,7 +2,10 @@
 
 use crate::buffer::{Cursor, Document, Segment};
 
-use super::helpers::{block_at, line_start_of_offset, raw_line_end_offset, raw_line_start_offset};
+use super::helpers::{
+    block_at, line_start_of_offset, raw_line_content_end, raw_line_end_offset,
+    raw_line_start_offset,
+};
 
 pub(super) fn apply_left(doc: &Document) -> Cursor {
     if let Cursor::InBlock {
@@ -173,6 +176,26 @@ pub(super) fn apply_first_non_blank(doc: &Document) -> Cursor {
     Cursor::InProse {
         segment_idx,
         offset: i,
+    }
+}
+
+/// End for a caret that sits between chars (standard profile, vim
+/// INSERT): past the last char of the raw line, unlike `$`, which stands
+/// on it. Prose `$` already lands past the last char.
+pub(super) fn caret_line_end(doc: &Document) -> Cursor {
+    let Cursor::InBlock {
+        segment_idx,
+        offset,
+    } = doc.cursor()
+    else {
+        return doc.cursor();
+    };
+    match block_at(doc, segment_idx) {
+        Some(block) => Cursor::InBlock {
+            segment_idx,
+            offset: raw_line_content_end(&block.raw, offset),
+        },
+        None => doc.cursor(),
     }
 }
 

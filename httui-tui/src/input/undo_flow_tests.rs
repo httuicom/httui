@@ -105,6 +105,25 @@ async fn standard_typing_in_a_block_undoes_and_redoes() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn standard_end_in_a_block_appends_after_the_last_char() {
+    let (mut app, _d, _v) = app_on_note(EditorMode::Standard).await;
+    cursor_on_request_line(&mut app);
+    press(&mut app, KeyCode::End, KeyModifiers::NONE);
+    keys(&mut app, "/x");
+    assert_eq!(request_line(&app), "GET https://one.example/x");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn vim_insert_end_in_a_block_appends_after_the_last_char() {
+    let (mut app, _d, _v) = app_on_note(EditorMode::Vim).await;
+    cursor_on_request_line(&mut app);
+    keys(&mut app, "i");
+    press(&mut app, KeyCode::End, KeyModifiers::NONE);
+    keys(&mut app, "/x");
+    assert_eq!(request_line(&app), "GET https://one.example/x");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn standard_r_and_dot_in_a_block_are_undoable() {
     let (mut app, _d, _v) = app_on_note(EditorMode::Standard).await;
     cursor_on_request_line(&mut app);

@@ -1,12 +1,7 @@
-// coverage:exclude file — legacy vim engine relocated by tui-V1/Fase1
-// (behavior-identical, suite-proven); coverage tracked in
-// docs-llm/tui-v2/vim-coverage-debt.md (2026-05-19), paid by dedicated épico.
 //! Top-level input dispatcher + the exhaustive `Action` router.
-//! Mechanically moved out of `vim/dispatch.rs` (tui-v2 vertical 1,
-//! fase 1 p6-router) with no logic change. `vim::dispatch` is now a
-//! thin facade re-exporting `dispatch` (and `apply_action` for the
-//! `replay` helpers). The ~16 external `crate::vim::dispatch::*` call
-//! sites keep resolving through that facade unchanged.
+//! `vim::dispatch` is a thin facade re-exporting `dispatch` (and
+//! `apply_action` for the `replay` helpers), so the external
+//! `crate::vim::dispatch::*` call sites resolve through it.
 
 use crossterm::event::KeyEvent;
 
@@ -40,11 +35,9 @@ use crate::input::apply::modal_detail::{
 #[allow(unused_imports)]
 use crate::input::apply::navigation::should_prefetch;
 
-// completion-popup helpers moved to
-// `crate::input::apply::completion` (fase 1 p5c). The popup-key
-// appliers are now reached via the `apply_action` completion group
-// (`apply_completion`, fase 1 p6b); only the three the `dispatch`
-// router itself still calls stay re-exported here.
+// The popup-key appliers are reached through the `apply_action`
+// completion group (`apply_completion`); only the triggers the
+// `dispatch` router itself calls are re-exported here.
 pub(crate) use crate::input::apply::completion::{
     force_open_completion_popup, refresh_completion_popup,
 };
@@ -171,7 +164,7 @@ fn handle_modal_key(app: &mut App, key: KeyEvent) {
         ModalOutcome::CloseAndForward => {
             // Only the scope walker uses this — direct dispatch (this
             // path) re-dispatch isn't wired, so degrade to a plain
-            // close. RefPreview opens via the keymap which goes
+            // close. The hover popup opens via the keymap which goes
             // through `scope::route`, so this branch is unreachable
             // in production today.
             app.modal = None;
@@ -184,8 +177,14 @@ fn handle_modal_key(app: &mut App, key: KeyEvent) {
 /// resulting change updates `last_change` — `.` replay sets it to
 /// `false` so a `.` after a `.` doesn't trample its own record.
 pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
-    // Mechanically partitioned (tui-v2 vertical 1, fase 1 p6):
-    // every variant routes to its domain's `apply_<group>` in
+    // An edit at the caret leaves the cursor where the goal was stored,
+    // so the cursor-keyed goal alone would survive it.
+    if !action.keeps_goal_col() {
+        if let Some(doc) = app.document_mut() {
+            doc.clear_goal_col();
+        }
+    }
+    // Every variant routes to its domain's `apply_<group>` in
     // `crate::input::apply::*`. The match stays EXHAUSTIVE — the
     // compiler proves every `Action` is routed; each group's own
     // `unreachable!` proves nothing is mis-routed into it.
@@ -203,7 +202,8 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
         | Action::Paste(..) => {
             crate::input::apply::operator::apply_operator(app, action, recording)
         }
-        Action::CompletionNext
+        Action::TriggerCompletion
+        | Action::CompletionNext
         | Action::CompletionPrev
         | Action::CompletionAccept
         | Action::CompletionDismiss
@@ -212,6 +212,8 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
             crate::input::apply::completion::apply_completion(app, action, recording)
         }
         Action::ConfirmShellRun => crate::commands::shell::apply_confirm_shell_run(app),
+        Action::ReloadNoteDiscardingEdits => app.resolve_conflict(true),
+        Action::KeepNoteEdits => app.resolve_conflict(false),
         Action::CancelShellRun => crate::commands::shell::apply_cancel_shell_run(app),
         Action::OpenDbRowDetail
         | Action::CloseDbRowDetail
@@ -367,7 +369,7 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
         | Action::BlocksTabClose => {
             crate::input::apply::blocks_view::apply_blocks_view(app, action)
         }
-        Action::ShowRefPreview => crate::ref_preview::show_ref_preview(app),
+        Action::ShowRefPreview => crate::lsp::show_hover(app),
         Action::ResultSetNext => crate::input::apply::result_set::cycle_result_set(app, 1),
         Action::ResultSetPrev => crate::input::apply::result_set::cycle_result_set(app, -1),
         Action::JumpNextBlock

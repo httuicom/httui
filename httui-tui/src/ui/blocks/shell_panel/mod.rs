@@ -1,7 +1,7 @@
 //! A shell block's card in DOC view. Inside the shared chrome:
 //!
 //! ```text
-//! command lines  (raw text while the cursor is on the block)
+//! command lines  (the raw text, as typed)
 //! fence closer   (1 row, cursor on)
 //! tab bar        (Output / Stderr / Raw, once it has run)
 //! separator
@@ -22,8 +22,9 @@ use crate::buffer::block::{BlockNode, ExecutionState};
 use crate::buffer::shell_result::ShellView;
 use crate::ui::palette;
 
+use super::db_chrome::FooterParts;
 use super::result_tabs::{render_result_separator, render_result_tab_bar_for};
-use super::{paint_panel_focus_bg, raw_body_text, render_fence_closer_row};
+use super::{paint_panel_focus_bg, render_fence_closer_row, source_body, CardView};
 
 /// Rows of output the card shows; `buffer::layout` reserves the same.
 pub(crate) const OUTPUT_ROWS: u16 = 8;
@@ -38,20 +39,14 @@ pub(super) fn render_shell_inner(
     frame: &mut Frame,
     inner: Rect,
     b: &BlockNode,
-    result_tab: crate::app::ResultPanelTab,
-    selected: bool,
-    cursor_in_result: bool,
-    body_left: u16,
+    view: &CardView<'_>,
 ) {
     if inner.width == 0 || inner.height == 0 {
         return;
     }
-    let command = if selected {
-        raw_body_text(b)
-    } else {
-        command_text(b).to_string()
-    };
-    let command_lines = command_lines(&command, b);
+    let (selected, result_tab) = (view.selected, view.result_tab);
+    let cursor_in_result = view.selected_row.is_some();
+    let command_lines = command_lines(b, view);
     let output_height = if b.cached_result.is_some() {
         2 + OUTPUT_ROWS
     } else {
@@ -69,11 +64,11 @@ pub(super) fn render_shell_inner(
         .direction(Direction::Vertical)
         .constraints(constraints)
         .split(inner);
-    let left = if selected { body_left } else { 0 };
+    let left = if selected { view.body_left } else { 0 };
     frame.render_widget(Paragraph::new(command_lines).scroll((0, left)), chunks[0]);
     let mut idx = 1;
     if closer > 0 {
-        render_fence_closer_row(frame, chunks[idx], b);
+        render_fence_closer_row(frame, chunks[idx], b, view.marks);
         idx += 1;
     }
     let Some(result) = b.cached_result.as_ref().filter(|_| output_height > 0) else {
@@ -101,43 +96,18 @@ pub(super) fn render_shell_inner(
     frame.render_widget(Paragraph::new(lines).scroll((top, 0)), content);
 }
 
-pub(crate) fn command_text(b: &BlockNode) -> &str {
-    b.params
-        .get("command")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-}
-
-/// The command with `{{refs}}` as chips and `#` comment lines muted.
-fn command_lines(command: &str, b: &BlockNode) -> Vec<Line<'static>> {
-    let error_refs = match &b.state {
-        ExecutionState::Error(msg) => super::ref_highlight::parse_error_refs(msg),
-        _ => Default::default(),
-    };
-    let mut lines: Vec<Line<'static>> = command
-        .lines()
-        .map(|l| {
-            if l.trim_start().starts_with('#') {
-                Line::from(Span::styled(
-                    format!(" {l}"),
-                    Style::default().fg(palette::muted()),
-                ))
-            } else {
-                let mut spans = vec![Span::raw(" ")];
-                spans.extend(super::ref_highlight::highlight_refs(l, &error_refs));
-                Line::from(spans)
-            }
-        })
-        .collect();
-    if lines.is_empty() {
-        lines.push(Line::from(Span::styled(
-            " (empty command)",
+/// The command as typed, or a muted placeholder in the one row an
+/// empty command still takes while the cursor is elsewhere.
+fn command_lines(b: &BlockNode, view: &CardView<'_>) -> Vec<Line<'static>> {
+    if crate::buffer::block::body_line_count(&b.raw) == 0 && !view.selected {
+        return vec![Line::from(Span::styled(
+            "(empty command)",
             Style::default()
                 .fg(palette::muted())
                 .add_modifier(Modifier::ITALIC),
-        )));
+        ))];
     }
-    lines
+    source_body(b, view.marks)
 }
 
 /// ` SH  alias  ~/infra` — or a warning in place of the cwd when the
@@ -172,12 +142,8 @@ pub(crate) fn cwd_span(b: &BlockNode, bg: Style) -> Span<'static> {
 }
 
 /// Left: state dot and label. Right: the last run's summary, colored by
-/// outcome.
-pub(super) fn shell_footer_spans(
-    b: &BlockNode,
-    bg: Style,
-    dot_color: Color,
-) -> (Vec<Span<'static>>, Vec<Span<'static>>) {
+/// outcome, or the run hint until there is one.
+pub(super) fn shell_footer_spans(b: &BlockNode, bg: Style, dot_color: Color) -> FooterParts {
     let label = match &b.state {
         ExecutionState::Running => "running",
         ExecutionState::Error(_) => "failed",
@@ -198,13 +164,18 @@ pub(super) fn shell_footer_spans(
                 palette::error()
             };
             vec![Span::styled(
-                format!("{} ", crate::commands::shell::summary(&view)),
+                crate::commands::shell::summary(&view),
                 bg.fg(color),
             )]
         }
-        _ => vec![Span::styled("press `r` to run ", bg.fg(palette::muted()))],
+        _ => Vec::new(),
     };
-    (left, right)
+    FooterParts {
+        left,
+        flex: None,
+        run_hint: right.is_empty(),
+        right,
+    }
 }
 
 #[cfg(test)]

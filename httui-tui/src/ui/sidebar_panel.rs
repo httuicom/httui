@@ -195,7 +195,7 @@ fn var_row(key: &str, value: &str, width: usize) -> Line<'static> {
     let value = truncate(value, room);
     row(
         key,
-        crate::ui::blocks::ref_highlight::normal_style(),
+        crate::ui::blocks::token_style::token_style("httui.env_var", &[], ""),
         vec![Span::styled(value, Style::default().fg(palette::muted()))],
         width,
     )
@@ -311,7 +311,7 @@ mod tests {
         assert_eq!(buf[(26, 2)].fg, palette::accent(), "postgres");
         assert_eq!(buf[(26, 3)].fg, palette::success(), "sqlite");
         assert_eq!(buf[(26, 4)].fg, palette::amber(), "mysql");
-        let key = crate::ui::blocks::ref_highlight::normal_style();
+        let key = crate::ui::blocks::token_style::token_style("httui.env_var", &[], "A");
         assert_eq!(Some(buf[(1, 7)].fg), key.fg, "var key like a ref");
         assert!(buf[(1, 7)].modifier.contains(Modifier::BOLD));
         assert_eq!(buf[(20, 7)].fg, palette::muted(), "value");

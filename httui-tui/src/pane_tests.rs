@@ -96,6 +96,26 @@ fn snapshot_clone_preserves_cached_result_across_blocks() {
 }
 
 #[test]
+fn snapshot_clone_of_an_unsaved_buffer_stays_dirty_with_its_baseline() {
+    let mut doc = Document::from_markdown("on disk\n").unwrap();
+    doc.note_disk_text("on disk\n");
+    let clean = Pane::new(doc, PathBuf::from("a.md")).snapshot_clone();
+    let clean_doc = clean.document.as_ref().unwrap();
+    assert!(!clean_doc.is_dirty());
+    assert!(clean_doc.disk_changed("rewritten\n"));
+
+    let mut dirty = Pane::new(
+        Document::from_markdown("on disk\n").unwrap(),
+        PathBuf::from("a.md"),
+    );
+    dirty.document.as_mut().unwrap().insert_char_at_cursor('!');
+    let clone = dirty.snapshot_clone();
+    let clone_doc = clone.document.as_ref().unwrap();
+    assert!(clone_doc.is_dirty(), "unsaved text must not read clean");
+    assert!(clone_doc.to_markdown().starts_with('!'));
+}
+
+#[test]
 fn new_tab_has_single_leaf() {
     let tab = TabState::new(pane_with_path("a.md"));
     assert_eq!(tab.leaf_count(), 1);

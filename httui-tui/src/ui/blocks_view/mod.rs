@@ -7,6 +7,7 @@ use crate::app::{BlocksWorkspace, ResultPanelTab};
 use crate::pane::Pane;
 use crate::ui::VisualOverlay;
 
+mod field_marks;
 mod layout;
 mod pane;
 
@@ -50,17 +51,24 @@ pub(crate) enum FocusedPane {
 
 /// Paint one BLOCKS leaf: its selected block's cards, or the empty
 /// state. The visual selection and the running chip belong to the
-/// focused leaf only.
+/// focused leaf only; `lsp` colors the fields.
 pub(crate) fn render_leaf(
     frame: &mut Frame,
     area: Rect,
     leaf: &Pane,
     focused: bool,
     ctx: &mut BlocksRenderCtx<'_>,
+    lsp: &crate::lsp::LspHost,
 ) {
     let overlay = if focused { ctx.visual_overlay } else { None };
     let running = if focused { ctx.running.clone() } else { None };
-    pane::render_leaf(frame, area, leaf, focused, overlay, running.as_deref(), ctx);
+    let paint = pane::Paint {
+        focused,
+        visual_overlay: overlay,
+        running: running.as_deref(),
+        lsp,
+    };
+    pane::render_leaf(frame, area, leaf, paint, ctx);
 }
 
 /// Number badge the pane picker paints over leaf `n` (1-based).

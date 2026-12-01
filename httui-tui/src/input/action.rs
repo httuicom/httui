@@ -139,6 +139,11 @@ pub enum Action {
     /// for the session and run it.
     ConfirmShellRun,
     CancelShellRun,
+    /// `y` on the "file changed on disk" prompt: reload the shown note,
+    /// dropping its unsaved edits.
+    ReloadNoteDiscardingEdits,
+    /// `n` on that prompt: keep the edits; the next save wins.
+    KeepNoteEdits,
     OpenDbExportPicker,
     CloseDbExportPicker,
     MoveDbExportPickerCursor(i32),
@@ -460,10 +465,46 @@ pub enum Action {
     // so no dedicated `BlocksTabNext` / `BlocksTabPrev` variants live
     // here — both `gt`/`gT` and `Ctrl+PgDn`/`Ctrl+PgUp` re-use the
     // unified action.
-    /// `K` (vim NORMAL) / `Alt+K` (standard): show the hover-preview
-    /// popup for the `{{ref}}` token under the cursor. Resolves
-    /// against the same env vars + previous blocks the runtime uses.
-    /// No-op when the cursor isn't on a complete `{{ref}}`.
+    /// `K` (vim NORMAL) / `Alt+K` (standard): hover for the cursor —
+    /// the language server's in DOC view, the `{{ref}}` preview of the
+    /// field being edited in BLOCKS view.
     ShowRefPreview,
+    /// `Ctrl+Space`: open the completion popup for the slot under the
+    /// cursor even before any of the word is typed.
+    TriggerCompletion,
     Noop,
+}
+
+impl Action {
+    /// `true` for the moves that keep aiming at the column a run of
+    /// vertical motions started from. Every other action re-anchors
+    /// that column at wherever the caret ends up.
+    pub fn keeps_goal_col(&self) -> bool {
+        matches!(
+            self,
+            Action::Noop
+                | Action::Motion(
+                    Motion::Up | Motion::Down | Motion::HalfPageUp | Motion::HalfPageDown,
+                    _
+                )
+                | Action::SelectExtend(Motion::Up | Motion::Down)
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_vertical_moves_keep_the_goal_column() {
+        assert!(Action::Motion(Motion::Down, 3).keeps_goal_col());
+        assert!(Action::Motion(Motion::HalfPageUp, 1).keeps_goal_col());
+        assert!(Action::SelectExtend(Motion::Up).keeps_goal_col());
+        assert!(Action::Noop.keeps_goal_col());
+        assert!(!Action::Motion(Motion::Left, 1).keeps_goal_col());
+        assert!(!Action::SelectExtend(Motion::Right).keeps_goal_col());
+        assert!(!Action::InsertChar('x').keeps_goal_col());
+        assert!(!Action::Undo.keeps_goal_col());
+    }
 }

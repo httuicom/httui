@@ -107,6 +107,7 @@ pub(super) fn persist_http_cache_async(
     })
     .unwrap_or_default();
     let pool = app.pool_manager.app_pool().clone();
+    let refresh = app.lsp.refresh_handle();
     tokio::spawn(async move {
         let (method, url, params, headers, body) = inputs;
         let hash = httui_core::block_results::compute_http_cache_hash(
@@ -119,7 +120,7 @@ pub(super) fn persist_http_cache_async(
                 return;
             }
         };
-        if let Err(e) = httui_core::block_results::save_block_result_with_alias(
+        match httui_core::block_results::save_block_result_with_alias(
             &pool,
             &file_path,
             &hash,
@@ -131,7 +132,9 @@ pub(super) fn persist_http_cache_async(
         )
         .await
         {
-            tracing::warn!("http cache: save failed: {e}");
+            // The save also stored the inferred shape the server reads.
+            Ok(_) => refresh.notify(),
+            Err(e) => tracing::warn!("http cache: save failed: {e}"),
         }
     });
 }

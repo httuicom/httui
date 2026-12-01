@@ -51,15 +51,13 @@ pub enum Modal {
     TabPicker(TabPickerState),
     BlockTemplatePicker(BlockTemplatePickerState),
     EnvironmentPicker(EnvironmentPickerState),
-    /// V3 (2026-05-23): fullscreen Connections page. Master-detail
-    /// list of every entry in `<vault>/connections.toml`. `n` opens
-    /// a create form (P3); `D` deletes the highlighted entry (P4);
-    /// `e` edits (P3). Esc / Ctrl-C close.
+    /// Fullscreen Connections page. Master-detail list of every entry
+    /// in `<vault>/connections.toml`. `n` opens a create form; `D`
+    /// deletes the highlighted entry; `e` edits. Esc / Ctrl-C close.
     Connections(ConnectionsPageState),
-    /// V3 P3 (2026-05-23): create-connection form, opened by `n` on
-    /// the Connections page. Submits to `ConnectionsStore::create`.
+    /// Create-connection form, opened by `n` on the Connections page.
+    /// Submits to `ConnectionsStore::create`.
     ConnectionForm(ConnectionFormState),
-    /// V3 P4 (2026-05-23): destructive confirm for `D` on the
     /// Vars + Envs page.
     EnvsPage(EnvsPageState),
     /// Create / edit env form.
@@ -156,11 +154,10 @@ pub enum Modal {
     /// for confirm/cancel — see [`ConfirmPromptState`]. The per-flow
     /// data lives in `ConfirmPayload` so action appliers extract it.
     ConfirmPrompt(ConfirmPromptState),
-    /// `K` (vim NORMAL) / `Alt+K` (standard): hover-preview of the
-    /// `{{ref}}` under the cursor — shows the resolved value plus
-    /// where it came from (env var / block alias). Esc / q / Ctrl-C
-    /// close. Read-only, so no key gets forwarded back to the editor.
-    RefPreview(crate::ref_preview::RefPreviewState),
+    /// `K` (vim NORMAL) / `Alt+K` (standard): the language server's
+    /// hover for the cursor. Esc / q / Ctrl-C close; any other key
+    /// closes and reaches the editor.
+    Hover(crate::lsp::HoverPopup),
 }
 
 /// Tag for the open [`Modal::Prompt`]. Carries the per-kind context
@@ -189,7 +186,7 @@ pub enum ModalOutcome {
     /// modal's sub-doc by [`crate::app::App::document_mut`]).
     Forward,
     /// Close the modal AND let the same keystroke reach the editor
-    /// scope underneath. Used by transient hover popups (RefPreview)
+    /// scope underneath. Used by the transient hover popup
     /// so motion keys like `hjkl` dismiss the popup and move the
     /// cursor in a single tap — same UX as IDE tooltips.
     CloseAndForward,
@@ -244,7 +241,7 @@ impl Modal {
             Modal::Settings(s) => settings_page_handle_key(s.capture.is_some(), key),
             Modal::BlocksUnsavedPrompt(s) => blocks_unsaved_prompt_handle_key(s, key),
             Modal::ConfirmPrompt(s) => confirm_prompt_handle_key(s, key),
-            Modal::RefPreview(_) => ref_preview_handle_key(key),
+            Modal::Hover(_) => hover_handle_key(key),
         }
     }
 

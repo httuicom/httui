@@ -124,3 +124,45 @@ pub fn success() -> Color {
 pub fn error() -> Color {
     theme::current().error
 }
+
+/// Bg of the source line a block run reported its error on.
+#[inline]
+pub fn error_line_bg() -> Color {
+    theme::current().error_line_bg
+}
+
+/// Semantic-token colors for block source.
+#[inline]
+pub fn syntax_keyword() -> Color {
+    theme::current().syntax_keyword
+}
+
+#[inline]
+pub fn syntax_string() -> Color {
+    theme::current().syntax_string
+}
+
+#[inline]
+pub fn syntax_number() -> Color {
+    theme::current().syntax_number
+}
+
+#[inline]
+pub fn syntax_function() -> Color {
+    theme::current().syntax_function
+}
+
+#[inline]
+pub fn syntax_variable() -> Color {
+    theme::current().syntax_variable
+}
+
+#[inline]
+pub fn syntax_property() -> Color {
+    theme::current().syntax_property
+}
+
+#[inline]
+pub fn syntax_type() -> Color {
+    theme::current().syntax_type
+}

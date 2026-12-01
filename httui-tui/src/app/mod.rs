@@ -35,6 +35,7 @@ mod impl_file_tab;
 mod impl_lifecycle;
 mod impl_schema;
 mod modal_state;
+mod note_conflict;
 mod note_sync;
 mod picker_state;
 mod result_tab;
@@ -108,10 +109,11 @@ pub struct App {
     /// off-screen). Updated by the renderer in `ui::blocks`.
     pub result_viewport_top: std::collections::HashMap<usize, u16>,
     /// In-memory introspection cache, fed by background tasks
-    /// spawned from `ensure_schema_loaded`. Keyed by `connection_id`.
-    /// The SQL completion engine (b) reads from here
-    /// synchronously and falls back to "loading…" when the entry is
-    /// absent. See `crate::schema` for the cache + dedup model.
+    /// spawned from `ensure_schema_loaded` (which also persist it to
+    /// the `schema_cache` table `httui-lsp` reads). Keyed by
+    /// `connection_id`. The BLOCKS edit-field completion reads from
+    /// here synchronously. See `crate::schema` for the cache + dedup
+    /// model.
     pub schema_cache: crate::schema::SchemaCache,
     /// Name of the currently-active environment, if any. Cached on
     /// startup (and after a future env switch) so the status bar can
@@ -129,11 +131,11 @@ pub struct App {
     /// Cycled via `gt`/`gT` (or `Tab`/`Shift+Tab`) while the cursor
     /// is on a result row.
     pub result_tabs: std::collections::HashMap<crate::buffer::block::BlockId, ResultPanelTab>,
-    /// Filesystem watcher for the active document. `None` until
+    /// Filesystem watcher for every open document. `None` until
     /// `wire_event_sender` runs (unit-test paths skip the watcher
-    /// since there's no main loop to receive its events). Updated
-    /// whenever the active document changes (load, tab switch,
-    /// `:e <path>`).
+    /// since there's no main loop to receive its events). Re-synced
+    /// after every key, so opening or closing a document takes effect
+    /// (`App::sync_file_watcher`).
     pub file_watcher: Option<crate::fs_watch::FileWatcher>,
     /// V3 P6 (2026-05-23): dedicated watcher for `<vault>/connections.toml`.
     /// Fires `AppEvent::FileChangedExternally` when an external tool
@@ -191,6 +193,18 @@ pub struct App {
     /// cloned from someone else can carry any command, so each new one
     /// asks first.
     pub shell_trusted: std::collections::HashSet<u64>,
+    /// The `httui-lsp` client: server lifecycle, synced documents,
+    /// diagnostics and request replies. Off until `lsp::start`.
+    pub lsp: crate::lsp::LspHost,
+    /// The DOC-view completion request in flight and the items the
+    /// open popup filters.
+    pub lsp_completion: crate::input::apply::completion::LspCompletion,
+    /// What the focused pane showed after the last key; see
+    /// `App::check_shown_document`.
+    pub shown_doc: Option<note_sync::ShownDoc>,
+    /// A note whose shown copy has unsaved edits over a newer file on
+    /// disk, waiting for the screen to be free to ask which side wins.
+    pub pending_conflict: Option<std::path::PathBuf>,
 }
 
 impl App {
@@ -259,6 +273,10 @@ impl App {
             persist: crate::persist::PersistState::default(),
             sidebar_summary: SidebarSummary::default(),
             shell_trusted: std::collections::HashSet::new(),
+            lsp: crate::lsp::LspHost::default(),
+            lsp_completion: Default::default(),
+            shown_doc: None,
+            pending_conflict: None,
         };
         app.load_initial_document();
         app.refresh_active_env_name();
@@ -328,7 +346,7 @@ impl App {
     // fase 2 p2-file_crud) as a sibling `impl App {}` block.
 }
 
-// `run` + `main_loop` + `handle_file_changed_externally` live in
+// `run` + `main_loop` live in
 // `app/event_loop.rs` (tui-v2 vertical 1, fase 2 p1-event_loop).
 // `run` is re-exported from this module so `crate::app::run` keeps
 // resolving for `main.rs`. `handle_key` deliberately STAYS here — it

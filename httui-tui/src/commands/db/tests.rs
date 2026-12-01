@@ -58,45 +58,6 @@ fn select_result(rows: serde_json::Value) -> serde_json::Value {
 // ───────────── SQL classifiers ─────────────
 
 #[test]
-fn cacheable_query_recognizes_select_family() {
-    for q in &[
-        "SELECT 1",
-        "select 1",
-        "  SELECT * FROM foo",
-        "WITH x AS (...) SELECT 1",
-        "EXPLAIN SELECT 1",
-        "PRAGMA table_info('users')",
-        "SHOW TABLES",
-        "DESC users",
-    ] {
-        assert!(is_cacheable_query(q), "expected cacheable: {q}");
-    }
-}
-
-#[test]
-fn cacheable_query_rejects_mutations() {
-    for q in &[
-        "UPDATE users SET x = 1",
-        "DELETE FROM users",
-        "INSERT INTO users VALUES (1)",
-        "REPLACE INTO users VALUES (1)",
-        "CREATE TABLE x (id INT)",
-        "DROP TABLE x",
-        "ALTER TABLE x ADD COLUMN y INT",
-        "TRUNCATE TABLE x",
-    ] {
-        assert!(!is_cacheable_query(q), "expected mutation: {q}");
-    }
-}
-
-#[test]
-fn cacheable_query_strips_leading_comments() {
-    assert!(is_cacheable_query("-- daily report\nSELECT 1"));
-    assert!(is_cacheable_query("/* multi\n   line */\nSELECT 1"));
-    assert!(!is_cacheable_query("-- cleanup job\nDELETE FROM users"));
-}
-
-#[test]
 fn writing_query_recognizes_mutations() {
     for q in &[
         "UPDATE users SET x=1",
@@ -224,7 +185,7 @@ fn resolve_block_refs_replaces_refs_with_question_marks() {
     let (sql, binds) = resolve_block_refs(
         doc.segments(),
         blocks[1],
-        "SELECT * FROM users WHERE id = {{upstream.id}}",
+        "SELECT * FROM users WHERE id = {{upstream.response.id}}",
         &empty_env(),
     )
     .expect("resolves");
@@ -241,7 +202,7 @@ fn resolve_block_refs_keeps_non_ascii_sql_intact() {
     let (sql, binds) = resolve_block_refs(
         doc.segments(),
         blocks[1],
-        "SELECT 'São Paulo', 'ação' WHERE id = {{upstream.id}} -- ç {{ unclosed",
+        "SELECT 'São Paulo', 'ação' WHERE id = {{upstream.response.id}} -- ç {{ unclosed",
         &empty_env(),
     )
     .expect("resolves");
@@ -254,14 +215,13 @@ fn resolve_block_refs_keeps_non_ascii_sql_intact() {
 
 #[test]
 fn multi_statement_classifiers_judge_every_statement() {
-    use super::{is_cacheable_query, is_unscoped_destructive, is_writing_query};
+    use super::{is_unscoped_destructive, is_writing_query};
     assert!(is_writing_query("SELECT 1; DELETE FROM t WHERE id = 1"));
-    assert!(!is_cacheable_query("SELECT 1; DELETE FROM t WHERE id = 1"));
     assert!(is_unscoped_destructive("SELECT 1; DELETE FROM t"));
     assert!(!is_unscoped_destructive(
         "SELECT 1; DELETE FROM t WHERE id = 1"
     ));
-    assert!(is_cacheable_query("SELECT 1; SELECT ';' AS semi"));
+    assert!(!is_writing_query("SELECT 1; SELECT ';' AS semi"));
     assert!(!is_writing_query("SELECT 1; -- DELETE FROM t\nSELECT 2"));
     use super::sql::writing_statement_verb;
     assert_eq!(
@@ -288,7 +248,7 @@ fn resolve_block_refs_blocks_sql_injection_via_string_value() {
     let (sql, binds) = resolve_block_refs(
         doc.segments(),
         blocks[1],
-        "SELECT * FROM users WHERE id = {{evil.id}}",
+        "SELECT * FROM users WHERE id = {{evil.response.id}}",
         &empty_env(),
     )
     .expect("resolves");
@@ -315,7 +275,7 @@ fn resolve_block_refs_emits_one_bind_per_placeholder_in_order() {
     let (sql, binds) = resolve_block_refs(
         doc.segments(),
         blocks[1],
-        "SELECT {{src.a}}, {{src.b}}, {{src.c}}",
+        "SELECT {{src.response.a}}, {{src.response.b}}, {{src.response.c}}",
         &empty_env(),
     )
     .expect("resolves");
@@ -345,7 +305,7 @@ fn resolve_block_refs_preserves_value_types() {
     let (_, binds) = resolve_block_refs(
         doc.segments(),
         blocks[1],
-        "SELECT {{src.n}}, {{src.f}}, {{src.z}}",
+        "SELECT {{src.response.n}}, {{src.response.f}}, {{src.response.z}}",
         &empty_env(),
     )
     .expect("resolves");
@@ -383,7 +343,7 @@ fn resolve_block_refs_rejects_array_or_object_value() {
     let err = resolve_block_refs(
         doc.segments(),
         blocks[1],
-        "SELECT * FROM x WHERE y = {{src.items}}",
+        "SELECT * FROM x WHERE y = {{src.response.items}}",
         &empty_env(),
     )
     .expect_err("array values can't bind");
@@ -398,7 +358,7 @@ fn resolve_block_refs_unknown_alias_errors() {
     let err = resolve_block_refs(
         doc.segments(),
         blocks[0],
-        "SELECT * FROM x WHERE y = {{ghost.id}}",
+        "SELECT * FROM x WHERE y = {{ghost.response.id}}",
         &empty_env(),
     )
     .expect_err("ghost alias has no upstream block");
@@ -899,8 +859,8 @@ fn strip_leading_sql_comments_handles_unterminated_comments() {
 
 #[test]
 fn empty_query_is_classified_as_a_single_statement() {
-    use super::{is_cacheable_query, is_writing_query};
-    assert!(!is_cacheable_query(""));
+    use super::is_writing_query;
+    assert!(!is_writing_query(""));
     assert!(!is_writing_query("   "));
 }
 

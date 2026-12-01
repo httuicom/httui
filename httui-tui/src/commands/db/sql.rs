@@ -24,7 +24,7 @@ pub fn strip_leading_sql_comments(query: &str) -> &str {
 
 /// The `;`-separated statements of a block, as the executor runs them.
 /// The classifiers below judge EVERY statement: `SELECT 1; DELETE …`
-/// is a write, needs the confirm, and must never be served from cache.
+/// is a write and needs the confirm.
 fn statements(query: &str) -> Vec<String> {
     let stmts = httui_core::db::sql_scanner::split_statements(query);
     if stmts.is_empty() {
@@ -32,13 +32,6 @@ fn statements(query: &str) -> Vec<String> {
     } else {
         stmts
     }
-}
-
-/// Read-only statements cache (SELECT/EXPLAIN/WITH/SHOW/PRAGMA/DESC);
-/// a block with any other statement (UPDATE/DELETE/INSERT/DDL) bypasses
-/// the cache.
-pub fn is_cacheable_query(query: &str) -> bool {
-    statements(query).iter().all(|s| stmt_is_cacheable(s))
 }
 
 /// Read-only gate uses this — strict allowlist, true when any statement
@@ -71,15 +64,6 @@ pub fn writing_statement_verb(query: &str) -> Option<String> {
             .take_while(|c| c.is_ascii_alphabetic())
             .collect::<String>()
             .to_ascii_uppercase(),
-    )
-}
-
-fn stmt_is_cacheable(query: &str) -> bool {
-    let s = strip_leading_sql_comments(query);
-    let first_word: String = s.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
-    matches!(
-        first_word.to_ascii_uppercase().as_str(),
-        "SELECT" | "WITH" | "EXPLAIN" | "SHOW" | "PRAGMA" | "DESC" | "DESCRIBE"
     )
 }
 
@@ -162,7 +146,8 @@ pub fn compute_db_cache_hash(
 /// Fire-and-forget save to the on-disk cache. Failure is logged but
 /// never surfaces — cache writes are best-effort. `alias` is optional
 /// — anonymous blocks still get a hash-keyed row but won't be findable
-/// by `get_latest_block_result_by_alias`.
+/// by `get_latest_block_result_by_alias`. The task resolves to whether
+/// the row landed, for callers that react to the save.
 #[allow(clippy::too_many_arguments)]
 pub fn save_db_cache_async(
     pool: sqlx::SqlitePool,
@@ -172,18 +157,15 @@ pub fn save_db_cache_async(
     value: serde_json::Value,
     elapsed_ms: u64,
     results: &[httui_core::executor::db::types::DbResult],
-) {
+) -> tokio::task::JoinHandle<bool> {
     use httui_core::executor::db::types::DbResult;
     let total_rows: Option<i64> = results.first().and_then(|r| match r {
         DbResult::Select { rows, .. } => Some(rows.len() as i64),
         _ => None,
     });
-    let response_str = match serde_json::to_string(&value) {
-        Ok(s) => s,
-        Err(_) => return,
-    };
+    let response_str = value.to_string();
     tokio::spawn(async move {
-        let _ = httui_core::block_results::save_block_result_with_alias(
+        httui_core::block_results::save_block_result_with_alias(
             &pool,
             &file_path,
             &hash,
@@ -193,6 +175,22 @@ pub fn save_db_cache_async(
             elapsed_ms as i64,
             total_rows,
         )
-        .await;
-    });
+        .await
+        .is_ok()
+    })
+}
+
+/// Fire-and-forget upsert of the inferred shape of `value` for `alias`,
+/// without a `block_results` row. Resolves to whether it landed.
+pub fn save_db_shape_async(
+    pool: sqlx::SqlitePool,
+    file_path: String,
+    alias: String,
+    value: serde_json::Value,
+) -> tokio::task::JoinHandle<bool> {
+    tokio::spawn(async move {
+        httui_core::block_schema::upsert_block_schema(&pool, &file_path, &alias, &value)
+            .await
+            .is_ok()
+    })
 }

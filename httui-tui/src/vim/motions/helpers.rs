@@ -123,6 +123,21 @@ pub(super) fn raw_line_start_offset(rope: &Rope, offset: usize) -> usize {
 /// returns one before `len_chars`. Used by vim's `l`, `$`, and the
 /// raw-rope edge clamps.
 pub(super) fn raw_line_end_offset(rope: &Rope, offset: usize) -> usize {
+    let (line_start, content_end) = raw_line_bounds(rope, offset);
+    if content_end > line_start {
+        content_end.saturating_sub(1)
+    } else {
+        line_start
+    }
+}
+
+/// One past the last char of the raw line holding `offset` (on its
+/// `\n`, or at the rope end): where a between-chars caret sits after End.
+pub(super) fn raw_line_content_end(rope: &Rope, offset: usize) -> usize {
+    raw_line_bounds(rope, offset).1
+}
+
+fn raw_line_bounds(rope: &Rope, offset: usize) -> (usize, usize) {
     let off = offset.min(rope.len_chars());
     let line = rope.char_to_line(off);
     let line_start = rope.line_to_char(line);
@@ -138,11 +153,7 @@ pub(super) fn raw_line_end_offset(rope: &Rope, offset: usize) -> usize {
     } else {
         next_line_start
     };
-    if content_end > line_start {
-        content_end.saturating_sub(1)
-    } else {
-        line_start
-    }
+    (line_start, content_end)
 }
 
 /// Borrow the [`BlockNode`] living at `segment_idx`, if any. Wrapping

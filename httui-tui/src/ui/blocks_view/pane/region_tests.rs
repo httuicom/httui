@@ -27,13 +27,11 @@ fn multiline_edit_pans_to_keep_caret_visible() {
             render_multiline_region(
                 f,
                 Rect::new(0, 0, 40, 4),
-                "db-postgres",
-                true,
+                EditField::DbQuery,
+                &FieldMarks::default(),
                 "",
                 "(no query)",
                 &pane,
-                true,
-                |f| matches!(f, EditField::DbQuery),
                 None,
             );
         })
@@ -75,13 +73,11 @@ fn multiline_edit_scrolls_vertically_to_the_caret_row() {
             render_multiline_region(
                 f,
                 Rect::new(0, 0, 40, 4),
-                "db-postgres",
-                true,
+                EditField::DbQuery,
+                &FieldMarks::default(),
                 "",
                 "(no query)",
                 &pane,
-                true,
-                |f| matches!(f, EditField::DbQuery),
                 None,
             );
         })
@@ -98,53 +94,55 @@ fn multiline_edit_scrolls_vertically_to_the_caret_row() {
 }
 
 #[test]
-fn multiline_json_body_is_syntax_highlighted() {
+fn multiline_fields_take_the_server_marks_and_placeholders_stay_plain() {
     use ratatui::backend::TestBackend;
     use ratatui::Terminal;
-    let body = "{\n  \"name\": \"joao\"\n}";
-    let mut doc = crate::buffer::Document::from_markdown(&format!("{body}\n")).unwrap();
-    doc.set_cursor(crate::buffer::Cursor::InProse {
-        segment_idx: 0,
-        offset: 0,
-    });
-    let mut pane = crate::pane::Pane::empty();
-    pane.block_edit = Some(Box::new(crate::app::RegionEdit {
-        field: EditField::HttpBody,
-        input: crate::app::TextInput {
-            doc,
-            sub_mode: crate::app::EditSubMode::Insert,
-        },
-    }));
-    let backend = TestBackend::new(30, 5);
-    let mut terminal = Terminal::new(backend).unwrap();
-    terminal
-        .draw(|f| {
-            render_multiline_region(
-                f,
-                Rect::new(0, 0, 30, 5),
-                "http",
-                true,
-                "",
-                "(no body)",
-                &pane,
-                true,
-                |f| matches!(f, EditField::HttpBody),
-                None,
-            );
-        })
-        .unwrap();
-    let buf = terminal.backend().buffer().clone();
-    // Text stays verbatim on screen…
-    let text: String = (0..5)
-        .flat_map(|y| (0..30).map(move |x| (x, y)))
-        .map(|(x, y)| buf.cell((x, y)).unwrap().symbol().to_string())
-        .collect();
-    assert!(text.contains("\"name\""), "verbatim JSON: {text:?}");
-    // …and at least one cell carries the JSON key colour (cyan).
-    let has_colour = (0..5)
-        .flat_map(|y| (0..30).map(move |x| (x, y)))
-        .any(|(x, y)| buf.cell((x, y)).unwrap().fg == ratatui::style::Color::Cyan);
-    assert!(has_colour, "JSON keys must be coloured");
+    const URI: &str = "file:///v/n.md#blocks";
+    let note = "```http alias=a\nPOST https://x\n\n{\n  \"k\": {{a.b}}\n}\n```\n";
+    let doc = crate::lsp::blocks_doc::BlocksDoc::build(note, 0, "http", None, None).unwrap();
+    let mut lsp = crate::lsp::LspHost::default();
+    lsp.seed_text(URI, 1, &doc.text);
+    lsp.seed_tokens(
+        URI,
+        1,
+        vec![crate::lsp::SemanticToken {
+            line: 4,
+            start: 9,
+            length: 1,
+            token_type: "httui.alias".into(),
+            modifiers: Vec::new(),
+        }],
+    );
+    let marks = FieldMarks::of(&doc, URI, &lsp);
+    let pane = crate::pane::Pane::empty();
+    let paint = |body: &str| {
+        let mut terminal = Terminal::new(TestBackend::new(30, 4)).unwrap();
+        terminal
+            .draw(|f| {
+                render_multiline_region(
+                    f,
+                    Rect::new(0, 0, 30, 4),
+                    EditField::HttpBody,
+                    &marks,
+                    body,
+                    "(no body)",
+                    &pane,
+                    None,
+                );
+            })
+            .unwrap();
+        terminal.backend().buffer().clone()
+    };
+    let buf = paint("{\n  \"k\": {{a.b}}\n}");
+    assert_eq!(buf.cell((9, 1)).unwrap().symbol(), "a");
+    assert_eq!(
+        buf.cell((9, 1)).unwrap().fg,
+        crate::ui::palette::syntax_variable()
+    );
+    assert_eq!(buf.cell((10, 1)).unwrap().fg, ratatui::style::Color::Reset);
+    let empty = paint("");
+    assert_eq!(empty.cell((0, 0)).unwrap().symbol(), "(");
+    assert_eq!(empty.cell((0, 0)).unwrap().fg, ratatui::style::Color::Reset);
 }
 
 #[test]
@@ -159,13 +157,11 @@ fn multiline_nav_mode_renders_unpanned() {
             render_multiline_region(
                 f,
                 Rect::new(0, 0, 40, 3),
-                "db-postgres",
-                false,
+                EditField::DbQuery,
+                &FieldMarks::default(),
                 "SELECT HEADCOL FROM t",
                 "(no query)",
                 &pane,
-                true,
-                |f| matches!(f, EditField::DbQuery),
                 None,
             );
         })
@@ -179,29 +175,10 @@ fn multiline_nav_mode_renders_unpanned() {
 }
 
 #[test]
-fn refs_spans_chips_a_reference() {
-    let spans = refs_spans("/users/{{id}}", false);
-    let chip = spans
-        .iter()
-        .find(|s| s.content == "{{id}}")
-        .expect("ref chip span");
-    assert_eq!(chip.style, crate::ui::blocks::ref_highlight::normal_style());
-}
-
-#[test]
-fn refs_spans_plain_text_is_a_single_span() {
-    let spans = refs_spans("no refs here", false);
-    assert_eq!(spans.len(), 1);
-    assert_eq!(spans[0].content, "no refs here");
-}
-
-#[test]
-fn refs_spans_underlines_every_span_when_focused() {
-    let spans = refs_spans("a {{b}} c", true);
-    assert!(!spans.is_empty());
-    assert!(spans
-        .iter()
-        .all(|s| s.style.add_modifier.contains(Modifier::UNDERLINED)));
+fn windowed_counts_the_chars_it_skips() {
+    assert_eq!(windowed("abcdefghij", 3, 4), (3, "defg"));
+    assert_eq!(windowed("ñbc", 0, 2), (0, "ñb"));
+    assert_eq!(windowed("abc", 0, 0), (0, ""));
 }
 
 #[test]

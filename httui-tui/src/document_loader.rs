@@ -56,7 +56,9 @@ fn first_markdown(entries: &[FileEntry]) -> Option<String> {
 pub fn load_document(vault: &Path, file: &Path) -> TuiResult<Document> {
     let raw = httui_core::fs::read_note(&vault.to_string_lossy(), &file.to_string_lossy())
         .map_err(|e| TuiError::Config(format!("read {}: {e}", file.display())))?;
-    Document::from_markdown(&raw)
+    let mut doc = Document::from_markdown(&raw)?;
+    doc.note_disk_text(&raw);
+    Ok(doc)
 }
 
 /// Same as `load_document` but also rehydrates each block's

@@ -4,9 +4,10 @@
 //! (`Tab`/`Enter`/`Esc`/`Ctrl-n`/`Ctrl-p`) and routes them here while
 //! the popup is open.
 //!
-//! Anchored below the focused block — if there isn't enough room
-//! below, fall back above. We keep the popup short (≤8 rows) so it doesn't dwarf the
-//! editor while the user is typing a single keyword.
+//! Drops from the caret — below it when the list fits, else on the
+//! side of the caret row with more room. We keep the popup short
+//! (≤8 rows) so it doesn't dwarf the editor while the user is typing a
+//! single keyword.
 use ratatui::{
     layout::Rect,
     style::Style,
@@ -93,9 +94,9 @@ pub fn render(
 
 /// Compute the popup rect: anchor it just below the cursor's
 /// current screen line so it tracks where the user is typing — same
-/// pattern as `lang-sql` autocomplete on the desktop. Falls back
-/// above the cursor when there's no room below; centered fallback
-/// when the block is off-screen.
+/// pattern as `lang-sql` autocomplete on the desktop. Opens above the
+/// cursor when that side has more room; centered fallback when the
+/// block is off-screen.
 ///
 /// Block geometry: the block paints full-width in `editor_area`,
 /// with a 1-cell border. The cursor's prefix starts at
@@ -133,14 +134,15 @@ fn compute_popup_rect(
         });
         (cursor_x, cursor_y)
     });
-    // `TruncateBelow` mirrors the pre-helper policy: never flip above
-    // (would cover the prose the user is referencing — 2026-05-23
-    // decision); shrink the popup or center when there's no room.
     crate::ui::anchor::place_near_caret(
         editor_area,
         width,
         popup_height,
         caret,
-        crate::ui::anchor::CaretPlacement::TruncateBelow,
+        crate::ui::anchor::CaretPlacement::RoomierSide,
     )
 }
+
+#[cfg(test)]
+#[path = "completion_popup_tests.rs"]
+mod tests;

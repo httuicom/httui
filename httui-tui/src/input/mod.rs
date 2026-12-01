@@ -28,6 +28,8 @@ pub mod types;
 #[cfg(test)]
 mod alt_keys_flow_tests;
 #[cfg(test)]
+mod blocks_draft_switch_flow_tests;
+#[cfg(test)]
 mod blocks_layout_flow_tests;
 #[cfg(test)]
 mod blocks_params_flow_tests;
@@ -38,9 +40,13 @@ mod dispatch_modes_tests;
 #[cfg(test)]
 mod form_flow_tests;
 #[cfg(test)]
+mod goal_column_flow_tests;
+#[cfg(test)]
 mod modal_style_flow_tests;
 #[cfg(test)]
 mod popups_flow_tests;
+#[cfg(test)]
+mod ref_runtime_flow_tests;
 #[cfg(test)]
 mod shell_block_flow_tests;
 #[cfg(test)]

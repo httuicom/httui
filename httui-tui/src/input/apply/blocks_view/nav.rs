@@ -168,7 +168,11 @@ pub(crate) fn active_region_row_count(app: &App) -> usize {
     let Some(list) = http_table_for_region(pane.block_region) else {
         return 1;
     };
-    match pane.block_draft.as_ref() {
+    let draft = pane
+        .block_draft
+        .as_deref()
+        .filter(|d| d.is_for(&file.path, block.line_start, &block.block_type));
+    match draft {
         Some(draft) => draft.kv_count(list).max(1),
         None => read_kv_count(&app.vault_path, &file.path, block.line_start, list).max(1),
     }

@@ -127,8 +127,9 @@ pub(super) fn save_shell_result_async(
     let response = result.to_string();
     let alias = run.alias.clone();
     let pool = app.pool_manager.app_pool().clone();
+    let refresh = app.lsp.refresh_handle();
     tokio::spawn(async move {
-        if let Err(e) = httui_core::block_results::save_block_result_with_alias(
+        match httui_core::block_results::save_block_result_with_alias(
             &pool,
             &file_path,
             &hash,
@@ -140,7 +141,9 @@ pub(super) fn save_shell_result_async(
         )
         .await
         {
-            tracing::warn!("shell cache: save failed: {e}");
+            // The language server reads saved results for typed hovers.
+            Ok(_) => refresh.notify(),
+            Err(e) => tracing::warn!("shell cache: save failed: {e}"),
         }
     });
 }

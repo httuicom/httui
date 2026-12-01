@@ -9,6 +9,7 @@ use ratatui::{
 use crate::app::{BlockMeta, EditField, FileBlocks};
 use crate::pane::Pane;
 
+use super::field_marks::FieldMarks;
 use super::BlocksRenderCtx;
 
 mod view;
@@ -27,13 +28,22 @@ mod shell;
 use region_tabs::{render_region_tabs, TabCell};
 mod tab_bar;
 
+/// What a leaf paints with besides its pane: whether it has the focus
+/// (and so the visual selection and the running chip), and the server
+/// state its fields are colored from.
+#[derive(Clone, Copy)]
+pub(super) struct Paint<'a> {
+    pub focused: bool,
+    pub visual_overlay: Option<crate::ui::VisualOverlay>,
+    pub running: Option<&'a str>,
+    pub lsp: &'a crate::lsp::LspHost,
+}
+
 pub(super) fn render_leaf(
     frame: &mut Frame,
     area: Rect,
     leaf: &Pane,
-    focused: bool,
-    visual_overlay: Option<crate::ui::VisualOverlay>,
-    running: Option<&str>,
+    paint: Paint<'_>,
     ctx: &mut BlocksRenderCtx<'_>,
 ) {
     // No outer pane frame — the region cards (REQUEST / RESPONSE /
@@ -60,17 +70,7 @@ pub(super) fn render_leaf(
         return;
     };
 
-    render_block(
-        frame,
-        area,
-        file,
-        block,
-        leaf,
-        focused,
-        visual_overlay,
-        running,
-        ctx,
-    );
+    render_block(frame, area, file, block, leaf, paint, ctx);
 }
 
 fn paint_empty_state(frame: &mut Frame, area: Rect) {
@@ -134,21 +134,31 @@ fn paint_missing(frame: &mut Frame, area: Rect) {
     frame.render_widget(Paragraph::new(line), area);
 }
 
-#[allow(clippy::too_many_arguments)]
 fn render_block(
     frame: &mut Frame,
     area: Rect,
     file: &FileBlocks,
     block: &BlockMeta,
     pane: &Pane,
-    pane_focused: bool,
-    visual_overlay: Option<crate::ui::VisualOverlay>,
-    running: Option<&str>,
+    paint: Paint<'_>,
     ctx: &mut BlocksRenderCtx<'_>,
 ) {
-    let dirty = pane.block_draft.is_some();
-    let parsed = load_view(ctx.vault, file, block, pane);
-    let footer_lines = footer::compute_footer_lines(ctx.vault, file, block, &parsed);
+    let Paint {
+        focused: pane_focused,
+        visual_overlay,
+        running,
+        lsp,
+    } = paint;
+    let dirty = pane
+        .block_draft
+        .as_deref()
+        .is_some_and(|d| d.is_for(&file.path, block.line_start, &block.block_type));
+    let mut parsed = load_view(ctx.vault, file, block, pane);
+    let source = crate::lsp::blocks::pane_doc(ctx.vault, file, block, pane);
+    if let Some((uri, doc)) = &source {
+        parsed.marks = FieldMarks::of(doc, uri, lsp);
+    }
+    let footer_lines = footer::compute_footer_lines(source.as_ref(), lsp, &parsed);
     let footer_h = footer_lines.len() as u16;
     let multi_tab = pane.tab_count() > 1;
     let tab_h: u16 = if multi_tab { 1 } else { 0 };
@@ -188,7 +198,6 @@ fn render_block(
             chunks[2],
             region,
             &parsed,
-            &block.block_type,
             pane,
             pane_focused,
             visual_overlay,
@@ -272,42 +281,42 @@ fn field_style(focused: bool) -> Style {
     }
 }
 
-/// `{{ref}}` placeholders rendered as chips via the same highlighter the
-/// DOC view uses, so refs paint identically across views. Underlines
-/// every span when the field carries the NAV cursor.
-fn refs_spans(text: &str, focused: bool) -> Vec<Span<'static>> {
-    let mut spans =
-        crate::ui::blocks::ref_highlight::highlight_refs(text, &std::collections::HashSet::new());
-    if focused {
-        for s in &mut spans {
-            s.style = s.style.add_modifier(Modifier::UNDERLINED);
-        }
+/// Publish `cell` (the focused field's first cell) for popups about that
+/// field — the hover — while nothing is being edited, so they open under
+/// the field instead of over it. An open edit publishes its caret instead,
+/// and only the focused pane publishes: the slot is shared by every pane.
+pub(super) fn nav_anchor(
+    pane: &Pane,
+    focused: bool,
+    cell: (u16, u16),
+    ctx: &mut BlocksRenderCtx<'_>,
+) {
+    if focused && pane.block_edit.is_none() {
+        *ctx.popup_cursor_cell = Some(cell);
     }
-    spans
 }
 
-/// Render a multi-line value (HTTP body / DB query) borderless into
-/// `inner`. In EDIT it paints the buffer and places the caret.
+/// Render a multi-line value (HTTP body, DB query, shell command)
+/// borderless into `inner`, colored by the server's marks for `field`.
+/// In EDIT it paints the buffer and places the caret.
 #[allow(clippy::too_many_arguments)]
 fn render_multiline_region(
     frame: &mut Frame,
     inner: Rect,
-    block_type: &str,
-    focused: bool,
+    field: EditField,
+    marks: &FieldMarks,
     fallback: &str,
     placeholder: &str,
     pane: &Pane,
-    pane_focused: bool,
-    field_matches: impl Fn(&EditField) -> bool,
     visual_overlay: Option<crate::ui::VisualOverlay>,
 ) -> Option<(u16, u16)> {
-    let _ = (focused, pane_focused);
     if inner.width == 0 || inner.height == 0 {
         return None;
     }
-    let active_edit = pane.block_edit.as_ref().filter(|e| field_matches(&e.field));
+    let active_edit = pane.block_edit.as_ref().filter(|e| e.field == field);
     let mut pan: u16 = 0;
     let mut top: u16 = 0;
+    let mut styled = true;
     let (text, caret): (String, Option<(u16, u16)>) = if let Some(edit) = active_edit {
         let text = edit.current_text();
         let (row, col) = edit_cursor_row_col(edit);
@@ -323,41 +332,24 @@ fn render_multiline_region(
             .map(|cx| (cx, cy));
         (text, caret)
     } else if fallback.is_empty() {
+        styled = false;
         (placeholder.to_string(), None)
     } else {
         (fallback.to_string(), None)
     };
-    // SQL blocks pick up the same syntax highlighter the DOC view
-    // uses (`ui::sql_highlight::highlight`). HTTP body paints `{{ref}}`
-    // as chips in NAV; while editing it stays verbatim so the caret
-    // column and the visual-selection overlay map 1:1 to bytes.
-    let looks_like_json = text.trim_start().starts_with(['{', '[']);
-    let rendered: Vec<Line<'static>> = if block_type.starts_with("db") {
-        crate::ui::sql_highlight::highlight(&text)
-            .into_iter()
-            .map(Line::from)
-            .collect()
-    } else if looks_like_json {
-        // JSON bodies get the same lexer the DOC view uses; the spans
-        // reproduce the text verbatim, so the caret/overlay byte
-        // mapping holds in EDIT just like the SQL branch above.
-        text.split('\n')
-            .map(|l| {
-                Line::from(crate::ui::blocks::overlay_refs_on_spans(
-                    crate::ui::blocks::http_panel::highlight_json_line(l),
-                    &std::collections::HashSet::new(),
-                ))
-            })
-            .collect()
-    } else if active_edit.is_some() {
-        text.split('\n')
-            .map(|l| Line::from(Span::raw(l.to_string())))
-            .collect()
-    } else {
-        text.split('\n')
-            .map(|l| Line::from(refs_spans(l, false)))
-            .collect()
-    };
+    // Marks style chars without adding any, so the caret column and the
+    // visual-selection overlay still map 1:1 onto the text.
+    let rendered: Vec<Line<'static>> = text
+        .split('\n')
+        .enumerate()
+        .map(|(i, l)| {
+            if styled {
+                marks.line(&field, i, 0, l, Style::default())
+            } else {
+                Line::from(Span::raw(l.to_string()))
+            }
+        })
+        .collect();
     frame.render_widget(Paragraph::new(rendered).scroll((top, pan)), inner);
     if let Some((cx, cy)) = caret {
         if cx < inner.x + inner.width && cy < inner.y + inner.height {
@@ -371,6 +363,18 @@ fn render_multiline_region(
         crate::ui::overlay_visual_selection(frame, inner, &edit.doc, top, pan, overlay);
     }
     caret
+}
+
+/// `text` windowed to `width` columns from column `left`, with the
+/// number of chars the window starts past.
+fn windowed(text: &str, left: u16, width: u16) -> (usize, &str) {
+    let shown = crate::buffer::viewport2d::window_slice(text, left, width);
+    if shown.is_empty() {
+        return (0, shown);
+    }
+    // `window_slice` returns a subslice of `text`.
+    let start = shown.as_ptr() as usize - text.as_ptr() as usize;
+    (text[..start].chars().count(), shown)
 }
 
 fn render_fallback(frame: &mut Frame, area: Rect, raw: &str) {

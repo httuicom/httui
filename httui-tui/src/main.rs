@@ -1,6 +1,5 @@
 // coverage:exclude file — binary entrypoint: cli parse + tracing/db/vault
 // bootstrap + app::run wiring; no testable business logic.
-// (2026-05-19, tui-V1 Fase 2 P3; log_dir extracted to config.rs)
 use clap::Parser;
 use tracing_appender::rolling;
 use tracing_subscriber::{fmt, prelude::*, EnvFilter};
@@ -19,11 +18,11 @@ mod event;
 mod fs_watch;
 mod git;
 mod input;
+mod lsp;
 mod modal;
 mod pane;
 mod pane_tabs;
 mod persist;
-mod ref_preview;
 mod schema;
 mod session_overrides;
 mod sql_completion;

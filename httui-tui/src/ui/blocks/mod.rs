@@ -1,10 +1,10 @@
-//! Render an executable block as a bordered widget.
+//! Render an executable block as a bordered card.
 //!
-//! Visual only — fields aren't editable yet, no run button, no tabs.
-//! Each block type gets a tailored body (HTTP shows method+URL, DB
-//! shows the SQL, E2E lists steps). Forward-compat: unknown block
-//! types fall through to a generic body so new types render reasonably
-//! even before they have a dedicated function.
+//! HTTP, DB and shell cards paint the block's raw text — what the user
+//! edits — styled by the semantic tokens and diagnostics of
+//! `httui-lsp` ([`source`]), between a chrome header and footer and
+//! above their result panel. E2E and unknown block types fall through
+//! to a generic body.
 
 use ratatui::{
     layout::Rect,
@@ -21,42 +21,90 @@ use crate::buffer::block::{BlockNode, ExecutionState};
 mod db_chrome;
 pub(crate) mod db_table;
 pub(crate) mod http_panel;
-pub(crate) mod ref_highlight;
 pub(crate) mod result_tabs;
 pub(crate) mod shell_panel;
+pub(crate) mod source;
+pub(crate) mod token_style;
+
+pub(crate) use source::{BlockMarks, DocMarks};
 
 /// Lookup `connection_id → human_name` so DB block footers can show
 /// `connection: prod-db` instead of a UUID. Empty map = render the
 /// raw fence value as-is.
 pub type ConnectionNames = HashMap<String, String>;
 
-/// Paint a single block segment. `selected_row` is `Some(idx)`
-/// when the cursor is in `Cursor::InBlockResult` (drives the row
-/// highlight inside the DB result table). `viewport_top` is
-/// `Some(&mut)` for the focused block; the result-table scroll
-/// uses it as persistent state — the window only slides when the
-/// cursor would otherwise leave it (`clamp_result_viewport`).
-/// Other blocks pass `None` and default to viewport_top = 0
-/// (rows 0..MAX_VISIBLE).
-#[allow(clippy::too_many_arguments)]
-pub fn render_block_with_selection(
+/// Block chords as the active input profile types them, for the card
+/// hints: vim's fixed `g` chords, or the `[keymap]` bindings of the
+/// standard profile (remaps included).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CardHints {
+    pub run: String,
+    pub history: String,
+    pub export: String,
+    pub settings: String,
+}
+
+impl CardHints {
+    pub(crate) fn for_app(app: &crate::app::App) -> Self {
+        use crate::commands::hints::chord;
+        Self {
+            run: chord(app, "r", "run_block"),
+            history: chord(app, "gh", "open_block_history"),
+            export: chord(app, "gx", "open_export_picker"),
+            settings: chord(app, "gs", "open_settings"),
+        }
+    }
+}
+
+/// The vim profile's chords.
+impl Default for CardHints {
+    fn default() -> Self {
+        Self {
+            run: "r".into(),
+            history: "gh".into(),
+            export: "gx".into(),
+            settings: "gs".into(),
+        }
+    }
+}
+
+/// How one card is painted this frame.
+pub(crate) struct CardView<'a> {
+    /// The document cursor is on the block: the fence rows show and
+    /// the raw text pans by `body_left`. Must agree with the
+    /// `cursor_on_block` that `buffer::layout` sized the card with.
+    pub selected: bool,
+    /// Paint the focus border (the focused pane's cursor block).
+    pub focused: bool,
+    /// The cursor row inside the result panel (`InBlockResult`).
+    pub selected_row: Option<usize>,
+    pub result_tab: crate::app::ResultPanelTab,
+    pub body_left: u16,
+    pub marks: Option<&'a BlockMarks>,
+    pub hints: &'a CardHints,
+}
+
+/// Paint a single block segment. `viewport_top` is `Some(&mut)` for
+/// the focused block; the result-table scroll uses it as persistent
+/// state — the window only slides when the cursor would otherwise
+/// leave it (`clamp_result_viewport`). Other blocks pass `None` and
+/// default to viewport_top = 0 (rows 0..MAX_VISIBLE).
+pub(crate) fn render_block_with_selection(
     frame: &mut Frame,
     area: Rect,
     b: &BlockNode,
-    selected: bool,
-    selected_row: Option<usize>,
+    view: &CardView<'_>,
     viewport_top: Option<&mut u16>,
     names: &ConnectionNames,
-    result_tab: crate::app::ResultPanelTab,
-    body_left: u16,
 ) {
+    let selected = view.selected;
     // Bordered card with state-colored border. Inside, sections
     // stack top-to-bottom: header bar → (fence header if selected)
     // → body/result panel → (fence closer if selected) → footer
     // bar. Header and footer render with a subtle bg tint so the
     // chrome separates visually from the SQL/table region —
     // matches the desktop widget's grey shells.
-    let border_color = state_color(&b.state, selected);
+    let border_color = state_color(&b.state, view.focused);
     let outer = Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
@@ -86,7 +134,7 @@ pub fn render_block_with_selection(
         width: inner.width,
         height: 1,
     };
-    db_chrome::render_db_header_bar(frame, header_rect, b, names);
+    db_chrome::render_db_header_bar(frame, header_rect, b, names, view.hints);
 
     // Bottom: footer bar.
     let footer_rect = Rect {
@@ -95,7 +143,7 @@ pub fn render_block_with_selection(
         width: inner.width,
         height: 1,
     };
-    db_chrome::render_db_footer_bar(frame, footer_rect, b, names);
+    db_chrome::render_db_footer_bar(frame, footer_rect, b, names, view.hints);
 
     // Middle: everything between header (1) and footer (1).
     let mut middle = Rect {
@@ -126,7 +174,7 @@ pub fn render_block_with_selection(
             width: middle.width,
             height: 1,
         };
-        render_fence_header_row(frame, fence_header_rect, b);
+        render_fence_header_row(frame, fence_header_rect, b, view.marks);
         if !block_owns_closer {
             let fence_closer_rect = Rect {
                 x: middle.x,
@@ -134,7 +182,7 @@ pub fn render_block_with_selection(
                 width: middle.width,
                 height: 1,
             };
-            render_fence_closer_row(frame, fence_closer_rect, b);
+            render_fence_closer_row(frame, fence_closer_rect, b, view.marks);
             middle = Rect {
                 x: middle.x,
                 y: middle.y.saturating_add(1),
@@ -152,50 +200,17 @@ pub fn render_block_with_selection(
     }
 
     if b.is_db() {
-        db_table::render_db_inner(
-            frame,
-            middle,
-            b,
-            selected_row,
-            viewport_top,
-            names,
-            result_tab,
-            selected,
-            body_left,
-        );
+        db_table::render_db_inner(frame, middle, b, view, viewport_top);
         return;
     }
 
     if b.is_shell() {
-        shell_panel::render_shell_inner(
-            frame,
-            middle,
-            b,
-            result_tab,
-            selected,
-            selected_row.is_some(),
-            body_left,
-        );
+        shell_panel::render_shell_inner(frame, middle, b, view);
         return;
     }
 
     if b.is_http() {
-        // `selected_row.is_some()` means cursor is parked in the
-        // response panel (`InBlockResult`). The panel uses this to
-        // paint a subtle "focused" cue so the user sees that `j`
-        // landed there — without this nothing changes visually
-        // when entering the response, since HTTP doesn't have a
-        // selected-row highlight like DB tables do.
-        let cursor_in_result = selected_row.is_some();
-        http_panel::render_http_inner(
-            frame,
-            middle,
-            b,
-            result_tab,
-            selected,
-            cursor_in_result,
-            body_left,
-        );
+        http_panel::render_http_inner(frame, middle, b, view);
         return;
     }
 
@@ -203,7 +218,7 @@ pub fn render_block_with_selection(
         // Cursor on, non-DB / non-HTTP: paint the raw body lines so
         // what the user is editing is what they see (parity with
         // CM6 desktop).
-        let body = raw_body_text(b);
+        let body = source::body_lines(&b.raw);
         let lines: Vec<Line<'static>> = if body.is_empty() {
             if b.is_e2e() {
                 e2e_body(b)
@@ -211,11 +226,9 @@ pub fn render_block_with_selection(
                 generic_body(b)
             }
         } else {
-            body.lines()
-                .map(|l| Line::from(Span::raw(l.to_string())))
-                .collect()
+            body.into_iter().map(Line::from).collect()
         };
-        frame.render_widget(Paragraph::new(lines).scroll((0, body_left)), middle);
+        frame.render_widget(Paragraph::new(lines).scroll((0, view.body_left)), middle);
         return;
     }
 
@@ -230,137 +243,65 @@ pub fn render_block_with_selection(
 
 /// Paint the fence header row inside the inner area (just under the
 /// chrome header bar, when the cursor sits on the block). Reads from
-/// `b.raw` so what the user types is what the row paints.
-fn render_fence_header_row(frame: &mut Frame, area: Rect, b: &BlockNode) {
+/// `b.raw` so what the user types is what the row paints; the fence
+/// tokens (language, info, alias) color it over a muted base.
+fn render_fence_header_row(
+    frame: &mut Frame,
+    area: Rect,
+    b: &BlockNode,
+    marks: Option<&BlockMarks>,
+) {
+    let text = if b.raw.len_chars() == 0 {
+        "```".to_string()
+    } else {
+        source::line_text(&b.raw, 0)
+    };
+    render_fence_row(frame, area, marks, 0, &text);
+}
+
+/// Paint the fence closer row (just above the chrome footer bar, or
+/// under the body for cards that own their closer).
+fn render_fence_closer_row(
+    frame: &mut Frame,
+    area: Rect,
+    b: &BlockNode,
+    marks: Option<&BlockMarks>,
+) {
+    match source::closer_line(&b.raw) {
+        Some(idx) => render_fence_row(frame, area, marks, idx, &source::line_text(&b.raw, idx)),
+        None => render_fence_row(frame, area, None, 0, "```"),
+    }
+}
+
+fn render_fence_row(
+    frame: &mut Frame,
+    area: Rect,
+    marks: Option<&BlockMarks>,
+    line: usize,
+    text: &str,
+) {
     if area.width == 0 || area.height == 0 {
         return;
     }
-    let raw_text = b.raw.to_string();
-    let header = raw_text.lines().next().unwrap_or("```").to_string();
+    let base = Style::default().fg(crate::ui::palette::muted());
     frame.render_widget(
-        Paragraph::new(Line::from(Span::styled(
-            header,
-            Style::default().fg(Color::DarkGray),
-        ))),
+        Paragraph::new(source::source_line(marks, line, text, base)),
         area,
     );
 }
 
-/// Paint the fence closer row (just above the chrome footer bar).
-fn render_fence_closer_row(frame: &mut Frame, area: Rect, b: &BlockNode) {
-    if area.width == 0 || area.height == 0 {
-        return;
+/// The block's body lines as painted: raw text styled by `marks`, one
+/// row per body line (an empty body still takes one row).
+pub(crate) fn source_body(b: &BlockNode, marks: Option<&BlockMarks>) -> Vec<Line<'static>> {
+    let mut lines: Vec<Line<'static>> = source::body_lines(&b.raw)
+        .iter()
+        .enumerate()
+        .map(|(i, text)| source::source_line(marks, i + 1, text, Style::default()))
+        .collect();
+    if lines.is_empty() {
+        lines.push(Line::default());
     }
-    let raw_text = b.raw.to_string();
-    let closer = raw_text.lines().last().unwrap_or("```").to_string();
-    frame.render_widget(
-        Paragraph::new(Line::from(Span::styled(
-            closer,
-            Style::default().fg(Color::DarkGray),
-        ))),
-        area,
-    );
-}
-
-/// Extract the body region (lines between the fence header and the
-/// closer) from a block's raw rope, joined with `\n`. Returns an
-/// empty string when the rope is degenerate.
-fn raw_body_text(b: &BlockNode) -> String {
-    let raw = b.raw.to_string();
-    let lines: Vec<&str> = raw.lines().collect();
-    if lines.len() < 2 {
-        return String::new();
-    }
-    // Drop the fence header (line 0) and the closer (last line).
-    let body = &lines[1..lines.len().saturating_sub(1)];
-    body.join("\n")
-}
-
-// The SQL lexer fragments `{{a.b.0.c.0.d}}` into multiple spans
-// (digits are styled as numbers), so per-span ref detection misses
-// the `{{`/`}}` pair. Overlay positionally: reconstruct the line,
-// project span styles onto a per-byte map, then stamp ref ranges on
-// top and collapse runs back into spans.
-pub(crate) fn overlay_refs_on_spans(
-    spans: Vec<Span<'static>>,
-    error_refs: &std::collections::HashSet<String>,
-) -> Vec<Span<'static>> {
-    let line: String = spans.iter().map(|s| s.content.as_ref()).collect();
-    if !line.contains("{{") {
-        return spans;
-    }
-    let bytes = line.as_bytes();
-    let mut style_per_byte: Vec<Style> = vec![Style::default(); bytes.len()];
-    let mut cursor = 0usize;
-    for span in &spans {
-        let len = span.content.len();
-        for slot in style_per_byte.iter_mut().skip(cursor).take(len) {
-            *slot = span.style;
-        }
-        cursor += len;
-    }
-    for (start, end, style) in find_ref_ranges(&line, error_refs) {
-        for slot in style_per_byte.iter_mut().take(end).skip(start) {
-            *slot = style;
-        }
-    }
-    collapse_per_byte_styles(&line, &style_per_byte)
-}
-
-fn find_ref_ranges(
-    line: &str,
-    error_refs: &std::collections::HashSet<String>,
-) -> Vec<(usize, usize, Style)> {
-    let mut out: Vec<(usize, usize, Style)> = Vec::new();
-    let bytes = line.as_bytes();
-    let mut i = 0usize;
-    while i + 1 < bytes.len() {
-        if bytes[i] == b'{' && bytes[i + 1] == b'{' {
-            let inner_start = i + 2;
-            let mut j = inner_start;
-            while j + 1 < bytes.len() {
-                if bytes[j] == b'}' && bytes[j + 1] == b'}' {
-                    let inner = &line[inner_start..j];
-                    let alias = inner.split('.').next().unwrap_or("").trim();
-                    let style = if !alias.is_empty() && error_refs.contains(alias) {
-                        ref_highlight::error_style()
-                    } else {
-                        ref_highlight::normal_style()
-                    };
-                    out.push((i, j + 2, style));
-                    i = j + 2;
-                    break;
-                }
-                j += 1;
-            }
-            if j + 1 >= bytes.len() {
-                break;
-            }
-        } else {
-            i += 1;
-        }
-    }
-    out
-}
-
-fn collapse_per_byte_styles(line: &str, style_per_byte: &[Style]) -> Vec<Span<'static>> {
-    let bytes = line.as_bytes();
-    let mut out: Vec<Span<'static>> = Vec::new();
-    if bytes.is_empty() {
-        out.push(Span::raw(""));
-        return out;
-    }
-    let mut run_start = 0usize;
-    for i in 1..=bytes.len() {
-        let boundary = i == bytes.len() || style_per_byte[i] != style_per_byte[i - 1];
-        if boundary {
-            if let Ok(text) = std::str::from_utf8(&bytes[run_start..i]) {
-                out.push(Span::styled(text.to_string(), style_per_byte[i - 1]));
-            }
-            run_start = i;
-        }
-    }
-    out
+    lines
 }
 
 /// Paint a faint bg over `area` to signal "cursor lives here". Used
@@ -490,51 +431,6 @@ mod tests {
     use crate::buffer::block::{BlockId, ExecutionState};
     use serde_json::json;
 
-    // db_footer_text / db_result_line tests dropped — the footer
-    // is now painted directly into a Frame rect by render_db_footer_bar
-    // and the status text moved into that bar; verifying spans inside
-    // a frame buffer is harness-noisy enough that the visual checks
-    // graduated to manual review for V1.
-
-    #[test]
-    fn overlay_refs_keeps_ref_intact_across_numeric_fragments() {
-        use crate::ui::sql_highlight;
-        let line = "WHERE id = {{pg.response.results.0.rows.0.id}}";
-        let highlighted = sql_highlight::highlight(line);
-        let overlaid =
-            overlay_refs_on_spans(highlighted[0].clone(), &std::collections::HashSet::new());
-        let ref_style = ref_highlight::normal_style();
-        let has_full_ref_span = overlaid
-            .iter()
-            .any(|s| s.content == "{{pg.response.results.0.rows.0.id}}" && s.style == ref_style);
-        assert!(
-            has_full_ref_span,
-            "expected one merged ref span styled cyan/bold; got: {:?}",
-            overlaid
-                .iter()
-                .map(|s| (s.content.as_ref(), s.style))
-                .collect::<Vec<_>>()
-        );
-    }
-
-    #[test]
-    fn overlay_refs_uses_error_style_when_alias_in_error_set() {
-        use crate::ui::sql_highlight;
-        let line = "SELECT {{ghost.id}}";
-        let highlighted = sql_highlight::highlight(line);
-        let mut errors = std::collections::HashSet::new();
-        errors.insert("ghost".to_string());
-        let overlaid = overlay_refs_on_spans(highlighted[0].clone(), &errors);
-        let err_style = ref_highlight::error_style();
-        let has_red_ref = overlaid
-            .iter()
-            .any(|s| s.content == "{{ghost.id}}" && s.style == err_style);
-        assert!(
-            has_red_ref,
-            "expected red `{{{{ghost.id}}}}`; got: {overlaid:?}"
-        );
-    }
-
     #[test]
     fn e2e_body_lists_steps() {
         let b = BlockNode {
@@ -584,10 +480,10 @@ mod tests {
     }
 
     #[test]
-    fn raw_body_text_strips_fence_header_and_closer() {
+    fn source_body_is_one_row_per_raw_body_line() {
         let mut b = BlockNode {
             id: BlockId(0),
-            raw: ropey::Rope::from_str("```db-sqlite alias=q\nSELECT 1\nFROM t\n```"),
+            raw: ropey::Rope::from_str("```db-sqlite alias=q\nSELECT 1\n\nFROM t\n```"),
             block_type: "db-sqlite".into(),
             alias: Some("q".into()),
             display_mode: None,
@@ -596,10 +492,19 @@ mod tests {
             cached_result: None,
             result_idx: 0,
         };
-        assert_eq!(raw_body_text(&b), "SELECT 1\nFROM t");
-        // Degenerate (single-line rope) → empty.
+        let text = |lines: Vec<Line<'static>>| -> Vec<String> {
+            lines.iter().map(|l| l.to_string()).collect()
+        };
+        assert_eq!(text(source_body(&b, None)), ["SELECT 1", "", "FROM t"]);
+        // Degenerate (single-line rope) → still one row to paint.
         b.raw = ropey::Rope::from_str("only-one-line");
-        assert_eq!(raw_body_text(&b), "");
+        assert_eq!(text(source_body(&b, None)), [""]);
+    }
+
+    #[test]
+    fn default_hints_are_the_vim_chords() {
+        assert_eq!(CardHints::default().run, "r");
+        assert_eq!(CardHints::default().settings, "gs");
     }
 
     #[test]
@@ -620,40 +525,6 @@ mod tests {
         assert!(text.contains("\"key\""));
     }
 
-    #[test]
-    fn find_ref_ranges_locates_balanced_braces() {
-        let ranges = find_ref_ranges("a {{x.y}} b", &std::collections::HashSet::new());
-        assert_eq!(ranges.len(), 1);
-        let (start, end, _) = ranges[0];
-        assert_eq!(start, 2);
-        assert_eq!(end, 9);
-    }
-
-    #[test]
-    fn find_ref_ranges_skips_unmatched_open_brace() {
-        let ranges = find_ref_ranges("a {{x.y b", &std::collections::HashSet::new());
-        assert!(ranges.is_empty());
-    }
-
-    #[test]
-    fn collapse_per_byte_styles_merges_adjacent_runs() {
-        let line = "abc";
-        let s_a = Style::default().fg(Color::Cyan);
-        let s_b = Style::default().fg(Color::Green);
-        let styles = vec![s_a, s_a, s_b];
-        let spans = collapse_per_byte_styles(line, &styles);
-        assert_eq!(spans.len(), 2);
-        assert_eq!(spans[0].content, "ab");
-        assert_eq!(spans[1].content, "c");
-    }
-
-    #[test]
-    fn collapse_per_byte_styles_handles_empty_line() {
-        let spans = collapse_per_byte_styles("", &[]);
-        assert_eq!(spans.len(), 1);
-        assert_eq!(spans[0].content, "");
-    }
-
     fn http_block_simple() -> BlockNode {
         BlockNode {
             id: BlockId(0),
@@ -668,46 +539,27 @@ mod tests {
         }
     }
 
-    #[test]
-    fn render_fence_header_row_smoke_test() {
-        let b = http_block_simple();
-        let backend = ratatui::backend::TestBackend::new(40, 1);
-        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+    fn fence_rows(b: &BlockNode) -> (String, String) {
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(40, 2)).unwrap();
         terminal
             .draw(|f| {
-                render_fence_header_row(
-                    f,
-                    Rect {
-                        x: 0,
-                        y: 0,
-                        width: 40,
-                        height: 1,
-                    },
-                    &b,
-                );
+                render_fence_header_row(f, Rect::new(0, 0, 40, 1), b, None);
+                render_fence_closer_row(f, Rect::new(0, 1, 40, 1), b, None);
+                render_fence_row(f, Rect::new(0, 0, 0, 0), None, 0, "x");
             })
             .unwrap();
+        let buf = terminal.backend().buffer().clone();
+        let row = |y| (0..40).map(|x| buf[(x, y)].symbol()).collect::<String>();
+        (row(0).trim_end().to_string(), row(1).trim_end().to_string())
     }
 
     #[test]
-    fn render_fence_closer_row_smoke_test() {
-        let b = http_block_simple();
-        let backend = ratatui::backend::TestBackend::new(40, 1);
-        let mut terminal = ratatui::Terminal::new(backend).unwrap();
-        terminal
-            .draw(|f| {
-                render_fence_closer_row(
-                    f,
-                    Rect {
-                        x: 0,
-                        y: 0,
-                        width: 40,
-                        height: 1,
-                    },
-                    &b,
-                );
-            })
-            .unwrap();
+    fn fence_rows_paint_the_raw_header_and_closer_muted() {
+        let mut b = http_block_simple();
+        assert_eq!(fence_rows(&b), ("```http alias=q".into(), "```".into()));
+        b.raw = ropey::Rope::new();
+        assert_eq!(fence_rows(&b), ("```".into(), "```".into()));
     }
 
     #[test]

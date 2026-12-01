@@ -408,6 +408,7 @@ fn var_form_submit(app: &mut App) {
                 }
             });
             reload_vars(app);
+            app.refresh_active_env_name();
             app.set_status(StatusKind::Info, format!("set var \"{key}\" in {env_name}"));
         }
         Err(e) => {

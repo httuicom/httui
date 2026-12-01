@@ -36,30 +36,20 @@ impl App {
         });
     }
 
-    /// Re-sync the filesystem watcher to follow the current active
-    /// document. Cheap to call repeatedly — `FileWatcher::watch`
-    /// no-ops when the path matches the one already watched. Driven
-    /// from the main loop after every key event so a tab switch /
-    /// `:e` / file tree pick always takes effect, without having to
-    /// instrument every call site.
+    /// Re-sync the filesystem watcher to the set of open documents
+    /// (every pane in every tab, plus parked BLOCKS tabs), so an
+    /// external edit reaches each copy, not only the focused one.
+    /// Cheap to call repeatedly — `FileWatcher::watch_all` no-ops when
+    /// the set is unchanged. Driven from the main loop after every key
+    /// event so opening or closing a document always takes effect,
+    /// without having to instrument every call site.
     pub fn sync_file_watcher(&mut self) {
-        // Resolve the absolute path first so we don't hold a borrow
-        // on `self` while `file_watcher` (also on `self`) tries to
-        // mutate.
-        let absolute = self
-            .active_pane()
-            .and_then(|p| p.document_path.as_ref())
-            .map(|rel| self.vault_path.join(rel));
+        let paths = self.open_note_paths();
         let Some(watcher) = self.file_watcher.as_mut() else {
             return;
         };
-        match absolute {
-            Some(path) => {
-                if let Err(e) = watcher.watch(&path) {
-                    tracing::warn!("file watcher reattach failed: {e}");
-                }
-            }
-            None => watcher.unwatch(),
+        if let Err(e) = watcher.watch_all(&paths) {
+            tracing::warn!("file watcher reattach failed: {e}");
         }
     }
 
@@ -337,10 +327,23 @@ mod tests {
         let (mut app, _d, _v) = app_fixture("body\n").await;
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         app.file_watcher = Some(FileWatcher::new(tx));
-        // No path on the active pane → the `None` arm calls `unwatch`.
+        // No open document has a path → the empty set unwatches.
         if let Some(p) = app.active_pane_mut() {
             p.document_path = None;
         }
+        app.sync_file_watcher();
+        assert!(app.file_watcher.is_some());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn sync_file_watcher_survives_a_path_in_a_missing_folder() {
+        let (mut app, _d, _v) = app_fixture("body\n").await;
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        app.file_watcher = Some(FileWatcher::new(tx));
+        if let Some(p) = app.active_pane_mut() {
+            p.document_path = Some(std::path::PathBuf::from("gone/note.md"));
+        }
+        // The backend rejects the folder; the failure is logged only.
         app.sync_file_watcher();
         assert!(app.file_watcher.is_some());
     }

@@ -9,10 +9,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **TUI**: renaming a block's alias in block settings (`gs` / `Alt-,`) renames every ref to it in the note, in blocks and prose, through httui-lsp, and one undo reverts both; in BLOCKS view the refs change when the draft is saved (Ctrl-S). Without the server only the fence changes and the status says so.
+- **TUI**: `{{$prev.path}}` works at run time — the previous aliased block above, its response as the root (`{{$prev.body.id}}`) — and runs that block first when it hasn't run yet.
+- **TUI**: Ctrl-Space opens completion in standard mode too (remappable as `trigger_completion`).
 - **TUI**: shell block results are saved like HTTP and DB ones — after reopening, the block shows its last output and `{{alias.stdout}}` resolves without running it again (only while the command, cwd and the env values it references are unchanged). Shell runs show up in the block's run history (`gh` / `Alt-H`) and get the sidebar status dot.
+
+### Changed
+
+- **TUI (breaking)**: refs to a block's result use the `response` envelope, as in the desktop: `{{req.response.body.id}}`. The short form `{{req.body.id}}` / `{{req.status}}` no longer resolves; a run that uses it stops and names the fix (`use {{req.response.body.id}}`), and the editor underlines it with the same hint. Bare `{{alias}}`, DB `{{q.response.<col>}}` and shell `{{sh.stdout}}` are unchanged.
+- **TUI**: the editor's language features now come from httui-lsp, the language server the desktop already uses, in DOC and BLOCKS view: `{{ref}}` and SQL completion (with the same ranking and typo tolerance), hover on a ref (`K` / `Alt-K`), syntax colors, and error underlines (an unknown alias, a field missing from the last response). The TUI's own copies of that logic are gone, so both apps show the same answers. Release bundles ship the server; a dev build finds it through `HTTUI_LSP_BIN` or `PATH`. Without it, blocks show plain text and completion stays quiet (a manual trigger says the server isn't ready).
+- **TUI**: block cards in DOC show the block's text as written, colored by the server, whether or not the cursor is on them; the formatted HTTP view is gone.
+- **TUI**: with the bundled httui-lsp, hover on an environment variable shows its value and environment (secrets stay hidden) and works on refs in prose too; ref completion shows each field's last value (`42`, `Array(12)`) and offers array indices (`items.0`); an unknown `{{VAR}}` is underlined while an environment is active; JSON request bodies, `?k=` / `&k=` lines and `#` comment lines are colored again; legacy `connection_id=` fences get SQL completion.
+- **TUI**: the BLOCKS "used by" footer lists the lines of the same note that reference the block. It used to search other notes, whose refs can never reach it (a ref only sees blocks above it in its own note).
+- **TUI**: themes gain syntax colors (`syntax_keyword`, `syntax_string`, `syntax_number`, `syntax_function`, `syntax_variable`, `syntax_property`, `syntax_type`) and `error_line_bg`, all overridable in `[palette]`.
+- The `httui-core` pin moves to v0.1.3, which adds the shared language-server client the desktop's bridge now uses too; release bundles ship httui-lsp 0.2.8.
 
 ### Fixed
 
+- **TUI**: a note changed on disk by another program reloads in every tab and split that shows it, not only the focused one — a background copy used to keep the old text, and saving it overwrote the change. Copies with unsaved edits are never touched: when one is on screen the TUI asks whether to reload and drop the edits or keep them (then saving wins), in both editor profiles. A reload keeps the cursor where it was. `:e` / `:e!` without a file name reload the current note.
+- **TUI**: Up/Down keep the caret's column, also across shorter lines, in prose and inside blocks (they used to jump to the start of the line).
+- **TUI**: the completion popup opens above the caret when there's more room there, instead of squeezing to one row near the bottom of the screen; a block line that got shorter (after an undo) no longer stays scrolled sideways.
+- **TUI**: switching environments updates the colors and warnings of `{{VAR}}` refs right away, without an edit.
+- **TUI**: results of DB writes (`INSERT … RETURNING`), EXPLAIN and runs under a connection override are recorded, so refs to them complete and hover; a write's result comes back on reopen (it still runs every time).
+- **TUI**: in BLOCKS view, the hover opens under the focused field instead of over it, and the "used by" footer always describes the block on screen (it could show the previous block's refs, or none while another block had unsaved edits).
+- **TUI**: response bodies are colored from the theme, and JSON `true` / `false` / `null` look the same in requests and responses.
+- **TUI**: End inside a block puts the caret after the last character in standard mode and vim INSERT; typing after End used to land before it.
+- **TUI**: an unsaved edit in BLOCKS stays with its block. Moving to another block and editing there now asks to save the first one (Ctrl-S) — it used to show the first block's values in the other block's fields and save them into the wrong block.
+- **TUI**: in standard mode, `r` and `.` typed into an open BLOCKS field are typed, not taken as run / cancel, so `{{alias.` can be written there.
+- **TUI**: non-ASCII text (`ñ`, emoji) in a focused block no longer renders garbled.
+- **TUI**: a block card's run hint shows the key for your profile and remaps (`Alt-R`, `r`, …); its footer fits an 80-column terminal by shortening hints and long paths; opening a confirm no longer leaves blank rows in the card.
 - **TUI**: a cancelled shell run no longer shows or keeps a secret value that arrived split across two output chunks — partial output is masked again before it is displayed or saved.
 
 - **TUI**: saving a note no longer rewrites it — an unedited note is written back byte for byte, keeping the blank lines around blocks and the final newline (they were dropped on every `:w`, Ctrl-S and exit). Opening a note with an unclosed block fence no longer crashes.

@@ -14,7 +14,19 @@ use crate::buffer::block::{BlockNode, ExecutionState};
 
 use super::db_table::db_summary;
 use super::http_panel;
-use super::ConnectionNames;
+use super::{CardHints, ConnectionNames};
+
+/// A footer bar's content before it is fitted to its row.
+pub(super) struct FooterParts {
+    pub left: Vec<Span<'static>>,
+    /// Index into `left` of the span shortened when even the bare
+    /// right side doesn't fit (a URL path, a connection name).
+    pub flex: Option<usize>,
+    /// Flush-right items, joined by ` · `.
+    pub right: Vec<Span<'static>>,
+    /// Trail `right` with the run hint, room permitting.
+    pub run_hint: bool,
+}
 
 /// Subtle bg used by the header / footer chrome bars. Pulls from
 /// the active theme so light presets pick a light chrome strip.
@@ -31,6 +43,7 @@ pub(super) fn render_db_header_bar(
     area: Rect,
     b: &BlockNode,
     names: &ConnectionNames,
+    hints: &CardHints,
 ) {
     if area.width == 0 || area.height == 0 {
         return;
@@ -64,28 +77,105 @@ pub(super) fn render_db_header_bar(
         left.insert(1, Span::styled(" ", bg));
     }
 
-    let used: u16 = left.iter().map(|s| s.content.chars().count() as u16).sum();
-    let hint = if b.is_db() || b.is_http() {
-        "r run  ·  gh history  ·  gx export  ·  gs settings "
-    } else if b.is_shell() {
-        "r run "
-    } else {
-        "r run  ·  gh history  ·  gs settings "
-    };
-    let hint_len = hint.chars().count() as u16;
-    let space_for_hint = area.width.saturating_sub(used);
-    if space_for_hint >= hint_len {
-        let pad_len = space_for_hint.saturating_sub(hint_len);
-        let mut all_spans = left;
-        all_spans.push(Span::styled(" ".repeat(pad_len as usize), bg));
-        all_spans.push(Span::styled(
-            hint.to_string(),
-            bg.fg(crate::ui::palette::muted()),
-        ));
-        frame.render_widget(Paragraph::new(Line::from(all_spans)), area);
-    } else {
-        frame.render_widget(Paragraph::new(Line::from(left)), area);
+    let used = spans_width(&left);
+    let space_for_hint = (area.width as usize).saturating_sub(used);
+    let mut all_spans = left;
+    // The longest hint that fits; none when even the run chord doesn't.
+    if let Some(hint) = header_hints(b, hints)
+        .into_iter()
+        .find(|h| h.chars().count() <= space_for_hint)
+    {
+        let pad_len = space_for_hint - hint.chars().count();
+        all_spans.push(Span::styled(" ".repeat(pad_len), bg));
+        all_spans.push(Span::styled(hint, bg.fg(crate::ui::palette::muted())));
     }
+    frame.render_widget(Paragraph::new(Line::from(all_spans)), area);
+}
+
+/// Header hints from longest to shortest.
+fn header_hints(b: &BlockNode, h: &CardHints) -> Vec<String> {
+    let run = format!("{} run ", h.run);
+    let full = if b.is_db() || b.is_http() {
+        format!(
+            "{} run  ·  {} history  ·  {} export  ·  {} settings ",
+            h.run, h.history, h.export, h.settings
+        )
+    } else if b.is_shell() {
+        return vec![run];
+    } else {
+        format!(
+            "{} run  ·  {} history  ·  {} settings ",
+            h.run, h.history, h.settings
+        )
+    };
+    vec![full, run]
+}
+
+fn spans_width(spans: &[Span<'_>]) -> usize {
+    spans.iter().map(|s| s.content.chars().count()).sum()
+}
+
+/// Lay `parts` out on a row `width` cells wide: the right items flush
+/// right after the longest run hint that still fits (`press … to run`,
+/// then `… run`, then none), and — when even the bare items overflow —
+/// the left's flex span shortened with an ellipsis. Nothing is cut by
+/// the row edge while the flex span has room to give.
+fn fit_footer(mut parts: FooterParts, run: &str, width: u16, bg: Style) -> Line<'static> {
+    let dim = bg.fg(crate::ui::palette::muted());
+    let width = width as usize;
+    let mut hints = vec![None];
+    if parts.run_hint {
+        hints = vec![
+            Some(format!("press `{run}` to run")),
+            Some(format!("{run} run")),
+            None,
+        ];
+    }
+    let left_w = spans_width(&parts.left);
+    let mut right = Vec::new();
+    for hint in hints {
+        right = right_side(&parts.right, hint, bg, dim);
+        if left_w + spans_width(&right) <= width {
+            break;
+        }
+    }
+    let over = (left_w + spans_width(&right)).saturating_sub(width);
+    if let Some(span) = parts.flex.and_then(|i| parts.left.get_mut(i)) {
+        if over > 0 {
+            let keep = span.content.chars().count().saturating_sub(over + 1).max(1);
+            let short: String = span.content.chars().take(keep).collect();
+            span.content = format!("{short}…").into();
+        }
+    }
+    let pad = width.saturating_sub(spans_width(&parts.left) + spans_width(&right));
+    let mut spans = parts.left;
+    spans.push(Span::styled(" ".repeat(pad), bg));
+    spans.extend(right);
+    Line::from(spans)
+}
+
+/// `items` joined by ` · `, then the hint, then one cell of padding.
+fn right_side(
+    items: &[Span<'static>],
+    hint: Option<String>,
+    bg: Style,
+    dim: Style,
+) -> Vec<Span<'static>> {
+    let mut out: Vec<Span<'static>> = Vec::new();
+    let all = items
+        .iter()
+        .cloned()
+        .chain(hint.map(|h| Span::styled(h, dim)));
+    for item in all {
+        if !out.is_empty() {
+            out.push(Span::styled("  ·  ", dim));
+        }
+        out.push(item);
+    }
+    if !out.is_empty() {
+        out.push(Span::styled(" ", bg));
+    }
+    out
 }
 
 /// Colored `●` glyph reflecting the block's last-known execution
@@ -185,6 +275,7 @@ pub(super) fn render_db_footer_bar(
     area: Rect,
     b: &BlockNode,
     names: &ConnectionNames,
+    hints: &CardHints,
 ) {
     if area.width == 0 || area.height == 0 {
         return;
@@ -201,31 +292,27 @@ pub(super) fn render_db_footer_bar(
         ExecutionState::Error(_) => (crate::ui::palette::error(), "error"),
     };
 
-    let dim = bg.fg(crate::ui::palette::muted());
-    let (left, right) = if b.is_http() {
+    let parts = if b.is_http() {
         http_panel::http_footer_spans(b, bg, dot_color, dot_label)
     } else if b.is_db() {
         db_footer_spans(b, names, bg, dot_color, dot_label)
     } else if b.is_shell() {
         super::shell_panel::shell_footer_spans(b, bg, dot_color)
     } else {
-        let l = vec![
-            Span::raw(" "),
-            Span::styled("●", bg.fg(dot_color)),
-            Span::styled("  ", bg),
-            Span::styled(dot_label, bg.fg(crate::ui::palette::secondary())),
-        ];
-        let r = vec![Span::styled("press `r` to run ", dim)];
-        (l, r)
+        FooterParts {
+            left: vec![
+                Span::raw(" "),
+                Span::styled("●", bg.fg(dot_color)),
+                Span::styled("  ", bg),
+                Span::styled(dot_label, bg.fg(crate::ui::palette::secondary())),
+            ],
+            flex: None,
+            right: Vec::new(),
+            run_hint: true,
+        }
     };
-
-    let used_left: u16 = left.iter().map(|s| s.content.chars().count() as u16).sum();
-    let used_right: u16 = right.iter().map(|s| s.content.chars().count() as u16).sum();
-    let mut spans = left;
-    let pad_w = area.width.saturating_sub(used_left + used_right);
-    spans.push(Span::styled(" ".repeat(pad_w as usize), bg));
-    spans.extend(right);
-    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+    let line = fit_footer(parts, &hints.run, area.width, bg);
+    frame.render_widget(Paragraph::new(line), area);
 }
 
 fn db_footer_spans(
@@ -234,7 +321,7 @@ fn db_footer_spans(
     bg: Style,
     dot_color: Color,
     dot_label: &'static str,
-) -> (Vec<Span<'static>>, Vec<Span<'static>>) {
+) -> FooterParts {
     let dim = bg.fg(crate::ui::palette::muted());
     let conn_raw = b
         .params
@@ -264,14 +351,16 @@ fn db_footer_spans(
     let mut right: Vec<Span<'static>> = Vec::new();
     if let Some(s) = db_summary(b) {
         right.push(Span::styled(s, bg.fg(crate::ui::palette::secondary())));
-        right.push(Span::styled("  ·  ", dim));
     }
     if matches!(b.state, ExecutionState::Cached) {
         right.push(Span::styled("cached", bg.fg(Color::Cyan)));
-        right.push(Span::styled("  ·  ", dim));
     }
-    right.push(Span::styled("press `r` to run ", dim));
-    (left, right)
+    FooterParts {
+        left,
+        flex: Some(5),
+        right,
+        run_hint: true,
+    }
 }
 
 #[cfg(test)]
@@ -371,10 +460,10 @@ mod tests {
     fn db_footer_spans_carry_status_dot_and_run_hint() {
         let b = db_block("q", "prod");
         let names: ConnectionNames = HashMap::new();
-        let (left, right) =
-            db_footer_spans(&b, &names, Style::default(), Color::Green, "connected");
-        assert!(span_text(&left).contains("connected"));
-        assert!(span_text(&right).contains("press"));
+        let parts = db_footer_spans(&b, &names, Style::default(), Color::Green, "connected");
+        assert!(span_text(&parts.left).contains("connected"));
+        assert_eq!(parts.left[parts.flex.unwrap()].content, "prod");
+        assert!(parts.run_hint);
     }
 
     #[test]
@@ -386,7 +475,109 @@ mod tests {
             "results": [{"kind": "select", "rows": [], "has_more": false}]
         }));
         let names: ConnectionNames = HashMap::new();
-        let (_l, right) = db_footer_spans(&b, &names, Style::default(), Color::Green, "connected");
-        assert!(span_text(&right).contains("cached"));
+        let parts = db_footer_spans(&b, &names, Style::default(), Color::Green, "connected");
+        assert!(span_text(&parts.right).contains("cached"));
+    }
+
+    fn http_block(url: &str) -> BlockNode {
+        let md = format!("```http alias=a\nGET {url}\n```\n");
+        let doc = crate::buffer::Document::from_markdown(&md).unwrap();
+        let mut b = doc
+            .segments()
+            .iter()
+            .find_map(|s| match s {
+                crate::buffer::Segment::Block(b) => Some(b.clone()),
+                _ => None,
+            })
+            .unwrap();
+        b.state = ExecutionState::Success;
+        b.cached_result = Some(json!({
+            "status": 200, "status_text": "OK",
+            "timing": {"total_ms": 544}, "size_bytes": 395
+        }));
+        b
+    }
+
+    fn bars(b: &BlockNode, hints: &CardHints, width: u16) -> (String, String) {
+        let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, 2)).unwrap();
+        let names = ConnectionNames::new();
+        t.draw(|f| {
+            render_db_header_bar(f, Rect::new(0, 0, width, 1), b, &names, hints);
+            render_db_footer_bar(f, Rect::new(0, 1, width, 1), b, &names, hints);
+        })
+        .unwrap();
+        let buf = t.backend().buffer().clone();
+        let row = |y| (0..width).map(|x| buf[(x, y)].symbol()).collect::<String>();
+        (row(0), row(1))
+    }
+
+    fn standard() -> CardHints {
+        CardHints {
+            run: "Alt-R".into(),
+            history: "Alt-H".into(),
+            export: "Alt-G".into(),
+            settings: "Alt-,".into(),
+        }
+    }
+
+    #[test]
+    fn hints_name_the_profiles_chords() {
+        let b = http_block("https://x.com/a");
+        let (header, footer) = bars(&b, &CardHints::default(), 140);
+        assert!(header.ends_with("r run  ·  gh history  ·  gx export  ·  gs settings "));
+        assert!(
+            footer.ends_with("200 OK · 544ms · 395 B  ·  press `r` to run "),
+            "{footer}"
+        );
+        let (header, footer) = bars(&b, &standard(), 140);
+        assert!(header.contains("Alt-R run  ·  Alt-H history  ·  Alt-G export  ·  Alt-, settings"));
+        assert!(footer.ends_with("press `Alt-R` to run "), "{footer}");
+        assert!(!header.contains(" r run") && !footer.contains("`r`"));
+    }
+
+    #[test]
+    fn at_80_columns_the_hints_shrink_before_anything_is_cut() {
+        let b = http_block("https://api.example.com/users");
+        let (header, footer) = bars(&b, &standard(), 80);
+        assert!(
+            footer.ends_with("200 OK · 544ms · 395 B  ·  Alt-R run "),
+            "{footer}"
+        );
+        assert!(footer.contains("/users"), "{footer}");
+        assert!(header.trim_end().ends_with("Alt-R run"), "{header}");
+        // Narrower still: the hint goes, then the path gives way.
+        let (_, footer) = bars(&b, &standard(), 64);
+        assert!(footer.ends_with("200 OK · 544ms · 395 B "), "{footer}");
+        assert!(!footer.contains("run"));
+        let long = http_block(&format!("https://x.com/{}", "p".repeat(60)));
+        let (_, footer) = bars(&long, &standard(), 80);
+        assert!(footer.ends_with("200 OK · 544ms · 395 B "), "{footer}");
+        assert!(footer.contains('…'), "{footer}");
+    }
+
+    #[test]
+    fn shell_and_generic_footers_fit_too() {
+        let shell = crate::buffer::Document::from_markdown("```shell cwd=.\nls\n```\n").unwrap();
+        let b = shell
+            .segments()
+            .iter()
+            .find_map(|s| match s {
+                crate::buffer::Segment::Block(b) => Some(b.clone()),
+                _ => None,
+            })
+            .unwrap();
+        let (header, footer) = bars(&b, &standard(), 60);
+        assert!(header.ends_with("Alt-R run "), "{header}");
+        assert!(footer.ends_with("press `Alt-R` to run "), "{footer}");
+        let mut generic = db_block("n", "p");
+        generic.block_type = "e2e".into();
+        let (header, footer) = bars(&generic, &CardHints::default(), 60);
+        assert!(
+            header.ends_with("r run  ·  gh history  ·  gs settings "),
+            "{header}"
+        );
+        assert!(footer.ends_with("press `r` to run "), "{footer}");
+        let (header, _) = bars(&generic, &CardHints::default(), 14);
+        assert!(!header.contains("run"), "no room for any hint: {header}");
     }
 }

@@ -3,6 +3,7 @@
 //! / word); this module owns the dispatcher + `target` / `apply`
 //! entry points.
 
+mod goal;
 mod helpers;
 mod horizontal;
 mod vertical;
@@ -23,16 +24,22 @@ pub fn target(motion: Motion, doc: &mut Document, count: usize, viewport_height:
     result
 }
 
+/// Move a between-chars caret (standard profile, vim INSERT) to the end
+/// of its line: past the last char, where typing appends.
+pub fn caret_line_end(doc: &mut Document) {
+    let next = horizontal::caret_line_end(doc);
+    doc.set_cursor(next);
+}
+
 /// Apply a motion `count` times, mutating the document's cursor in place.
 pub fn apply(motion: Motion, doc: &mut Document, count: usize, viewport_height: u16) {
     let count = count.max(1);
+    let half_page = (viewport_height as i32 / 2) * count as i32;
     match motion {
-        Motion::HalfPageDown => {
-            vertical::half_page(doc, (viewport_height as i32 / 2) * count as i32)
-        }
-        Motion::HalfPageUp => {
-            vertical::half_page(doc, -(viewport_height as i32 / 2) * count as i32)
-        }
+        Motion::Down => vertical::walk(doc, count as i32),
+        Motion::Up => vertical::walk(doc, -(count as i32)),
+        Motion::HalfPageDown => vertical::walk(doc, half_page),
+        Motion::HalfPageUp => vertical::walk(doc, -half_page),
         _ => {
             for _ in 0..count {
                 let next = compute_next(motion, doc);
@@ -64,8 +71,6 @@ fn compute_next(motion: Motion, doc: &Document) -> Cursor {
     match motion {
         Motion::Left => horizontal::apply_left(doc),
         Motion::Right => horizontal::apply_right(doc),
-        Motion::Down => vertical::apply_down(doc),
-        Motion::Up => vertical::apply_up(doc),
         Motion::LineStart => horizontal::apply_line_start(doc),
         Motion::FirstNonBlank => horizontal::apply_first_non_blank(doc),
         Motion::LineEnd => horizontal::apply_line_end(doc),
@@ -79,8 +84,9 @@ fn compute_next(motion: Motion, doc: &Document) -> Cursor {
         Motion::FindBackward(c) => word::apply_find(doc, c, false, false),
         Motion::TillForward(c) => word::apply_find(doc, c, true, true),
         Motion::TillBackward(c) => word::apply_find(doc, c, false, true),
-        // half-page handled by `apply` directly
-        Motion::HalfPageDown | Motion::HalfPageUp => doc.cursor(),
+        // Vertical motions carry a goal column across steps, so
+        // `apply` walks them as a whole.
+        Motion::Down | Motion::Up | Motion::HalfPageDown | Motion::HalfPageUp => doc.cursor(),
     }
 }
 
@@ -666,6 +672,65 @@ mod tests {
         if let Cursor::InBlock { offset, .. } = d.cursor() {
             assert_eq!(offset, 21);
         }
+    }
+
+    #[test]
+    fn caret_line_end_lands_past_the_last_char_in_a_block() {
+        let mut d = doc("```http alias=a\nGET https://x.test/{{b}}\n```\n");
+        let block_idx = d
+            .segments()
+            .iter()
+            .position(|s| matches!(s, Segment::Block(_)))
+            .unwrap();
+        let raw = match d.segments().get(block_idx) {
+            Some(Segment::Block(b)) => b.raw.clone(),
+            _ => panic!(),
+        };
+        let body_start = crate::buffer::block::body_line_to_raw_offset(&raw, 0);
+        d.set_cursor(Cursor::InBlock {
+            segment_idx: block_idx,
+            offset: body_start,
+        });
+        let line_len = "GET https://x.test/{{b}}".chars().count();
+        apply(Motion::LineEnd, &mut d, 1, 10);
+        assert_eq!(
+            d.cursor(),
+            Cursor::InBlock {
+                segment_idx: block_idx,
+                offset: body_start + line_len - 1,
+            },
+            "`$` stands on the last char"
+        );
+        caret_line_end(&mut d);
+        assert_eq!(
+            d.cursor(),
+            Cursor::InBlock {
+                segment_idx: block_idx,
+                offset: body_start + line_len,
+            }
+        );
+        caret_line_end(&mut d);
+        assert_eq!(
+            d.cursor(),
+            Cursor::InBlock {
+                segment_idx: block_idx,
+                offset: body_start + line_len,
+            },
+            "already at the end stays put"
+        );
+    }
+
+    #[test]
+    fn caret_line_end_leaves_prose_alone() {
+        let mut d = doc("hello\n");
+        caret_line_end(&mut d);
+        assert_eq!(
+            d.cursor(),
+            Cursor::InProse {
+                segment_idx: 0,
+                offset: 0
+            }
+        );
     }
 
     #[test]

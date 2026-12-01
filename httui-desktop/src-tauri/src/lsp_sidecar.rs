@@ -4,10 +4,12 @@
 //! cross as `lsp_send` invokes one way and `lsp:message` events the
 //! other way.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{Read, Write};
+use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::Mutex;
 
+use httui_core::lsp::{bundled_exe_dir, framing, resolve_lsp_binary, FrameDecoder};
 use tauri::{AppHandle, Emitter, Runtime};
 
 struct Running {
@@ -17,72 +19,39 @@ struct Running {
 
 static STATE: Mutex<Option<Running>> = Mutex::new(None);
 
-/// `HTTUI_LSP_BIN` > bundled sibling > PATH. Debug builds skip the
-/// sibling: tauri-build copies staged binaries/ into target/debug/,
-/// which may be stale next to the dev PATH symlink.
-fn resolve_binary() -> String {
-    let exe_dir = if cfg!(debug_assertions) {
-        None
-    } else {
-        std::env::current_exe()
-            .ok()
-            .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-    };
-    resolve_binary_from(std::env::var("HTTUI_LSP_BIN").ok(), exe_dir)
+fn resolve_binary() -> PathBuf {
+    resolve_lsp_binary(bundled_exe_dir(cfg!(debug_assertions)).as_deref())
 }
 
-fn resolve_binary_from(
-    env_override: Option<String>,
-    exe_dir: Option<std::path::PathBuf>,
-) -> String {
-    if let Some(p) = env_override {
-        if !p.is_empty() {
-            return p;
-        }
-    }
-    if let Some(dir) = exe_dir {
-        let sibling = dir.join(format!("httui-lsp{}", std::env::consts::EXE_SUFFIX));
-        if sibling.is_file() {
-            return sibling.to_string_lossy().into_owned();
-        }
-    }
-    "httui-lsp".to_string()
-}
-
-/// Wrap a JSON message in LSP Content-Length framing.
-fn frame(message: &str) -> String {
-    format!("Content-Length: {}\r\n\r\n{}", message.len(), message)
-}
-
-/// Read one framed message; `None` on EOF, broken pipe or malformed
-/// framing (all of which mean the server connection is over).
-fn read_framed(reader: &mut impl BufRead) -> Option<String> {
-    let mut len: Option<usize> = None;
+/// Forward every complete message to `emit`; returns when the stream
+/// ends, breaks or loses framing sync (all of which end the connection).
+/// Non-UTF-8 bodies are dropped: the webview only takes strings.
+fn pump_frames(mut reader: impl Read, mut emit: impl FnMut(String)) {
+    let mut decoder = FrameDecoder::new();
+    let mut chunk = [0u8; 8192];
     loop {
-        let mut line = String::new();
-        match reader.read_line(&mut line) {
-            Ok(0) | Err(_) => return None,
-            Ok(_) => {}
+        loop {
+            match decoder.next_frame() {
+                Ok(Some(body)) => {
+                    if let Ok(message) = String::from_utf8(body) {
+                        emit(message);
+                    }
+                }
+                Ok(None) => break,
+                Err(_) => return,
+            }
         }
-        let line = line.trim_end();
-        if line.is_empty() {
-            break;
-        }
-        if let Some(rest) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-            len = rest.trim().parse().ok();
+        match reader.read(&mut chunk) {
+            Ok(0) | Err(_) => return,
+            Ok(n) => decoder.push(&chunk[..n]),
         }
     }
-    let len = len?;
-    let mut body = vec![0u8; len];
-    reader.read_exact(&mut body).ok()?;
-    String::from_utf8(body).ok()
 }
 
 fn read_loop<R: Runtime>(app: AppHandle<R>, stdout: ChildStdout) {
-    let mut reader = BufReader::new(stdout);
-    while let Some(message) = read_framed(&mut reader) {
+    pump_frames(stdout, |message| {
         let _ = app.emit("lsp:message", message);
-    }
+    });
     let _ = app.emit("lsp:exit", ());
 }
 
@@ -106,7 +75,7 @@ pub fn lsp_start<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| format!("failed to spawn {bin}: {e}"))?;
+        .map_err(|e| format!("failed to spawn {}: {e}", bin.display()))?;
     let stdin = child.stdin.take().ok_or("language server has no stdin")?;
     let stdout = child.stdout.take().ok_or("language server has no stdout")?;
     std::thread::spawn(move || read_loop(app, stdout));
@@ -122,7 +91,7 @@ pub fn lsp_send(message: String) -> Result<(), String> {
         .ok_or("language server not running — call lsp_start first")?;
     running
         .stdin
-        .write_all(frame(&message).as_bytes())
+        .write_all(&framing::encode(message.as_bytes()))
         .map_err(|e| e.to_string())?;
     running.stdin.flush().map_err(|e| e.to_string())
 }
@@ -134,63 +103,55 @@ mod tests {
     use std::sync::mpsc;
     use tauri::Listener;
 
-    #[test]
-    fn frame_wraps_message_with_content_length() {
-        assert_eq!(frame("{}"), "Content-Length: 2\r\n\r\n{}");
+    fn pump(input: &[u8]) -> Vec<String> {
+        let mut out = Vec::new();
+        pump_frames(Cursor::new(input.to_vec()), |m| out.push(m));
+        out
     }
 
     #[test]
-    fn read_framed_parses_a_message() {
-        let mut input = Cursor::new(b"Content-Length: 4\r\n\r\nabcd".to_vec());
-        assert_eq!(read_framed(&mut input).as_deref(), Some("abcd"));
-        assert_eq!(read_framed(&mut input), None);
-    }
-
-    #[test]
-    fn read_framed_rejects_missing_header() {
-        let mut input = Cursor::new(b"X-Other: 1\r\n\r\nabcd".to_vec());
-        assert_eq!(read_framed(&mut input), None);
-    }
-
-    #[test]
-    fn read_framed_handles_eof_mid_body() {
-        let mut input = Cursor::new(b"Content-Length: 10\r\n\r\nab".to_vec());
-        assert_eq!(read_framed(&mut input), None);
-    }
-
-    #[test]
-    fn resolution_prefers_override_then_sibling_then_path() {
-        let dir = tempfile::tempdir().unwrap();
-        let name = format!("httui-lsp{}", std::env::consts::EXE_SUFFIX);
-        std::fs::write(dir.path().join(&name), "").unwrap();
-        let sibling = dir.path().join(&name).to_string_lossy().into_owned();
-
+    fn pump_forwards_each_message() {
         assert_eq!(
-            resolve_binary_from(Some("/x/lsp".into()), Some(dir.path().into())),
-            "/x/lsp",
-            "explicit override wins over an existing sibling"
+            pump(b"Content-Length: 4\r\n\r\nabcdContent-Length: 2\r\n\r\n{}"),
+            vec!["abcd".to_string(), "{}".to_string()]
         );
-        assert_eq!(
-            resolve_binary_from(Some(String::new()), Some(dir.path().into())),
-            sibling,
-            "empty override is ignored"
-        );
-        assert_eq!(
-            resolve_binary_from(None, Some(dir.path().join("missing"))),
-            "httui-lsp",
-            "no sibling file falls back to PATH"
-        );
-        assert_eq!(resolve_binary_from(None, None), "httui-lsp");
     }
 
-    // env-var handling is asserted inside the round-trip test below:
-    // cargo runs tests in parallel and HTTUI_LSP_BIN is process-global,
-    // so only one test may touch it
+    #[test]
+    fn pump_stops_on_missing_header() {
+        assert!(pump(b"X-Other: 1\r\n\r\nabcd").is_empty());
+    }
+
+    #[test]
+    fn pump_drops_a_message_cut_mid_body() {
+        assert!(pump(b"Content-Length: 10\r\n\r\nab").is_empty());
+    }
+
+    #[test]
+    fn pump_skips_non_utf8_bodies() {
+        assert_eq!(
+            pump(b"Content-Length: 1\r\n\r\n\xffContent-Length: 2\r\n\r\nok"),
+            vec!["ok".to_string()]
+        );
+    }
+
+    #[test]
+    fn pump_ends_on_read_error() {
+        struct Broken;
+        impl Read for Broken {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("pipe closed"))
+            }
+        }
+        let mut out = Vec::new();
+        pump_frames(Broken, |m| out.push(m));
+        assert!(out.is_empty());
+    }
+
+    // HTTUI_LSP_BIN is process-global and cargo runs tests in parallel,
+    // so only this test may touch it.
     #[test]
     fn sidecar_round_trip_with_fake_server() {
-        std::env::remove_var("HTTUI_LSP_BIN");
-        assert_eq!(resolve_binary(), "httui-lsp");
-
         // a fake server that echoes framed stdin back to stdout
         let dir = tempfile::tempdir().unwrap();
         let script = dir.path().join("fake-lsp.sh");
@@ -199,7 +160,7 @@ mod tests {
         std::os::unix::fs::PermissionsExt::set_mode(&mut perms, 0o755);
         std::fs::set_permissions(&script, perms).unwrap();
         std::env::set_var("HTTUI_LSP_BIN", script.to_str().unwrap());
-        assert_eq!(resolve_binary(), script.to_str().unwrap());
+        assert_eq!(resolve_binary(), script);
 
         let app = tauri::test::mock_app();
         let handle = app.handle().clone();

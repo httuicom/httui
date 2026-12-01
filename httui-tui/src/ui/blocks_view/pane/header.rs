@@ -70,20 +70,23 @@ pub(super) fn render_header(
         .saturating_sub(url_start_x);
     if is_http {
         if let Some(edit) = url_edit {
-            // Verbatim while editing so the caret maps 1:1 to chars;
-            // windowed to the field so a long URL pans with the caret
-            // instead of truncating at the right edge.
+            // Windowed to the field so a long URL pans with the caret
+            // instead of truncating at the right edge; marks only style
+            // chars, so the caret still maps 1:1.
             let pan = url_edit_pan(edit, url_field_w);
-            left.push(Span::styled(
-                crate::buffer::viewport2d::window_slice(&edit.current_text(), pan, url_field_w)
-                    .to_string(),
-                Style::default()
-                    .fg(crate::ui::palette::foreground())
-                    .add_modifier(Modifier::UNDERLINED),
-            ));
+            let text = edit.current_text();
+            let (skip, shown) = windowed(&text, pan, url_field_w);
+            let base = Style::default()
+                .fg(crate::ui::palette::foreground())
+                .add_modifier(Modifier::UNDERLINED);
+            let line = parsed.marks.line(&EditField::HttpUrl, 0, skip, shown, base);
+            left.extend(line.spans);
         } else {
             let url = parsed.url.clone().unwrap_or_default();
-            left.extend(refs_spans(&url, false));
+            let line = parsed
+                .marks
+                .line(&EditField::HttpUrl, 0, 0, &url, Style::default());
+            left.extend(line.spans);
         }
     } else if is_shell {
         left.push(match parsed.cwd.as_deref() {
@@ -149,6 +152,9 @@ pub(super) fn render_header(
     }
     frame.render_widget(Paragraph::new(Line::from(spans)), inner);
 
+    if is_http {
+        nav_anchor(pane, focused, (url_start_x, inner.y), ctx);
+    }
     if let Some(edit) = url_edit {
         let (_row, col) = edit_cursor_row_col(edit);
         let pan = url_edit_pan(edit, url_field_w);

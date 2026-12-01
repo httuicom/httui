@@ -25,6 +25,8 @@ pub(super) struct ParsedView {
     /// Active statement of a multi-statement DB result.
     pub result_idx: usize,
     pub raw: String,
+    /// What the language server says about the fields.
+    pub marks: super::FieldMarks,
 }
 
 impl ParsedView {
@@ -42,6 +44,7 @@ impl ParsedView {
             cached_json: None,
             result_idx: 0,
             raw: String::new(),
+            marks: Default::default(),
         }
     }
 }
@@ -64,8 +67,7 @@ pub(super) fn load_view(
     });
     // Draft wins over disk so committed-but-unsaved edits show.
     if let Some(draft) = pane.block_draft.as_ref() {
-        if draft.block_line_start == block.line_start && draft.block.block_type == block.block_type
-        {
+        if draft.is_for(&file.path, block.line_start, &block.block_type) {
             let raw = httui_core::blocks::serialize_block(&draft.block);
             let mut view = parsed_to_view(&draft.block, raw);
             if let Some((c, json)) = cached_from_pane {
@@ -198,6 +200,7 @@ fn parsed_to_view(p: &httui_core::blocks::parser::ParsedBlock, raw: String) -> P
         cached_json: None,
         result_idx: 0,
         raw,
+        marks: Default::default(),
     }
 }
 

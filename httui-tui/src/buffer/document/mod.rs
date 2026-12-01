@@ -8,6 +8,7 @@ use crate::error::TuiResult;
 use crate::vim::undo::UndoStack;
 
 mod edit;
+mod goal;
 mod helpers;
 mod markdown;
 mod undo;
@@ -31,7 +32,13 @@ pub struct Document {
     pub(super) cursor: Cursor,
     pub(super) next_block_id: u64,
     pub(super) dirty: bool,
+    /// Hash of the file text this buffer last matched (load, save, or
+    /// a reconcile that found them equal); see [`Document::disk_changed`].
+    pub(super) disk_hash: Option<u64>,
     pub(super) undo: UndoStack,
+    /// Display column vertical motions aim for, paired with the cursor
+    /// the last one left. See [`Document::goal_col`].
+    pub(super) goal: Option<(Cursor, u16)>,
 }
 
 impl Document {
@@ -78,7 +85,9 @@ impl Document {
             cursor,
             next_block_id: next_id,
             dirty: false,
+            disk_hash: None,
             undo: UndoStack::new(),
+            goal: None,
         })
     }
 
@@ -96,7 +105,9 @@ impl Document {
             },
             next_block_id: 0,
             dirty: false,
+            disk_hash: None,
             undo: UndoStack::new(),
+            goal: None,
         }
     }
 
@@ -295,6 +306,12 @@ impl Document {
 
     pub fn set_cursor(&mut self, c: Cursor) {
         self.cursor = c;
+    }
+
+    /// Move the cursor to `c`, pulled back inside the document when it
+    /// points past the end or at a segment of another kind.
+    pub fn set_cursor_clamped(&mut self, c: Cursor) {
+        self.cursor = clamp_cursor(&self.segments, c);
     }
 
     /// Empty synthetic padding: covers no source line.
@@ -962,6 +979,26 @@ mod tests {
         assert!(
             matches!(d.segments.get(block_idx), Some(Segment::Prose(_))),
             "block must dissolve to prose when fence opener breaks"
+        );
+    }
+
+    #[test]
+    fn set_cursor_clamped_pulls_a_stale_cursor_back_inside() {
+        let mut d = Document::from_markdown(
+            "short
+",
+        )
+        .expect("parse");
+        d.set_cursor_clamped(Cursor::InProse {
+            segment_idx: 9,
+            offset: 99,
+        });
+        assert_eq!(
+            d.cursor(),
+            Cursor::InProse {
+                segment_idx: 0,
+                offset: 5
+            }
         );
     }
 }
