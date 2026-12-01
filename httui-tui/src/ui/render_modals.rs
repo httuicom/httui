@@ -279,7 +279,16 @@ pub(super) fn render_modals(
         let keymaps = crate::input::apply::settings_keymaps_view::keymaps_view(app, &state.keymaps);
         let themes = crate::input::apply::settings_page::theme_view(app);
         let editor = crate::input::apply::settings_page::editor_view(app);
-        crate::ui::settings_page::render(frame, editor_area, state, &keymaps, &themes, &editor);
+        let settings_key = crate::ui::blocks_hints::bound_key(app, "open_settings");
+        crate::ui::settings_page::render(
+            frame,
+            editor_area,
+            state,
+            &keymaps,
+            &themes,
+            &editor,
+            &settings_key,
+        );
     }
 
     // BLOCKS-view unsaved guard — painted on top of the BLOCKS pane so

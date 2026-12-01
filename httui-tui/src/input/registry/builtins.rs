@@ -57,6 +57,17 @@ const fn git(label: &'static str, desc: &'static str, keys: &'static [&'static s
     }
 }
 
+/// Stops a running block; checked before any other key.
+pub const CANCEL_RUN: Builtin = Builtin {
+    label: "Cancel running query",
+    desc: "Stop the query or request that is running",
+    category: C::Blocks,
+    ctx: Ctx(0),
+    std: &["esc"],
+    vim: &["ctrl+c"],
+    why: "Checked before every other key so a run can always be stopped",
+};
+
 static BUILTINS: &[Builtin] = &[
     // Vim grammar.
     vim(
@@ -170,15 +181,7 @@ static BUILTINS: &[Builtin] = &[
         "In insert mode: new line, delete, arrows; Ctrl+C leaves insert",
         &["Enter/Bksp/Del"],
     ),
-    Builtin {
-        label: "Cancel running query",
-        desc: "Stop the query or request that is running",
-        category: C::Blocks,
-        ctx: Ctx(0),
-        std: &["esc"],
-        vim: &["ctrl+c"],
-        why: "Checked before every other key so a run can always be stopped",
-    },
+    CANCEL_RUN,
     // BLOCKS view.
     Builtin {
         label: "Jump to region",

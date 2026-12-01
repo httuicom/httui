@@ -1,8 +1,8 @@
 //! Bindings as on-screen hints show them, for the active profile with
 //! the user's remaps applied.
 
-use super::seq::display_seq;
-use super::Profile;
+use super::seq::{display_seq, parse_seq};
+use super::{Builtin, Profile};
 use crate::app::App;
 
 /// The first binding of `id` in the active profile (`Alt-R`, `gs`);
@@ -28,4 +28,17 @@ pub fn keys(app: &App, id: &str) -> Vec<String> {
         .into_iter()
         .map(|s| display_seq(s))
         .collect()
+}
+
+/// The first key of the built-in `b` in the active profile, displayed
+/// like the remappable ones (`Ctrl-C`, `Esc`).
+pub fn builtin_key(app: &App, b: &Builtin) -> String {
+    let keys = match Profile::from(app.config.editor.mode) {
+        Profile::Standard => b.std,
+        Profile::Vim => b.vim,
+    };
+    keys.first()
+        .and_then(|k| parse_seq(k))
+        .map(|s| display_seq(&s))
+        .unwrap_or_default()
 }

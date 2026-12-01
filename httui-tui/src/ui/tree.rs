@@ -26,7 +26,9 @@ pub fn width() -> u16 {
 /// one block in draft (committed-but-unsaved in some pane). Matching
 /// file rows get a `●` dot. Empty outside BLOCKS view. Returns the
 /// selected row's screen rect (sidebar width), so a popup opened from
-/// the sidebar can sit beside it.
+/// the sidebar can sit beside it. `jump_key` is the quick-open key the
+/// top line advertises; the line stays empty when it is unbound.
+#[allow(clippy::too_many_arguments)] // one per input the sidebar paints
 pub fn render(
     frame: &mut Frame,
     area: Rect,
@@ -35,6 +37,7 @@ pub fn render(
     dirty_files: &HashSet<String>,
     run_dots: &std::collections::HashMap<(usize, usize), crate::app::RunDot>,
     panel: Option<&crate::ui::sidebar_panel::SidebarPanel<'_>>,
+    jump_key: &str,
 ) -> Option<Rect> {
     if area.width == 0 || area.height == 0 {
         return None;
@@ -62,13 +65,18 @@ pub fn render(
             ratatui::layout::Constraint::Min(0),
         ])
         .split(inner);
-    frame.render_widget(
-        Paragraph::new(Line::from(vec![
-            Span::styled(" Ctrl+P", Style::default().fg(crate::ui::palette::accent())),
+    let jump = if jump_key.is_empty() {
+        Line::default()
+    } else {
+        Line::from(vec![
+            Span::styled(
+                format!(" {jump_key}"),
+                Style::default().fg(crate::ui::palette::accent()),
+            ),
             Span::styled("  Jump…", Style::default().fg(crate::ui::palette::muted())),
-        ])),
-        rows[0],
-    );
+        ])
+    };
+    frame.render_widget(Paragraph::new(jump), rows[0]);
     let list_area = match panel {
         // The panel only shows while the tree keeps a few rows of its own.
         Some(p) if rows[1].height >= p.height() + MIN_TREE_ROWS => {
@@ -271,6 +279,7 @@ mod tests {
                 &HashSet::new(),
                 &Default::default(),
                 None,
+                "Ctrl-P",
             );
         })
         .unwrap();
@@ -295,10 +304,33 @@ mod tests {
                 &HashSet::new(),
                 &Default::default(),
                 None,
+                "Alt-J",
             );
         })
         .unwrap();
-        assert!(buffer_text(&t).contains("Jump"));
+        assert!(buffer_text(&t).contains("Alt-J  Jump"));
+    }
+
+    #[test]
+    fn unbound_quick_open_leaves_the_jump_line_empty() {
+        let mut t = term(30, 8);
+        let tree = fixture();
+        t.draw(|f| {
+            render(
+                f,
+                Rect::new(0, 0, 30, 8),
+                &tree,
+                false,
+                &HashSet::new(),
+                &Default::default(),
+                None,
+                "",
+            );
+        })
+        .unwrap();
+        let text = buffer_text(&t);
+        assert!(!text.contains("Jump"));
+        assert!(text.contains("alpha.md"));
     }
 
     #[test]
@@ -315,6 +347,7 @@ mod tests {
                 &HashSet::new(),
                 &Default::default(),
                 None,
+                "Ctrl-P",
             );
         })
         .unwrap();
@@ -334,6 +367,7 @@ mod tests {
                 &HashSet::new(),
                 &Default::default(),
                 None,
+                "Ctrl-P",
             );
         })
         .unwrap();
@@ -355,6 +389,7 @@ mod tests {
                     &HashSet::new(),
                     &Default::default(),
                     None,
+                    "Ctrl-P",
                 );
             })
             .unwrap();
@@ -377,6 +412,7 @@ mod tests {
                 &HashSet::new(),
                 &Default::default(),
                 None,
+                "Ctrl-P",
             );
         })
         .unwrap();
@@ -424,6 +460,7 @@ mod tests {
                 &HashSet::new(),
                 &Default::default(),
                 None,
+                "Ctrl-P",
             );
         })
         .unwrap();
@@ -444,6 +481,7 @@ mod tests {
                 &HashSet::new(),
                 &Default::default(),
                 None,
+                "Ctrl-P",
             );
         })
         .unwrap();
@@ -466,6 +504,7 @@ mod tests {
                 &HashSet::new(),
                 &dots,
                 None,
+                "Ctrl-P",
             );
         })
         .unwrap();
@@ -496,6 +535,7 @@ mod tests {
                 &HashSet::new(),
                 &Default::default(),
                 Some(&panel),
+                "Ctrl-P",
             );
         })
         .unwrap();
@@ -527,6 +567,7 @@ mod tests {
                 &HashSet::new(),
                 &Default::default(),
                 None,
+                "Ctrl-P",
             )
         })
         .unwrap();
@@ -541,6 +582,7 @@ mod tests {
                 &HashSet::new(),
                 &Default::default(),
                 None,
+                "Ctrl-P",
             )
         })
         .unwrap();
@@ -574,6 +616,7 @@ mod tests {
                 &dirty,
                 &Default::default(),
                 None,
+                "Ctrl-P",
             );
         })
         .unwrap();
@@ -593,6 +636,7 @@ mod tests {
                 &HashSet::new(),
                 &Default::default(),
                 None,
+                "Ctrl-P",
             );
         })
         .unwrap();

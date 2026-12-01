@@ -28,10 +28,16 @@ pub fn render(
     keymaps: &KeymapsView,
     theme_rows: &[ThemeRowView],
     editor_rows: &[EditorRowView],
+    settings_key: &str,
 ) {
     crate::ui::modal_frame::fill_panel(frame, area);
 
-    let outer = crate::ui::modal_frame::modal_block(" Settings · Alt+, ");
+    let title = if settings_key.is_empty() {
+        " Settings ".to_string()
+    } else {
+        format!(" Settings · {settings_key} ")
+    };
+    let outer = crate::ui::modal_frame::modal_block(title);
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
 
