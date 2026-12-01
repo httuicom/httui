@@ -212,6 +212,8 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
             crate::input::apply::completion::apply_completion(app, action, recording)
         }
         Action::ConfirmShellRun => crate::commands::shell::apply_confirm_shell_run(app),
+        Action::ReloadNoteDiscardingEdits => app.resolve_conflict(true),
+        Action::KeepNoteEdits => app.resolve_conflict(false),
         Action::CancelShellRun => crate::commands::shell::apply_cancel_shell_run(app),
         Action::OpenDbRowDetail
         | Action::CloseDbRowDetail

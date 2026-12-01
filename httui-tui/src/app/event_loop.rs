@@ -187,6 +187,7 @@ pub(super) fn handle_app_event(app: &mut App, ev: AppEvent) -> bool {
             // to another document catches up with its file.
             app.sync_file_watcher();
             app.check_shown_document();
+            app.ask_pending_conflict();
         }
         AppEvent::Paste(text) => {
             // Doc handler would swallow the paste; prompts (single-line

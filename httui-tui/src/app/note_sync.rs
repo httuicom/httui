@@ -18,9 +18,6 @@ use crate::buffer::layout::layout_document;
 use crate::buffer::{Cursor, Document};
 use crate::pane::{Pane, PaneNode};
 
-const CONFLICT_HINT: &str =
-    "file changed on disk; buffer has unsaved edits — use `:e!` to discard and reload";
-
 /// The document the focused pane shows. A change between two keys
 /// means the user switched tab, pane, BLOCKS tab or file.
 #[derive(Debug, PartialEq, Eq)]
@@ -177,7 +174,7 @@ impl App {
         if let Some(e) = &done.failed {
             self.set_status(StatusKind::Error, format!("reload failed: {e}"));
         } else if done.conflict_visible {
-            self.set_status(StatusKind::Error, CONFLICT_HINT);
+            self.flag_conflict(rel);
         } else if done.reloaded_visible {
             self.set_status(
                 StatusKind::Info,

@@ -120,9 +120,14 @@ pub enum ConfirmPayload {
     DbSegment(usize),
     ConnectionName(String),
     EnvName(String),
-    Var { env_name: String, key: String },
+    Var {
+        env_name: String,
+        key: String,
+    },
     TableRow(usize),
     ShellSegment(usize),
+    /// The "file changed on disk" prompt; it acts on the shown note.
+    NoteConflict,
 }
 
 /// Open instance of the DB export-format picker. Anchored to the DB

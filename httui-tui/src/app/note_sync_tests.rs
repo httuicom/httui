@@ -154,7 +154,11 @@ async fn a_dirty_background_tab_keeps_its_edits_and_warns_on_switch() {
     next_tab_key(&mut app);
     let msg = app.status_message.as_ref().expect("conflict surfaced");
     assert_eq!(msg.kind, StatusKind::Error);
-    assert!(msg.text.contains(":e!"), "{}", msg.text);
+    assert!(msg.text.contains("unsaved edits"), "{}", msg.text);
+    assert!(
+        conflict_prompt_open(&app),
+        "the switch asks which side wins"
+    );
     assert!(app.document().unwrap().to_markdown().starts_with('!'));
 }
 
@@ -166,8 +170,80 @@ async fn the_focused_dirty_buffer_warns_and_is_kept() {
     changed(&mut app, "a.md");
     let msg = app.status_message.as_ref().expect("status surfaced");
     assert_eq!(msg.kind, StatusKind::Error);
-    assert!(msg.text.contains(":e!"));
+    assert!(msg.text.contains("changed on disk"), "{}", msg.text);
+    assert!(conflict_prompt_open(&app));
     assert!(app.document().unwrap().to_markdown().contains("original"));
+}
+
+fn conflict_prompt_open(app: &App) -> bool {
+    matches!(
+        &app.modal,
+        Some(crate::modal::Modal::ConfirmPrompt(s))
+            if matches!(s.payload, crate::app::ConfirmPayload::NoteConflict)
+    )
+}
+
+fn press_char(app: &mut App, c: char) {
+    let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
+    assert!(handle_app_event(app, AppEvent::Key(key)));
+}
+
+async fn focused_conflict() -> (App, TempDir, TempDir) {
+    let (mut app, d, v) = vault_app(&[("a.md", "original\n")]).await;
+    app.document_mut().unwrap().insert_char_at_cursor('!');
+    write(&app, "a.md", "external rewrite\n");
+    changed(&mut app, "a.md");
+    assert!(conflict_prompt_open(&app));
+    (app, d, v)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn yes_on_the_conflict_reloads_and_drops_the_edits() {
+    let (mut app, _d, _v) = focused_conflict().await;
+    press_char(&mut app, 'y');
+    assert!(app.modal.is_none());
+    assert_eq!(app.document().unwrap().to_markdown(), "external rewrite\n");
+    assert!(!app.document().unwrap().is_dirty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_on_the_conflict_keeps_the_edits() {
+    let (mut app, _d, _v) = focused_conflict().await;
+    press_char(&mut app, 'n');
+    assert!(app.modal.is_none());
+    assert!(app.document().unwrap().to_markdown().starts_with('!'));
+    let msg = app.status_message.as_ref().unwrap();
+    assert!(msg.text.contains("kept your edits"), "{}", msg.text);
+    // The same disk version doesn't ask again; a newer one does.
+    app.check_shown_document();
+    app.ask_pending_conflict();
+    assert!(app.modal.is_none());
+    write(&app, "a.md", "a second rewrite\n");
+    changed(&mut app, "a.md");
+    assert!(conflict_prompt_open(&app));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conflict_waits_for_an_open_modal_to_close() {
+    let (mut app, _d, _v) = vault_app(&[("a.md", "original\n")]).await;
+    app.document_mut().unwrap().insert_char_at_cursor('!');
+    app.modal = Some(crate::modal::Modal::Help);
+    write(&app, "a.md", "external rewrite\n");
+    changed(&mut app, "a.md");
+    assert!(matches!(app.modal, Some(crate::modal::Modal::Help)));
+    app.modal = None;
+    app.ask_pending_conflict();
+    assert!(conflict_prompt_open(&app));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conflict_on_a_note_left_behind_is_dropped() {
+    let (mut app, _d, _v) = vault_app(&[("a.md", "original\n")]).await;
+    app.document_mut().unwrap().insert_char_at_cursor('!');
+    app.pending_conflict = Some(PathBuf::from("other.md"));
+    app.ask_pending_conflict();
+    assert!(app.modal.is_none());
+    assert!(app.pending_conflict.is_none());
 }
 
 #[tokio::test(flavor = "multi_thread")]

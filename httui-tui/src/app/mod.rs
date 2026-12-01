@@ -35,6 +35,7 @@ mod impl_file_tab;
 mod impl_lifecycle;
 mod impl_schema;
 mod modal_state;
+mod note_conflict;
 mod note_sync;
 mod picker_state;
 mod result_tab;
@@ -201,6 +202,9 @@ pub struct App {
     /// What the focused pane showed after the last key; see
     /// `App::check_shown_document`.
     pub shown_doc: Option<note_sync::ShownDoc>,
+    /// A note whose shown copy has unsaved edits over a newer file on
+    /// disk, waiting for the screen to be free to ask which side wins.
+    pub pending_conflict: Option<std::path::PathBuf>,
 }
 
 impl App {
@@ -272,6 +276,7 @@ impl App {
             lsp: crate::lsp::LspHost::default(),
             lsp_completion: Default::default(),
             shown_doc: None,
+            pending_conflict: None,
         };
         app.load_initial_document();
         app.refresh_active_env_name();

@@ -139,6 +139,11 @@ pub enum Action {
     /// for the session and run it.
     ConfirmShellRun,
     CancelShellRun,
+    /// `y` on the "file changed on disk" prompt: reload the shown note,
+    /// dropping its unsaved edits.
+    ReloadNoteDiscardingEdits,
+    /// `n` on that prompt: keep the edits; the next save wins.
+    KeepNoteEdits,
     OpenDbExportPicker,
     CloseDbExportPicker,
     MoveDbExportPickerCursor(i32),
