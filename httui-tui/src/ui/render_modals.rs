@@ -276,7 +276,7 @@ pub(super) fn render_modals(
     // Settings page is painted last so it floats above every other
     // surface; `Esc` then restores the editor underneath.
     if let Some(crate::modal::Modal::Settings(state)) = app.modal.as_ref() {
-        let keymaps = crate::input::apply::settings_page::keymap_view(app);
+        let keymaps = crate::input::apply::settings_keymaps_view::keymaps_view(app, &state.keymaps);
         let themes = crate::input::apply::settings_page::theme_view(app);
         let editor = crate::input::apply::settings_page::editor_view(app);
         crate::ui::settings_page::render(frame, editor_area, state, &keymaps, &themes, &editor);

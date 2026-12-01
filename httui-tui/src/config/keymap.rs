@@ -108,10 +108,6 @@ impl KeymapConfig {
             .insert(id.to_string(), Binding::from_list(list));
     }
 
-    pub fn reset(&mut self, profile: Profile, id: &str) {
-        self.map_mut(profile).remove(id);
-    }
-
     /// Every configured id of `profile`.
     pub fn ids(&self, profile: Profile) -> impl Iterator<Item = &String> {
         self.map(profile).keys()

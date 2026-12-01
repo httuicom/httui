@@ -4,8 +4,9 @@
 //! `ConnectionsPage`/`EnvsPage` layout: tab strip at the top,
 //! per-section body underneath, fixed footer hint.
 //!
-//! Takes a pre-resolved [`KeymapRowView`] slice so it stays `App`-free
-//! and unit-testable against a `TestBackend`.
+//! Takes pre-resolved views so it stays `App`-free and unit-testable
+//! against a `TestBackend`; the Keymaps section draws through
+//! `crate::ui::settings_keymaps`.
 
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
@@ -16,14 +17,15 @@ use ratatui::{
 };
 
 use crate::app::{SettingsPageState, SettingsSection};
-use crate::input::apply::settings_page::{EditorRowView, KeymapRowView, ThemeRowView};
+use crate::input::apply::settings_page::{EditorRowView, ThemeRowView};
 use crate::ui::palette;
+use crate::ui::settings_keymaps::{self, KeymapsView};
 
 pub fn render(
     frame: &mut Frame,
     area: Rect,
     state: &SettingsPageState,
-    keymap_rows: &[KeymapRowView],
+    keymaps: &KeymapsView,
     theme_rows: &[ThemeRowView],
     editor_rows: &[EditorRowView],
 ) {
@@ -41,19 +43,12 @@ pub fn render(
             Constraint::Length(1), // footer hint
         ])
         .split(inner);
-    render_tab_strip(frame, chunks[0], state.section);
-    render_body(
-        frame,
-        chunks[1],
-        state,
-        keymap_rows,
-        theme_rows,
-        editor_rows,
-    );
-    render_footer(frame, chunks[2], state);
+    render_tab_strip(frame, chunks[0], state.section, keymaps);
+    render_body(frame, chunks[1], state, keymaps, theme_rows, editor_rows);
+    render_footer(frame, chunks[2], state, keymaps);
 }
 
-fn render_tab_strip(frame: &mut Frame, area: Rect, active: SettingsSection) {
+fn render_tab_strip(frame: &mut Frame, area: Rect, active: SettingsSection, keymaps: &KeymapsView) {
     let mut spans: Vec<Span> = Vec::new();
     for (idx, section) in SettingsSection::ALL.iter().enumerate() {
         if idx > 0 {
@@ -69,6 +64,17 @@ fn render_tab_strip(frame: &mut Frame, area: Rect, active: SettingsSection) {
         };
         spans.push(Span::styled(label, style));
     }
+    if active == SettingsSection::Keymaps {
+        let search = settings_keymaps::search_spans(keymaps);
+        let used: usize = spans
+            .iter()
+            .chain(search.iter())
+            .map(|s| s.content.chars().count())
+            .sum();
+        let gap = usize::from(area.width).saturating_sub(used + 1).max(2);
+        spans.push(Span::raw(" ".repeat(gap)));
+        spans.extend(search);
+    }
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
@@ -76,7 +82,7 @@ fn render_body(
     frame: &mut Frame,
     area: Rect,
     state: &SettingsPageState,
-    keymap_rows: &[KeymapRowView],
+    keymaps: &KeymapsView,
     theme_rows: &[ThemeRowView],
     editor_rows: &[EditorRowView],
 ) {
@@ -86,7 +92,7 @@ fn render_body(
     let inner = block.inner(area);
     frame.render_widget(block, area);
     match state.section {
-        SettingsSection::Keymaps => render_keymaps(frame, inner, state, keymap_rows),
+        SettingsSection::Keymaps => settings_keymaps::render(frame, inner, keymaps),
         SettingsSection::Theme => render_theme(frame, inner, state, theme_rows),
         SettingsSection::Editor => render_editor(frame, inner, state, editor_rows),
     }
@@ -171,90 +177,6 @@ fn render_theme(frame: &mut Frame, area: Rect, state: &SettingsPageState, rows: 
     frame.render_widget(Paragraph::new(lines), area);
 }
 
-fn render_keymaps(
-    frame: &mut Frame,
-    area: Rect,
-    state: &SettingsPageState,
-    rows: &[KeymapRowView],
-) {
-    if rows.is_empty() {
-        return;
-    }
-    let name_width = rows
-        .iter()
-        .map(|r| r.display.chars().count())
-        .max()
-        .unwrap_or(20);
-    let chord_width = rows
-        .iter()
-        .map(|r| r.chord.chars().count())
-        .max()
-        .unwrap_or(10)
-        .max(10);
-
-    let capture_target: Option<&str> = state.capture.as_ref().map(|c| c.action_name.as_str());
-    let cursor = state.keymap_cursor.min(rows.len().saturating_sub(1));
-
-    let visible = area.height as usize;
-    let scroll = scroll_offset(cursor, visible, rows.len());
-
-    let mut lines: Vec<Line> = Vec::with_capacity(rows.len() + 2);
-    for (idx, row) in rows.iter().enumerate().skip(scroll).take(visible) {
-        let is_selected = idx == cursor;
-        let name_pad = " ".repeat(name_width.saturating_sub(row.display.chars().count()));
-        let chord_disp = if Some(row.name.as_str()) == capture_target {
-            "press the new chord (Esc to cancel)".to_string()
-        } else if row.chord.is_empty() {
-            "(unbound)".to_string()
-        } else {
-            row.chord.clone()
-        };
-        let chord_pad = " ".repeat(chord_width.saturating_sub(chord_disp.chars().count()));
-
-        let chord_style = if Some(row.name.as_str()) == capture_target {
-            Style::default()
-                .fg(palette::amber())
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::default()
-        };
-        let mut spans: Vec<Span<'static>> = vec![
-            Span::raw("  "),
-            Span::styled(
-                row.display.clone(),
-                Style::default().fg(palette::secondary()),
-            ),
-            Span::raw(name_pad),
-            Span::raw("  "),
-            Span::styled(chord_disp, chord_style),
-            Span::raw(chord_pad),
-        ];
-        if let Some(other) = row.conflict_with.as_deref() {
-            spans.push(Span::raw("  "));
-            spans.push(Span::styled(
-                format!("⚠ also bound to `{other}`"),
-                Style::default().fg(palette::amber()),
-            ));
-        }
-        lines.push(row_line(spans, is_selected, area.width));
-
-        if is_selected {
-            if let Some(cap) = state.capture.as_ref() {
-                if let Some(bad) = cap.last_invalid.as_deref() {
-                    lines.push(Line::from(vec![
-                        Span::raw("    "),
-                        Span::styled(
-                            format!("✗ `{bad}` cannot be a binding"),
-                            Style::default().fg(palette::error()),
-                        ),
-                    ]));
-                }
-            }
-        }
-    }
-    frame.render_widget(Paragraph::new(lines), area);
-}
-
 /// A settings row; the selected one takes the shared selected-row
 /// highlight across the whole row, its text in the highlight's colors.
 fn row_line(spans: Vec<Span<'static>>, selected: bool, width: u16) -> Line<'static> {
@@ -285,9 +207,17 @@ pub(crate) fn scroll_offset(cursor: usize, visible: usize, total: usize) -> usiz
     }
 }
 
-fn render_footer(frame: &mut Frame, area: Rect, state: &SettingsPageState) {
-    let mut line =
-        crate::ui::modal_frame::hint_line_fit(crate::ui::modal_hints::SETTINGS, area.width);
+fn render_footer(frame: &mut Frame, area: Rect, state: &SettingsPageState, keymaps: &KeymapsView) {
+    let hints = match (state.section, keymaps.capturing, keymaps.searching) {
+        (SettingsSection::Keymaps, Some(crate::input::registry::Profile::Vim), _) => {
+            crate::ui::modal_hints::KEYMAP_CAPTURE_VIM
+        }
+        (SettingsSection::Keymaps, Some(_), _) => crate::ui::modal_hints::KEYMAP_CAPTURE,
+        (SettingsSection::Keymaps, None, true) => crate::ui::modal_hints::KEYMAP_SEARCH,
+        (SettingsSection::Keymaps, None, false) => crate::ui::modal_hints::KEYMAPS,
+        _ => crate::ui::modal_hints::SETTINGS,
+    };
+    let mut line = crate::ui::modal_frame::hint_line_fit(hints, area.width);
     if let Some(err) = state.last_error.as_deref() {
         line.spans.push(Span::raw("   "));
         line.spans.push(Span::styled(
@@ -299,359 +229,5 @@ fn render_footer(frame: &mut Frame, area: Rect, state: &SettingsPageState) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::app::CaptureState;
-    use ratatui::backend::TestBackend;
-    use ratatui::Terminal;
-    use std::path::PathBuf;
-
-    fn term(w: u16, h: u16) -> Terminal<TestBackend> {
-        Terminal::new(TestBackend::new(w, h)).unwrap()
-    }
-
-    fn buffer_text(t: &Terminal<TestBackend>) -> String {
-        let buf = t.backend().buffer();
-        let mut out = String::new();
-        for y in 0..buf.area.height {
-            for x in 0..buf.area.width {
-                out.push_str(buf.cell((x, y)).unwrap().symbol());
-            }
-            out.push('\n');
-        }
-        out
-    }
-
-    fn fresh_state() -> SettingsPageState {
-        SettingsPageState::new(PathBuf::from("/tmp/cfg.toml"))
-    }
-
-    fn fake_rows() -> Vec<KeymapRowView> {
-        vec![
-            KeymapRowView {
-                name: "copy".into(),
-                display: "copy".into(),
-                chord: "ctrl+c".into(),
-                conflict_with: None,
-            },
-            KeymapRowView {
-                name: "cut".into(),
-                display: "cut".into(),
-                chord: "ctrl+x".into(),
-                conflict_with: Some("delete_back".into()),
-            },
-            KeymapRowView {
-                name: "editor.toggle_mode".into(),
-                display: "[ vim ↔ standard toggle ]".into(),
-                chord: "alt+m".into(),
-                conflict_with: None,
-            },
-        ]
-    }
-
-    fn fake_editor() -> Vec<EditorRowView> {
-        vec![
-            EditorRowView {
-                label: "Editor mode".into(),
-                value: "Standard".into(),
-                hint: "Arrows + Ctrl-Z/Y/C/V/S, no modes.".into(),
-            },
-            EditorRowView {
-                label: "Mouse enabled".into(),
-                value: "OFF".into(),
-                hint: String::new(),
-            },
-        ]
-    }
-
-    fn fake_themes() -> Vec<ThemeRowView> {
-        vec![
-            ThemeRowView {
-                name: "default-dark".into(),
-                is_active: true,
-            },
-            ThemeRowView {
-                name: "default-light".into(),
-                is_active: false,
-            },
-            ThemeRowView {
-                name: "terminal-native".into(),
-                is_active: false,
-            },
-        ]
-    }
-
-    #[test]
-    fn renders_section_tabs_with_active_marked() {
-        let mut t = term(80, 12);
-        let state = fresh_state();
-        t.draw(|f| {
-            render(
-                f,
-                Rect::new(0, 0, 80, 12),
-                &state,
-                &fake_rows(),
-                &fake_themes(),
-                &fake_editor(),
-            )
-        })
-        .unwrap();
-        let text = buffer_text(&t);
-        assert!(text.contains("Keymaps"));
-        assert!(text.contains("Theme"));
-        assert!(text.contains("Editor"));
-    }
-
-    #[test]
-    fn renders_keymap_rows_with_chord_column() {
-        let mut t = term(80, 12);
-        let state = fresh_state();
-        t.draw(|f| {
-            render(
-                f,
-                Rect::new(0, 0, 80, 12),
-                &state,
-                &fake_rows(),
-                &fake_themes(),
-                &fake_editor(),
-            )
-        })
-        .unwrap();
-        let text = buffer_text(&t);
-        assert!(text.contains("copy"));
-        assert!(text.contains("ctrl+c"));
-        assert!(text.contains("alt+m"));
-    }
-
-    #[test]
-    fn renders_conflict_warning_on_a_row_with_duplicate_chord() {
-        let mut t = term(80, 12);
-        let state = fresh_state();
-        t.draw(|f| {
-            render(
-                f,
-                Rect::new(0, 0, 80, 12),
-                &state,
-                &fake_rows(),
-                &fake_themes(),
-                &fake_editor(),
-            )
-        })
-        .unwrap();
-        let text = buffer_text(&t);
-        assert!(text.contains("also bound to"));
-        assert!(text.contains("delete_back"));
-    }
-
-    #[test]
-    fn renders_capture_prompt_on_selected_row_in_capture_mode() {
-        let mut t = term(80, 12);
-        let mut state = fresh_state();
-        state.keymap_cursor = 0; // copy
-        state.capture = Some(CaptureState {
-            action_name: "copy".into(),
-            conflict_with: None,
-            last_invalid: None,
-        });
-        t.draw(|f| {
-            render(
-                f,
-                Rect::new(0, 0, 80, 12),
-                &state,
-                &fake_rows(),
-                &fake_themes(),
-                &fake_editor(),
-            )
-        })
-        .unwrap();
-        let text = buffer_text(&t);
-        assert!(text.contains("press the new chord"));
-        assert!(text.contains("Esc to cancel"));
-    }
-
-    #[test]
-    fn renders_invalid_capture_hint_under_selected_row() {
-        let mut t = term(80, 12);
-        let mut state = fresh_state();
-        state.keymap_cursor = 0;
-        state.capture = Some(CaptureState {
-            action_name: "copy".into(),
-            conflict_with: None,
-            last_invalid: Some("KeyEvent { Null }".into()),
-        });
-        t.draw(|f| {
-            render(
-                f,
-                Rect::new(0, 0, 80, 12),
-                &state,
-                &fake_rows(),
-                &fake_themes(),
-                &fake_editor(),
-            )
-        })
-        .unwrap();
-        let text = buffer_text(&t);
-        assert!(text.contains("cannot be a binding"));
-    }
-
-    #[test]
-    fn renders_footer_hints_and_last_error() {
-        // Wider buffer so the chord-hint chain + the error message
-        // both fit on the single-row footer.
-        let mut t = term(120, 12);
-        let mut state = fresh_state();
-        state.last_error = Some("disk full".into());
-        t.draw(|f| {
-            render(
-                f,
-                Rect::new(0, 0, 120, 12),
-                &state,
-                &fake_rows(),
-                &fake_themes(),
-                &fake_editor(),
-            )
-        })
-        .unwrap();
-        let text = buffer_text(&t);
-        assert!(text.contains("Enter change"));
-        assert!(text.contains("reset"));
-        assert!(text.contains("close"));
-        assert!(text.contains("disk full"), "missing error: {text}");
-    }
-
-    #[test]
-    fn a_narrow_page_drops_trailing_footer_hints_whole() {
-        let mut t = term(50, 12);
-        let state = fresh_state();
-        t.draw(|f| {
-            render(
-                f,
-                Rect::new(0, 0, 50, 12),
-                &state,
-                &fake_rows(),
-                &fake_themes(),
-                &fake_editor(),
-            )
-        })
-        .unwrap();
-        let text = buffer_text(&t);
-        assert!(text.contains("- back"), "{text}");
-        assert!(!text.contains("r reset"), "{text}");
-        assert!(!text.contains("Esc"), "no partial hint: {text}");
-    }
-
-    #[test]
-    fn theme_section_lists_presets_with_active_marker() {
-        let mut t = term(100, 14);
-        let mut state = fresh_state();
-        state.section = SettingsSection::Theme;
-        t.draw(|f| {
-            render(
-                f,
-                Rect::new(0, 0, 100, 14),
-                &state,
-                &fake_rows(),
-                &fake_themes(),
-                &fake_editor(),
-            )
-        })
-        .unwrap();
-        let text = buffer_text(&t);
-        assert!(text.contains("default-dark"));
-        assert!(text.contains("default-light"));
-        assert!(text.contains("terminal-native"));
-        assert!(text.contains("(active)"));
-        assert!(text.contains("config.toml"));
-    }
-
-    #[test]
-    fn theme_section_highlights_cursor_row() {
-        let mut t = term(100, 14);
-        let mut state = fresh_state();
-        state.section = SettingsSection::Theme;
-        state.theme_cursor = 1; // default-light
-        t.draw(|f| {
-            render(
-                f,
-                Rect::new(0, 0, 100, 14),
-                &state,
-                &fake_rows(),
-                &fake_themes(),
-                &fake_editor(),
-            )
-        })
-        .unwrap();
-        let buf = t.backend().buffer().clone();
-        let row = (0..buf.area.height)
-            .find(|&y| {
-                (0..buf.area.width)
-                    .map(|x| buf[(x, y)].symbol().to_string())
-                    .collect::<String>()
-                    .contains("default-light")
-            })
-            .expect("theme row");
-        let selected = crate::ui::modal_frame::selected_row();
-        let cell = &buf[(2, row)];
-        assert_eq!(cell.bg, selected.bg.unwrap(), "shared highlight on the row");
-        let far = &buf[(buf.area.width - 3, row)];
-        assert_eq!(far.bg, selected.bg.unwrap(), "highlight spans the row");
-        assert_eq!(cell.fg, selected.fg.unwrap());
-        let other = (0..buf.area.height)
-            .find(|&y| {
-                (0..buf.area.width)
-                    .map(|x| buf[(x, y)].symbol().to_string())
-                    .collect::<String>()
-                    .contains("default-dark")
-            })
-            .expect("other theme row");
-        assert_ne!(
-            buf[(2, other)].bg,
-            selected.bg.unwrap(),
-            "only the cursor row"
-        );
-        assert!((0..buf.area.width).all(|x| buf[(x, row)].symbol() != "▶"));
-    }
-
-    #[test]
-    fn editor_section_lists_rows_with_current_values() {
-        let mut t = term(120, 14);
-        let mut state = fresh_state();
-        state.section = SettingsSection::Editor;
-        t.draw(|f| {
-            render(
-                f,
-                Rect::new(0, 0, 120, 14),
-                &state,
-                &fake_rows(),
-                &fake_themes(),
-                &fake_editor(),
-            )
-        })
-        .unwrap();
-        let text = buffer_text(&t);
-        assert!(text.contains("Editor mode"));
-        assert!(text.contains("Mouse enabled"));
-        assert!(text.contains("Standard"));
-        assert!(text.contains("OFF"));
-        assert!(text.contains("steps back"));
-    }
-
-    #[test]
-    fn empty_rows_render_is_a_noop_not_panic() {
-        let mut t = term(80, 12);
-        let state = fresh_state();
-        // Defensive: a future bug could pass an empty slice; the
-        // renderer must not panic.
-        t.draw(|f| render(f, Rect::new(0, 0, 80, 12), &state, &[], &[], &[]))
-            .unwrap();
-    }
-
-    #[test]
-    fn scroll_offset_clamps_when_cursor_near_end() {
-        // Pure helper test — visible window can't run off the end.
-        assert_eq!(scroll_offset(0, 5, 20), 0);
-        assert_eq!(scroll_offset(19, 5, 20), 15);
-        // Tiny lists fit in the window — no scroll.
-        assert_eq!(scroll_offset(2, 10, 5), 0);
-    }
-}
+#[path = "settings_page_tests.rs"]
+mod tests;

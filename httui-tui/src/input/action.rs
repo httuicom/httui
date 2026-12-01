@@ -314,17 +314,12 @@ pub enum Action {
     SettingsNextSection,
     SettingsPrevSection,
     SettingsMoveCursor(i32),
-    /// Activate the row under the cursor. Section-dispatched by the
-    /// applier: Keymaps → enter rebind capture; Theme → apply the
-    /// highlighted preset.
+    /// Activate the row under the cursor: Theme applies the highlighted
+    /// preset, Editor steps the row's value.
     SettingsActivateRow,
-    /// Abort an in-progress rebind without committing.
-    SettingsCancelCapture,
-    /// Key the user pressed while in capture mode. Applier converts
-    /// to a chord string, writes config, persists.
-    SettingsCommitCapture(crossterm::event::KeyEvent),
-    /// Restore the row under the cursor to its built-in default.
-    SettingsResetBinding,
+    /// A key on the Keymaps section: navigation, folding, search, and
+    /// binding capture / add / remove / reset.
+    SettingsKeymapKey(crossterm::event::KeyEvent),
     /// Step the value of the Editor row under the cursor forward (`1`)
     /// or back (`-1`) through its choices.
     SettingsStepRow(i32),

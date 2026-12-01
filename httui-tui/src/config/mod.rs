@@ -93,7 +93,7 @@ pub enum EditorMode {
 
 /// Default is empty: the toggle lives in Settings → Editor → Mode
 /// (Enter activates). Users can still bind a chord via Settings →
-/// Keymaps → `[ vim ↔ standard toggle ]`.
+/// Keymaps → "Toggle vim / standard".
 fn default_toggle_mode_key() -> String {
     String::new()
 }

@@ -38,9 +38,27 @@ pub const SETTINGS: Hints = &[
     ("j/k", "move"),
     ("Enter", "change"),
     ("-", "back"),
-    ("r", "reset"),
     ("Esc/q", "close"),
 ];
+pub const KEYMAPS: Hints = &[
+    ("Enter", "change"),
+    ("a", "add"),
+    ("d", "remove"),
+    ("r", "reset"),
+    ("←/→", "column"),
+    ("/", "search"),
+    ("Space", "fold"),
+    ("Tab", "section"),
+    ("Esc", "close"),
+];
+pub const KEYMAP_CAPTURE: Hints = &[("any chord", "bind"), ("Esc", "cancel")];
+pub const KEYMAP_CAPTURE_VIM: Hints = &[
+    ("keys", "sequence"),
+    ("Enter", "finish"),
+    ("Bksp", "undo key"),
+    ("Esc", "cancel"),
+];
+pub const KEYMAP_SEARCH: Hints = &[("type", "filter"), ("Enter", "keep"), ("Esc", "clear")];
 pub const TAB_PICKER: Hints = &[("j/k", "move"), ("Enter", "switch"), ("Esc/q", "close")];
 pub const VAULT_CLONE: Hints = &[("Tab", "next"), ("Enter", "clone"), ("Esc", "cancel")];
 pub const VAULT_CREATE: Hints = &[("Tab", "next"), ("Enter", "create"), ("Esc", "cancel")];

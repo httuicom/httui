@@ -111,6 +111,21 @@ impl Ctx {
     pub fn intersects(self, other: Ctx) -> bool {
         self.0 & other.0 != 0
     }
+
+    /// Human names, for the Settings detail panel.
+    pub fn labels(self) -> Vec<&'static str> {
+        [
+            (Ctx::EDITOR, "editor"),
+            (Ctx::NAV, "BLOCKS nav"),
+            (Ctx::TABLE, "BLOCKS table"),
+            (Ctx::EDIT, "BLOCKS field"),
+            (Ctx::TREE, "file tree"),
+        ]
+        .into_iter()
+        .filter(|(c, _)| self.intersects(*c))
+        .map(|(_, l)| l)
+        .collect()
+    }
 }
 
 /// Editing profile a binding belongs to.
@@ -122,6 +137,20 @@ pub enum Profile {
 
 impl Profile {
     pub const BOTH: [Profile; 2] = [Profile::Standard, Profile::Vim];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Profile::Standard => "Standard",
+            Profile::Vim => "Vim",
+        }
+    }
+
+    pub fn other(self) -> Profile {
+        match self {
+            Profile::Standard => Profile::Vim,
+            Profile::Vim => Profile::Standard,
+        }
+    }
 }
 
 impl From<EditorMode> for Profile {

@@ -52,7 +52,7 @@ fn q_closes(modal: &Modal, ctx: &ModalKeyCtx<'_>) -> bool {
         | Modal::ContentSearch(_)
         | Modal::QuickOpen(_)
         | Modal::CompletionPopup(_) => false,
-        Modal::Settings(s) => s.capture.is_none(),
+        Modal::Settings(s) => !s.keymaps.busy(),
         Modal::VaultMissingSecrets(s) if !s.editing => true,
         Modal::EnvForm(_)
         | Modal::VarForm(_)

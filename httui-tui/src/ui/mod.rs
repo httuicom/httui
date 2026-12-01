@@ -46,6 +46,7 @@ mod quickopen;
 mod render_modals;
 mod render_root;
 /// Settings page (Keymaps / Theme / Editor).
+pub mod settings_keymaps;
 mod settings_page;
 mod sidebar_panel;
 mod status;

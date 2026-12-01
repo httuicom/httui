@@ -87,8 +87,6 @@ fn set_remove_and_reset() {
     assert_eq!(cfg.chord_for("copy"), Some("ctrl+y"));
     cfg.remove("copy");
     assert_eq!(cfg.chord_for("copy"), None);
-    cfg.reset(Profile::Vim, "run_block");
-    assert_eq!(cfg.bindings(Profile::Vim, "run_block"), None);
     cfg.set_bindings(Profile::Standard, "paste", vec!["a".into(), "b".into()]);
     assert_eq!(cfg.chord_for("paste"), Some("a"));
 }

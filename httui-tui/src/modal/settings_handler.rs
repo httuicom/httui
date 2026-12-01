@@ -1,38 +1,40 @@
 //! Settings page key handler.
 
+use crate::app::{SettingsPageState, SettingsSection};
 use crate::input::action::Action;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::ModalOutcome;
 
-/// Settings page handler. Two key flows:
+/// Settings page handler.
 ///
-/// 1. **Navigation** (default): `Tab` / `Shift+Tab` cycle sections,
-///    `j`/`k`/arrows move the row cursor, `Enter` begins a rebind on
-///    the highlighted Keymaps row, `r` resets it to the built-in
-///    default, `-` / `+` step an Editor row's value back / forward,
-///    `Esc`/`Ctrl-C` closes.
-/// 2. **Capture** (`is_capturing == true`): the very next key event
-///    becomes the new chord — except `Esc`, which cancels capture
-///    without committing. Every other key event is forwarded to the
-///    applier as [`Action::SettingsCommitCapture`].
-pub(super) fn settings_page_handle_key(is_capturing: bool, key: KeyEvent) -> ModalOutcome {
-    if is_capturing {
-        if matches!(key.code, KeyCode::Esc) {
-            return ModalOutcome::Emit(Action::SettingsCancelCapture);
-        }
-        return ModalOutcome::Emit(Action::SettingsCommitCapture(key));
-    }
+/// - **Keymaps section**: every key goes to the Keymaps applier
+///   ([`Action::SettingsKeymapKey`]) except, while it is not capturing
+///   or searching, `Tab` / `Shift+Tab` (section) and `Ctrl-C` (close).
+/// - **Theme / Editor**: `Tab` / `Shift+Tab` / `h` / `l` / arrows cycle
+///   sections, `j` / `k` move, `Enter` applies the row, `-` / `+` step
+///   an Editor value, `Esc` / `Ctrl-C` close.
+pub(super) fn settings_page_handle_key(state: &SettingsPageState, key: KeyEvent) -> ModalOutcome {
     let KeyEvent {
         code, modifiers, ..
     } = key;
+    let section_key = match (modifiers, code) {
+        (_, KeyCode::Tab) => Some(Action::SettingsNextSection),
+        (_, KeyCode::BackTab) => Some(Action::SettingsPrevSection),
+        (KeyModifiers::CONTROL, KeyCode::Char('c')) => Some(Action::CloseSettingsPage),
+        _ => None,
+    };
+    if state.section == SettingsSection::Keymaps {
+        return match section_key {
+            Some(action) if !state.keymaps.busy() => ModalOutcome::Emit(action),
+            _ => ModalOutcome::Emit(Action::SettingsKeymapKey(key)),
+        };
+    }
+    if let Some(action) = section_key {
+        return ModalOutcome::Emit(action);
+    }
     match (modifiers, code) {
         (_, KeyCode::Esc) => ModalOutcome::Emit(Action::CloseSettingsPage),
-        (KeyModifiers::CONTROL, KeyCode::Char('c')) => {
-            ModalOutcome::Emit(Action::CloseSettingsPage)
-        }
-        (_, KeyCode::Tab) => ModalOutcome::Emit(Action::SettingsNextSection),
-        (_, KeyCode::BackTab) => ModalOutcome::Emit(Action::SettingsPrevSection),
         // Section cycling with `h`/`l` matches the vim left/right
         // convention used by the connections page's column hint.
         (KeyModifiers::NONE, KeyCode::Char('l')) | (_, KeyCode::Right) => {
@@ -52,9 +54,6 @@ pub(super) fn settings_page_handle_key(is_capturing: bool, key: KeyEvent) -> Mod
         (_, KeyCode::Char('+') | KeyCode::Char('=')) => {
             ModalOutcome::Emit(Action::SettingsStepRow(1))
         }
-        (KeyModifiers::NONE, KeyCode::Char('r')) => {
-            ModalOutcome::Emit(Action::SettingsResetBinding)
-        }
         _ => ModalOutcome::Continue,
     }
 }
@@ -62,9 +61,15 @@ pub(super) fn settings_page_handle_key(is_capturing: bool, key: KeyEvent) -> Mod
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::{CaptureMode, CaptureState};
+    use crate::input::registry::Profile;
 
     fn ev(code: KeyCode, mods: KeyModifiers) -> KeyEvent {
         KeyEvent::new(code, mods)
+    }
+
+    fn k(code: KeyCode) -> KeyEvent {
+        ev(code, KeyModifiers::NONE)
     }
 
     fn emitted(out: ModalOutcome) -> Option<Action> {
@@ -74,133 +79,86 @@ mod tests {
         }
     }
 
-    #[test]
-    fn capture_mode_esc_cancels() {
-        let a = emitted(settings_page_handle_key(
-            true,
-            ev(KeyCode::Esc, KeyModifiers::NONE),
-        ));
-        assert_eq!(a, Some(Action::SettingsCancelCapture));
+    fn page(section: SettingsSection) -> SettingsPageState {
+        let mut s = SettingsPageState::new("/tmp/c.toml".into());
+        s.section = section;
+        s
+    }
+
+    fn press(state: &SettingsPageState, key: KeyEvent) -> Option<Action> {
+        emitted(settings_page_handle_key(state, key))
     }
 
     #[test]
-    fn capture_mode_any_other_key_commits() {
-        let ev = ev(KeyCode::Char('y'), KeyModifiers::CONTROL);
-        let a = emitted(settings_page_handle_key(true, ev));
-        assert_eq!(a, Some(Action::SettingsCommitCapture(ev)));
-    }
-
-    #[test]
-    fn nav_esc_closes_page() {
-        let a = emitted(settings_page_handle_key(
-            false,
-            ev(KeyCode::Esc, KeyModifiers::NONE),
-        ));
-        assert_eq!(a, Some(Action::CloseSettingsPage));
-    }
-
-    #[test]
-    fn nav_ctrl_c_closes_page() {
-        let a = emitted(settings_page_handle_key(
-            false,
-            ev(KeyCode::Char('c'), KeyModifiers::CONTROL),
-        ));
-        assert_eq!(a, Some(Action::CloseSettingsPage));
-    }
-
-    #[test]
-    fn nav_tab_cycles_section_forward() {
-        let a = emitted(settings_page_handle_key(
-            false,
-            ev(KeyCode::Tab, KeyModifiers::NONE),
-        ));
-        assert_eq!(a, Some(Action::SettingsNextSection));
-    }
-
-    #[test]
-    fn nav_back_tab_cycles_section_back() {
-        let a = emitted(settings_page_handle_key(
-            false,
-            ev(KeyCode::BackTab, KeyModifiers::NONE),
-        ));
-        assert_eq!(a, Some(Action::SettingsPrevSection));
-    }
-
-    #[test]
-    fn nav_h_l_arrows_cycle_section() {
-        for k in [
-            ev(KeyCode::Char('l'), KeyModifiers::NONE),
-            ev(KeyCode::Right, KeyModifiers::NONE),
-        ] {
-            assert_eq!(
-                emitted(settings_page_handle_key(false, k)),
-                Some(Action::SettingsNextSection),
-            );
+    fn keymaps_section_hands_keys_to_its_applier() {
+        let s = page(SettingsSection::Keymaps);
+        for key in [k(KeyCode::Enter), k(KeyCode::Esc), k(KeyCode::Char('j'))] {
+            assert_eq!(press(&s, key), Some(Action::SettingsKeymapKey(key)));
         }
-        for k in [
-            ev(KeyCode::Char('h'), KeyModifiers::NONE),
-            ev(KeyCode::Left, KeyModifiers::NONE),
-        ] {
+        assert_eq!(
+            press(&s, k(KeyCode::Tab)),
+            Some(Action::SettingsNextSection)
+        );
+        assert_eq!(
+            press(&s, k(KeyCode::BackTab)),
+            Some(Action::SettingsPrevSection)
+        );
+        let ctrl_c = ev(KeyCode::Char('c'), KeyModifiers::CONTROL);
+        assert_eq!(press(&s, ctrl_c), Some(Action::CloseSettingsPage));
+    }
+
+    #[test]
+    fn a_capture_or_search_takes_tab_and_ctrl_c_too() {
+        let mut s = page(SettingsSection::Keymaps);
+        s.keymaps.capture = Some(CaptureState {
+            entry: 0,
+            profile: Profile::Vim,
+            mode: CaptureMode::Replace,
+            keys: Vec::new(),
+        });
+        let ctrl_c = ev(KeyCode::Char('c'), KeyModifiers::CONTROL);
+        assert_eq!(press(&s, ctrl_c), Some(Action::SettingsKeymapKey(ctrl_c)));
+        s.keymaps.capture = None;
+        s.keymaps.searching = true;
+        let tab = k(KeyCode::Tab);
+        assert_eq!(press(&s, tab), Some(Action::SettingsKeymapKey(tab)));
+    }
+
+    #[test]
+    fn other_sections_navigate_and_close() {
+        for section in [SettingsSection::Theme, SettingsSection::Editor] {
+            let s = page(section);
+            assert_eq!(press(&s, k(KeyCode::Esc)), Some(Action::CloseSettingsPage));
             assert_eq!(
-                emitted(settings_page_handle_key(false, k)),
-                Some(Action::SettingsPrevSection),
+                press(&s, k(KeyCode::Tab)),
+                Some(Action::SettingsNextSection)
             );
-        }
-    }
-
-    #[test]
-    fn nav_j_k_arrows_move_cursor() {
-        for (k, delta) in [
-            (ev(KeyCode::Char('j'), KeyModifiers::NONE), 1),
-            (ev(KeyCode::Down, KeyModifiers::NONE), 1),
-            (ev(KeyCode::Char('k'), KeyModifiers::NONE), -1),
-            (ev(KeyCode::Up, KeyModifiers::NONE), -1),
-        ] {
+            for key in [k(KeyCode::Char('l')), k(KeyCode::Right)] {
+                assert_eq!(press(&s, key), Some(Action::SettingsNextSection));
+            }
+            for key in [k(KeyCode::Char('h')), k(KeyCode::Left)] {
+                assert_eq!(press(&s, key), Some(Action::SettingsPrevSection));
+            }
+            for (key, d) in [
+                (k(KeyCode::Char('j')), 1),
+                (k(KeyCode::Down), 1),
+                (k(KeyCode::Char('k')), -1),
+                (k(KeyCode::Up), -1),
+            ] {
+                assert_eq!(press(&s, key), Some(Action::SettingsMoveCursor(d)));
+            }
             assert_eq!(
-                emitted(settings_page_handle_key(false, k)),
-                Some(Action::SettingsMoveCursor(delta)),
+                press(&s, k(KeyCode::Enter)),
+                Some(Action::SettingsActivateRow)
             );
+            for (c, d) in [('-', -1), ('+', 1), ('=', 1)] {
+                assert_eq!(
+                    press(&s, k(KeyCode::Char(c))),
+                    Some(Action::SettingsStepRow(d))
+                );
+            }
+            let out = settings_page_handle_key(&s, k(KeyCode::Char('z')));
+            assert!(matches!(out, ModalOutcome::Continue));
         }
-    }
-
-    #[test]
-    fn nav_enter_begins_capture() {
-        let a = emitted(settings_page_handle_key(
-            false,
-            ev(KeyCode::Enter, KeyModifiers::NONE),
-        ));
-        assert_eq!(a, Some(Action::SettingsActivateRow));
-    }
-
-    #[test]
-    fn nav_minus_and_plus_step_the_row_value() {
-        for (code, delta) in [
-            (KeyCode::Char('-'), -1),
-            (KeyCode::Char('+'), 1),
-            (KeyCode::Char('='), 1),
-        ] {
-            assert_eq!(
-                emitted(settings_page_handle_key(
-                    false,
-                    ev(code, KeyModifiers::NONE)
-                )),
-                Some(Action::SettingsStepRow(delta)),
-            );
-        }
-    }
-
-    #[test]
-    fn nav_r_resets_binding() {
-        let a = emitted(settings_page_handle_key(
-            false,
-            ev(KeyCode::Char('r'), KeyModifiers::NONE),
-        ));
-        assert_eq!(a, Some(Action::SettingsResetBinding));
-    }
-
-    #[test]
-    fn nav_unbound_key_is_continue() {
-        let out = settings_page_handle_key(false, ev(KeyCode::Char('z'), KeyModifiers::NONE));
-        assert!(matches!(out, ModalOutcome::Continue));
     }
 }

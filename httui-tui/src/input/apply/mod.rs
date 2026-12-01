@@ -32,11 +32,15 @@ pub mod operator;
 pub mod pickers;
 pub mod replay;
 pub mod result_set;
-/// Settings page handlers (open/close/section/cursor/rebind/theme).
+/// Settings page handlers (open/close/section/cursor/theme).
 mod settings_editor;
 /// Settings chord pressed from a block, then again in its settings.
 #[cfg(test)]
 mod settings_from_block_tests;
+/// Settings → Keymaps keys and edits.
+mod settings_keymaps;
+/// Settings → Keymaps rows and detail panel.
+pub mod settings_keymaps_view;
 pub mod settings_page;
 /// Settings page applier tests — async fixture mirrors `envs_page_tests`.
 #[cfg(test)]

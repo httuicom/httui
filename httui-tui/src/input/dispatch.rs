@@ -302,9 +302,7 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
         | Action::SettingsPrevSection
         | Action::SettingsMoveCursor(_)
         | Action::SettingsActivateRow
-        | Action::SettingsCancelCapture
-        | Action::SettingsCommitCapture(_)
-        | Action::SettingsResetBinding
+        | Action::SettingsKeymapKey(_)
         | Action::SettingsStepRow(_) => {
             crate::input::apply::settings_page::apply_settings_page(app, action)
         }
