@@ -275,10 +275,23 @@ pub fn confirm_db_settings_modal(app: &mut App) {
     }
     app.vim.enter_normal();
 
+    let mut refs = None;
     let changed = if matches!(app.view(), crate::app::AppView::Blocks) {
+        // The draft's refs are renamed when it's saved, in the same write.
         save_to_draft(app, &writes)
     } else {
-        save_to_note(app, segment_idx, &writes)
+        let planned = alias_change(app, segment_idx, &writes)
+            .map(|(old, new)| super::alias_rename::doc_ref_edits(app, segment_idx, &old, &new));
+        let changed = save_to_note(app, segment_idx, &writes);
+        refs = match planned {
+            Some(Ok(edits)) => app
+                .tabs
+                .active_document_mut()
+                .map(|doc| super::alias_rename::apply_doc_ref_edits(doc, edits)),
+            Some(Err(not_updated)) => Some(not_updated),
+            None => None,
+        };
+        changed
     };
     if let Some((_, Some(serde_json::Value::String(conn)))) =
         writes.iter().find(|(k, _)| *k == "connection")
@@ -295,6 +308,7 @@ pub fn confirm_db_settings_modal(app: &mut App) {
             Some(v) => format!("{key} {v}"),
             None => format!("{key} cleared"),
         })
+        .chain(refs.and_then(|r| r.summary()))
         .collect();
     let summary = if chunks.is_empty() {
         "settings unchanged".to_string()
@@ -302,6 +316,19 @@ pub fn confirm_db_settings_modal(app: &mut App) {
         format!("settings saved · {}", chunks.join(" · "))
     };
     app.set_status(StatusKind::Info, summary);
+}
+
+/// `(old, new)` when the save renames the block's alias, both set.
+fn alias_change(
+    app: &App,
+    segment_idx: usize,
+    writes: &[(&'static str, Option<serde_json::Value>)],
+) -> Option<(String, String)> {
+    let (_, new) = writes.iter().find(|(key, _)| *key == "alias")?;
+    let new = new.as_ref()?.as_str()?.to_string();
+    let doc = app.active_pane()?.document.as_ref()?;
+    let old = doc.block_at(segment_idx)?.alias.clone()?;
+    (old != new).then_some((old, new))
 }
 
 /// The value a field saves: `None` clears the key. Choices save as

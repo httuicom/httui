@@ -16,6 +16,9 @@
 //! - semanticTokens/full → a fixed reply
 //! - references → one location in the asked document, over
 //!   [`REFERENCE_RANGE`]
+//! - rename → edits to the asked document over [`RENAME_RANGES`] with
+//!   the asked `newName`, or `null` while the last synced text holds
+//!   `__norename__`
 //! - `shutdown` → null; `exit` → exit 0
 //!
 //! Mode `crash` exits 2 before reading anything. Payloads stay ASCII:
@@ -34,6 +37,9 @@ pub(super) const REF_ITEMS: &str = r#"[{"label":"req1","kind":6,"detail":"block 
 pub(super) const SQL_ITEMS: &str = r#"[{"label":"SELECT","kind":14},{"label":"SET","kind":14},{"label":"COUNT","kind":3},{"label":"settings","kind":7,"detail":"public"},{"label":"user_settings","kind":7},{"label":"reset_tokens","kind":7},{"label":"users","kind":7},{"label":"email","kind":5,"detail":"text"},{"label":"public","kind":9}]"#;
 /// `(line, start, end)` of the one reference the fake reports.
 pub(super) const REFERENCE_RANGE: (u32, u32, u32) = (8, 27, 32);
+/// `(line, start, end)` of the edits the fake's rename returns: the
+/// alias of a fence on line 0 and a ref to it on line 5.
+pub(super) const RENAME_RANGES: [(u32, u32, u32); 2] = [(0, 14, 17), (5, 21, 24)];
 /// Typed fields of an alias's result, as after `{{alias.`.
 pub(super) const FIELD_ITEMS: &str = r#"[{"label":"status","kind":5,"detail":"number"},{"label":"body","kind":5,"detail":"object"},{"label":"headers","kind":5,"detail":"object"}]"#;
 
@@ -68,6 +74,10 @@ while IFS= read -r line; do
             *) items="$REF_ITEMS" ;;
           esac
           case "$body" in
+            *__norename__*) rename=no ;;
+            *) rename=yes ;;
+          esac
+          case "$body" in
             *__die__*)
               if [ "$method" = textDocument/didChange ]; then
                 echo 'fatal: died on request' >&2; exit 3
@@ -87,6 +97,14 @@ while IFS= read -r line; do
           send '{"jsonrpc":"2.0","id":'"$id"',"result":{"data":[0,0,3,0,1]}}' ;;
         textDocument/references)
           send '{"jsonrpc":"2.0","id":'"$id"',"result":[{"uri":"'"$uri"'","range":{"start":{"line":8,"character":27},"end":{"line":8,"character":32}}}]}' ;;
+        textDocument/rename)
+          name=$(printf '%s' "$body" | sed -nE 's/.*"newName":"([^"]*)".*/\1/p')
+          if [ "$rename" = yes ]; then
+            edits=$(printf '%s' "$RENAME_EDITS" | sed "s/__NAME__/$name/g")
+            send '{"jsonrpc":"2.0","id":'"$id"',"result":{"changes":{"'"$uri"'":'"$edits"'}}}'
+          else
+            send '{"jsonrpc":"2.0","id":'"$id"',"result":null}'
+          fi ;;
         shutdown)
           send '{"jsonrpc":"2.0","id":'"$id"',"result":null}' ;;
         exit) exit 0 ;;
@@ -104,6 +122,20 @@ pub(super) const HOVER_MARKDOWN: &str = "**req1.response.body** \u{2014} object\
     last value: `{\"id\":42}`\n\n\
     ```json\n{\"id\": 42}\n```\n\n\
     _inferred from the last successful run_";
+
+/// The rename edits over [`RENAME_RANGES`], `__NAME__` standing for
+/// the asked name.
+fn rename_edits() -> String {
+    let edits: Vec<String> = RENAME_RANGES
+        .iter()
+        .map(|(line, start, end)| {
+            format!(
+                r#"{{"range":{{"start":{{"line":{line},"character":{start}}},"end":{{"line":{line},"character":{end}}}}},"newText":"__NAME__"}}"#
+            )
+        })
+        .collect();
+    format!("[{}]", edits.join(","))
+}
 
 /// `text` as a JSON string literal of ASCII only: the script frames
 /// replies with `${#body}`, which counts characters, not bytes, under a
@@ -131,8 +163,10 @@ impl FakeServer {
     pub(super) fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let script = SCRIPT.replace("__HOVER__", &ascii_json(HOVER_MARKDOWN));
+        let rename_edits = rename_edits();
         let script = format!(
-            "REF_ITEMS='{REF_ITEMS}'\nSQL_ITEMS='{SQL_ITEMS}'\nFIELD_ITEMS='{FIELD_ITEMS}'\n{script}"
+            "REF_ITEMS='{REF_ITEMS}'\nSQL_ITEMS='{SQL_ITEMS}'\nFIELD_ITEMS='{FIELD_ITEMS}'\n\
+             RENAME_EDITS='{rename_edits}'\nrename=yes\n{script}"
         );
         std::fs::write(dir.path().join("fake-lsp.sh"), script).unwrap();
         Self { dir }

@@ -38,6 +38,7 @@ mod host;
 mod hover;
 pub mod position;
 pub mod protocol;
+pub mod rename;
 mod requests;
 #[cfg(test)]
 mod seed;
@@ -60,6 +61,8 @@ mod host_tests;
 mod hover_tests;
 #[cfg(all(test, unix))]
 mod refresh_flow_tests;
+#[cfg(all(test, unix))]
+mod rename_flow_tests;
 #[cfg(all(test, unix))]
 mod tokens_tests;
 

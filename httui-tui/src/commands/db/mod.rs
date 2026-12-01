@@ -20,12 +20,14 @@
 use crate::app::{App, StatusKind};
 use crate::buffer::{Cursor, Segment};
 
+mod alias_rename;
 mod export_picker;
 mod history;
 mod result;
 mod run;
 mod settings_modal;
 mod sql;
+pub(crate) use alias_rename::{rename_refs_on_disk, RefsRenamed};
 pub use export_picker::*;
 pub use history::*;
 pub use result::*;

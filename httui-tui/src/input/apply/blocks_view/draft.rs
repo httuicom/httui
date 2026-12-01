@@ -19,6 +19,7 @@ pub(crate) fn save_draft(app: &mut App) {
     let mut saved = 0usize;
     let mut written: Vec<std::path::PathBuf> = Vec::new();
     let mut failed: Vec<String> = Vec::new();
+    let mut refs: Vec<String> = Vec::new();
     for (path, line_start) in dirty {
         // Re-borrow per pane to satisfy the borrow checker — each pane
         // mutation is independent and the draft contents are cloned
@@ -26,8 +27,9 @@ pub(crate) fn save_draft(app: &mut App) {
         let Some((draft_block, draft_path)) = take_draft_for(app, &path, line_start) else {
             continue;
         };
-        match save_block_to_disk(&vault, &draft_path, line_start, &draft_block) {
-            Ok(_) => {
+        match save_block_to_disk(&vault, &draft_path, line_start, &draft_block, &app.lsp) {
+            Ok(renamed) => {
+                refs.extend(renamed.and_then(|r| r.summary()));
                 saved += 1;
                 let rel = crate::app::vault_relative(&vault, &draft_path);
                 if !written.contains(&rel) {
@@ -49,14 +51,13 @@ pub(crate) fn save_draft(app: &mut App) {
             format!("save failed: {}", failed.join("; ")),
         );
     } else if saved > 0 {
-        app.set_status(
-            StatusKind::Info,
-            if saved == 1 {
-                "saved".to_string()
-            } else {
-                format!("saved {saved} blocks")
-            },
-        );
+        let saved = if saved == 1 {
+            "saved".to_string()
+        } else {
+            format!("saved {saved} blocks")
+        };
+        let text = std::iter::once(saved).chain(refs).collect::<Vec<_>>();
+        app.set_status(StatusKind::Info, text.join(" · "));
     }
     // DOC panes on the same notes reload; the index (sidebar, cards)
     // follows fresh aliases and positions. Selection is kept by ref.
@@ -212,21 +213,23 @@ pub(crate) fn restore_draft(
 /// Serialize `draft` and replace the original block region in the file
 /// on disk. The serializer is the same one the desktop uses, so the
 /// resulting fence parses byte-identical to the in-memory ParsedBlock.
+/// A draft that renamed the alias renames the refs to it in the same
+/// write, through the language server (see `rename_refs_on_disk`).
 pub(crate) fn save_block_to_disk(
     vault: &std::path::Path,
     file_path: &std::path::Path,
     line_start: usize,
     draft: &httui_core::blocks::parser::ParsedBlock,
-) -> std::io::Result<()> {
+    lsp: &crate::lsp::LspHost,
+) -> std::io::Result<Option<crate::commands::db::RefsRenamed>> {
     let vault_str = vault.to_string_lossy().to_string();
     let file_str = file_path.to_string_lossy().to_string();
-    let current = httui_core::fs::read_note(&vault_str, &file_str)
+    let on_disk = httui_core::fs::read_note(&vault_str, &file_str)
         .map_err(|e| std::io::Error::other(e.to_string()))?;
-    let lines: Vec<&str> = current.lines().collect();
     // Find the block in the current text using the parser — the
     // user might have edited the file between hydrate and save, so we
     // can't trust the original `line_end` blindly.
-    let parsed = httui_core::blocks::parse_blocks(&current);
+    let parsed = httui_core::blocks::parse_blocks(&on_disk);
     let Some(target) = parsed
         .iter()
         .find(|p| p.line_start == line_start && p.block_type == draft.block_type)
@@ -236,6 +239,16 @@ pub(crate) fn save_block_to_disk(
             "block no longer present at the recorded offset",
         ));
     };
+    // Ref edits never span lines, so the block keeps its line range.
+    let uri = crate::lsp::uri::file_uri(&vault.join(file_path));
+    let (current, renamed) = crate::commands::db::rename_refs_on_disk(
+        lsp,
+        &uri,
+        &on_disk,
+        target,
+        draft.alias.as_deref(),
+    );
+    let lines: Vec<&str> = current.lines().collect();
     let start = target.line_start;
     let end = target.line_end.min(lines.len().saturating_sub(1));
     let serialized = httui_core::blocks::serialize_block(draft);
@@ -256,5 +269,6 @@ pub(crate) fn save_block_to_disk(
         out.push('\n');
     }
     httui_core::fs::write_note(&vault_str, &file_str, &out)
-        .map_err(|e| std::io::Error::other(e.to_string()))
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
+    Ok(renamed)
 }
