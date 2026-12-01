@@ -91,15 +91,11 @@ impl App {
         self.refresh_sidebar_summary();
     }
 
-    /// Re-resolve the active environment's display name from the
-    /// SQLite registry and stash it on `active_env_name`. Cheap to
-    /// call (single async query under `block_in_place`) — invoke
-    /// after a hypothetical env-switch so the status bar chip
-    /// updates without a TUI restart. Today no UI mutates the
-    /// active env, so this only runs at startup.
-    /// V4 P1 (2026-05-23): now reads `<vault>/envs/` + `user.toml`
-    /// via `EnvironmentsStore`. The TOML store keys envs by name so
-    /// the previous id-to-name lookup collapses into a single read.
+    /// Re-read the active environment after anything changed which env
+    /// is active or what its variables hold, and refresh what derives
+    /// from it: the status-bar chip, the sidebar summary, and the
+    /// language server, whose `{{VAR}}` tokens and diagnostics only
+    /// change on `httui/refresh`.
     pub fn refresh_active_env_name(&mut self) {
         let store = self.environments_store.clone();
         self.active_env_name = tokio::task::block_in_place(|| {
@@ -107,6 +103,7 @@ impl App {
                 .block_on(async move { store.active_env().await.ok().flatten() })
         });
         self.refresh_sidebar_summary();
+        self.lsp.refresh_handle().notify();
     }
 }
 

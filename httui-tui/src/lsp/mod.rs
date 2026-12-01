@@ -57,6 +57,8 @@ mod host_tests;
 #[cfg(all(test, unix))]
 mod hover_tests;
 #[cfg(all(test, unix))]
+mod refresh_flow_tests;
+#[cfg(all(test, unix))]
 mod tokens_tests;
 
 use httui_core::lsp::ServerEvent;
