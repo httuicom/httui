@@ -3,9 +3,9 @@
 //! navigated with `j`/`k` or arrows; `Enter` activates, `Esc`/
 //! `Ctrl-C` close.
 //!
-//! Visual: a small bordered box (~30 cols), centered horizontally
-//! and floated near the top. Envs are global state — there's no
-//! source block to anchor to, so we always center.
+//! Visual: a small bordered box as wide as its footer, centered
+//! horizontally and floated near the top. Envs are global state —
+//! there's no source block to anchor to, so we always center.
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Style},
@@ -21,7 +21,7 @@ use crate::app::EnvironmentPickerState;
 const MAX_VISIBLE_ROWS: usize = 12;
 
 pub fn render(frame: &mut Frame, editor_area: Rect, state: &EnvironmentPickerState) {
-    let popup = compute_popup_rect(editor_area, state);
+    let popup = compute_popup_rect(frame.area(), editor_area, state);
     let bg_style = Style::default()
         .bg(crate::ui::palette::popup_bg())
         .fg(crate::ui::palette::foreground());
@@ -77,15 +77,18 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &EnvironmentPickerSta
     ));
     frame.render_stateful_widget(list, body_area, &mut list_state);
 
-    let footer = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::ENV_PICKER);
+    let footer = crate::ui::modal_frame::hint_line_fit(
+        crate::ui::modal_hints::ENV_PICKER,
+        footer_area.width,
+    );
     frame.render_widget(Paragraph::new(footer).style(bg_style), footer_area);
 }
 
-/// Width fits the longest env name (clamped between 30 and the
-/// editor width); height is `min(envs, MAX_VISIBLE_ROWS) + chrome`.
-/// Centered horizontally; vertically dropped 3 rows below the editor
-/// top so the popup feels like an overlay, not a modal taking over.
-fn compute_popup_rect(area: Rect, state: &EnvironmentPickerState) -> Rect {
+/// Width fits the longest env name and the footer (at least 30, at
+/// most the screen); height is `min(envs, MAX_VISIBLE_ROWS) + chrome`.
+/// Centered over the editor; vertically dropped 3 rows below its top
+/// so the popup feels like an overlay, not a modal taking over.
+fn compute_popup_rect(screen: Rect, area: Rect, state: &EnvironmentPickerState) -> Rect {
     const PADDING: u16 = 6; // borders + spacing + marker glyph
     let longest = state
         .entries
@@ -93,16 +96,66 @@ fn compute_popup_rect(area: Rect, state: &EnvironmentPickerState) -> Rect {
         .map(|e| e.name.chars().count())
         .max()
         .unwrap_or(20) as u16;
-    let width = (longest + PADDING).clamp(30, area.width.saturating_sub(2));
+    let width = crate::ui::modal_frame::popup_width(
+        longest.saturating_add(PADDING).max(30),
+        crate::ui::modal_hints::ENV_PICKER,
+        screen,
+    );
     let visible = state.entries.len().min(MAX_VISIBLE_ROWS) as u16;
     let height = visible + 3; // top border + footer + bottom border
 
-    let x = area.x + (area.width.saturating_sub(width)) / 2;
+    let x = crate::ui::modal_frame::centered_x(area, screen, width);
     let y = area.y + 3u16.min(area.height.saturating_sub(height));
     Rect {
         x,
         y,
         width,
         height,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::EnvironmentEntry;
+    use ratatui::{backend::TestBackend, Terminal};
+
+    fn state(names: &[&str]) -> EnvironmentPickerState {
+        EnvironmentPickerState {
+            entries: names
+                .iter()
+                .map(|n| EnvironmentEntry {
+                    id: format!("id-{n}"),
+                    name: (*n).to_string(),
+                })
+                .collect(),
+            selected: 0,
+            active_id: Some("id-dev".into()),
+        }
+    }
+
+    fn draw(w: u16, editor: Rect, s: &EnvironmentPickerState) -> Vec<String> {
+        let mut t = Terminal::new(TestBackend::new(w, 25)).unwrap();
+        t.draw(|f| render(f, editor, s)).unwrap();
+        let buf = t.backend().buffer().clone();
+        (0..25)
+            .map(|y| (0..w).map(|x| buf[(x, y)].symbol().to_string()).collect())
+            .collect()
+    }
+
+    #[test]
+    fn beside_the_sidebar_at_80_cols_the_whole_footer_shows() {
+        let rows = draw(80, Rect::new(30, 1, 50, 22), &state(&["dev", "prod"]));
+        let footer = rows.iter().find(|r| r.contains("j/k move")).unwrap();
+        assert!(footer.contains("Enter activate  Esc/q close"), "{footer}");
+        assert!(rows.iter().any(|r| r.contains("● dev")), "{rows:#?}");
+    }
+
+    #[test]
+    fn a_narrow_screen_drops_trailing_hints_whole() {
+        let rows = draw(36, Rect::new(0, 1, 36, 22), &state(&["dev"]));
+        let footer = rows.iter().find(|r| r.contains("j/k move")).unwrap();
+        assert!(footer.contains("1-9 pick"), "{footer}");
+        assert!(!footer.contains("Enter"), "partial hint dropped: {footer}");
     }
 }

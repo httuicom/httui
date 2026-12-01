@@ -1,11 +1,14 @@
 //! Folding a shell run back into its block: chunks grow the partial
-//! result while it streams, the final response replaces it.
+//! result while it streams, the final response replaces it and is
+//! written out (see `persist`).
 
 use httui_core::executor::shell::{ShellChunk, ShellResponse};
 
 use crate::app::{App, StatusKind};
 use crate::buffer::block::ExecutionState;
 use crate::buffer::shell_result::{self, ShellView};
+
+use super::persist;
 
 pub fn handle_shell_block_chunk(app: &mut App, segment_idx: usize, chunk: ShellChunk) {
     let doc_key = match app.running_query.as_ref() {
@@ -27,7 +30,11 @@ pub fn handle_shell_block_result(
     segment_idx: usize,
     outcome: Result<ShellResponse, String>,
 ) {
-    let doc_key = app.running_query.take().and_then(|rq| rq.doc_key);
+    let (doc_key, cache_key) = match app.running_query.take() {
+        Some(rq) => (rq.doc_key, rq.cache_key),
+        None => (None, None),
+    };
+    let secrets = persist::active_secrets(app);
     let in_blocks = matches!(app.view(), crate::app::AppView::Blocks);
     let Some(b) = app
         .run_target_document_mut(doc_key.as_deref())
@@ -67,9 +74,15 @@ pub fn handle_shell_block_result(
             (Some((StatusKind::Error, msg)), false)
         }
     };
+    if let Some(result) = b.cached_result.as_mut() {
+        persist::mask_secrets(result, &secrets);
+    }
+    let run = persist::FinishedRun::of(b);
     if let Some((kind, msg)) = status {
         app.set_status(kind, msg);
     }
+    persist::save_shell_result_async(app, cache_key, &run);
+    persist::record_shell_history_async(app, doc_key, &run);
     crate::commands::refs::on_block_complete(app, segment_idx, success);
 }
 

@@ -24,7 +24,7 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &TabPickerState, acti
         return;
     }
 
-    let popup = compute_popup_rect(editor_area, state);
+    let popup = compute_popup_rect(frame.area(), editor_area, state);
     let bg_style = Style::default()
         .bg(crate::ui::palette::popup_bg())
         .fg(crate::ui::palette::foreground());
@@ -86,11 +86,16 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &TabPickerState, acti
     ));
     frame.render_stateful_widget(list, body_area, &mut list_state);
 
-    let footer = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::TAB_PICKER);
+    let footer = crate::ui::modal_frame::hint_line_fit(
+        crate::ui::modal_hints::TAB_PICKER,
+        footer_area.width,
+    );
     frame.render_widget(Paragraph::new(footer).style(bg_style), footer_area);
 }
 
-fn compute_popup_rect(area: Rect, state: &TabPickerState) -> Rect {
+/// Wide enough for the longest label and the footer (at least 40, at
+/// most the screen), centered over `area`.
+fn compute_popup_rect(screen: Rect, area: Rect, state: &TabPickerState) -> Rect {
     const PADDING: u16 = 8; // borders + spacing + markers
     let longest = state
         .entries
@@ -98,15 +103,73 @@ fn compute_popup_rect(area: Rect, state: &TabPickerState) -> Rect {
         .map(|e| e.label.chars().count())
         .max()
         .unwrap_or(20) as u16;
-    let width = (longest + PADDING).clamp(40, area.width.saturating_sub(2));
+    let width = crate::ui::modal_frame::popup_width(
+        longest.saturating_add(PADDING).max(40),
+        crate::ui::modal_hints::TAB_PICKER,
+        screen,
+    );
     let visible = state.entries.len().min(MAX_VISIBLE_ROWS) as u16;
     let height = visible + 3;
-    let x = area.x + (area.width.saturating_sub(width)) / 2;
+    let x = crate::ui::modal_frame::centered_x(area, screen, width);
     let y = area.y + 3u16.min(area.height.saturating_sub(height));
     Rect {
         x,
         y,
         width,
         height,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::TabPickerEntry;
+    use ratatui::{backend::TestBackend, Terminal};
+
+    fn state(labels: &[&str]) -> TabPickerState {
+        TabPickerState {
+            entries: labels
+                .iter()
+                .enumerate()
+                .map(|(idx, l)| TabPickerEntry {
+                    idx,
+                    label: (*l).to_string(),
+                    dirty: idx == 1,
+                })
+                .collect(),
+            selected: 0,
+        }
+    }
+
+    fn draw(w: u16, editor: Rect, s: &TabPickerState) -> Vec<String> {
+        let mut t = Terminal::new(TestBackend::new(w, 20)).unwrap();
+        t.draw(|f| render(f, editor, s, 0)).unwrap();
+        let buf = t.backend().buffer().clone();
+        (0..20)
+            .map(|y| (0..w).map(|x| buf[(x, y)].symbol().to_string()).collect())
+            .collect()
+    }
+
+    #[test]
+    fn lists_tabs_with_markers_and_the_whole_footer() {
+        let rows = draw(80, Rect::new(30, 1, 50, 18), &state(&["a.md", "b.md"]));
+        assert!(rows.iter().any(|r| r.contains("● a.md")), "{rows:#?}");
+        assert!(rows.iter().any(|r| r.contains("b.md *")), "{rows:#?}");
+        let footer = rows.iter().find(|r| r.contains("j/k move")).unwrap();
+        assert!(footer.contains("Esc/q close"), "{footer}");
+    }
+
+    #[test]
+    fn a_narrow_screen_drops_trailing_hints_whole() {
+        let rows = draw(30, Rect::new(0, 1, 30, 18), &state(&["a.md"]));
+        let footer = rows.iter().find(|r| r.contains("j/k move")).unwrap();
+        assert!(footer.contains("Enter switch"), "{footer}");
+        assert!(!footer.contains("Esc"), "partial hint dropped: {footer}");
+    }
+
+    #[test]
+    fn no_tabs_paints_nothing() {
+        let rows = draw(40, Rect::new(0, 0, 40, 20), &state(&[]));
+        assert!(rows.iter().all(|r| r.trim().is_empty()));
     }
 }

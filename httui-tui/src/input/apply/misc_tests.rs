@@ -181,7 +181,7 @@ async fn prose_pairs_brackets_and_quotes_but_not_apostrophes() {
     apply_action(&mut app, Action::InsertChar('x'), true);
     apply_action(&mut app, Action::InsertChar('\''), true);
     let text = prose_text(&app);
-    assert!(text.ends_with(" ()x'"), "{text:?}");
+    assert!(text.ends_with(" ()x'\n"), "{text:?}");
 }
 
 /// vim insert mode goes through `dispatch`, which swaps the block in

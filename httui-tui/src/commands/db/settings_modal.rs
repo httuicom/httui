@@ -275,20 +275,21 @@ pub fn confirm_db_settings_modal(app: &mut App) {
     }
     app.vim.enter_normal();
 
-    if matches!(app.view(), crate::app::AppView::Blocks) {
-        save_to_draft(app, &writes);
+    let changed = if matches!(app.view(), crate::app::AppView::Blocks) {
+        save_to_draft(app, &writes)
     } else {
-        save_to_note(app, segment_idx, &writes);
-    }
+        save_to_note(app, segment_idx, &writes)
+    };
     if let Some((_, Some(serde_json::Value::String(conn)))) =
         writes.iter().find(|(k, _)| *k == "connection")
     {
         app.ensure_schema_loaded(conn);
     }
 
-    // Status summary — one chunk per field, comma-joined.
+    // Status summary — one chunk per field the save changed.
     let chunks: Vec<String> = writes
         .iter()
+        .filter(|(key, _)| changed.contains(key))
         .map(|(key, value)| match value {
             Some(serde_json::Value::String(s)) => format!("{key} {s}"),
             Some(v) => format!("{key} {v}"),
@@ -364,19 +365,36 @@ fn validate_alias(app: &App, segment_idx: usize, alias: &str) -> Result<(), Stri
 }
 
 /// Write the validated values: `alias` into the block's alias (mirrored
-/// in params, which other code reads), the rest into params.
+/// in params, which other code reads), the rest into params. Returns
+/// the keys whose value differs from what the block held, which is what
+/// the modal opened with: every untouched field saves its value back.
 fn apply_writes(
     alias: &mut Option<String>,
     display_mode: &mut Option<String>,
     params: &mut serde_json::Value,
     writes: &[(&'static str, Option<serde_json::Value>)],
-) {
+) -> Vec<&'static str> {
     let text =
         |v: &Option<serde_json::Value>| v.as_ref().and_then(|v| v.as_str()).map(str::to_string);
     let Some(obj) = params.as_object_mut() else {
-        return;
+        return Vec::new();
     };
+    let mut changed = Vec::new();
     for (key, value) in writes {
+        let before = match *key {
+            "alias" => alias.clone().map(serde_json::Value::String),
+            "display" => display_mode.clone().map(serde_json::Value::String),
+            // The modal opens on the legacy `connection_id` when that is
+            // the only one set.
+            "connection" => obj
+                .get("connection")
+                .or_else(|| obj.get("connection_id"))
+                .cloned(),
+            _ => obj.get(*key).cloned(),
+        };
+        if before != *value {
+            changed.push(*key);
+        }
         match *key {
             "alias" => *alias = text(value),
             // Lives beside params, not in them.
@@ -398,20 +416,29 @@ fn apply_writes(
             }
         }
     }
+    changed
 }
 
 /// BLOCKS view: into the selected block's draft (`Ctrl-S` saves it), and
 /// mirrored onto the pane document so a run uses it right away.
-fn save_to_draft(app: &mut App, writes: &[(&'static str, Option<serde_json::Value>)]) {
+fn save_to_draft(
+    app: &mut App,
+    writes: &[(&'static str, Option<serde_json::Value>)],
+) -> Vec<&'static str> {
     use crate::input::apply::blocks_view::{hydrate_draft, sync_draft_to_doc_in_memory};
     if app.active_pane().is_some_and(|p| p.block_draft.is_none()) && !hydrate_draft(app) {
-        return;
+        return Vec::new();
     }
-    if let Some(draft) = app.active_pane_mut().and_then(|p| p.block_draft.as_mut()) {
-        let b = &mut draft.block;
-        apply_writes(&mut b.alias, &mut b.display_mode, &mut b.params, writes);
-    }
+    let changed = app
+        .active_pane_mut()
+        .and_then(|p| p.block_draft.as_mut())
+        .map(|draft| {
+            let b = &mut draft.block;
+            apply_writes(&mut b.alias, &mut b.display_mode, &mut b.params, writes)
+        })
+        .unwrap_or_default();
     sync_draft_to_doc_in_memory(app);
+    changed
 }
 
 /// DOC view: rewrite the fence from the new params so the text under
@@ -420,15 +447,15 @@ fn save_to_note(
     app: &mut App,
     segment_idx: usize,
     writes: &[(&'static str, Option<serde_json::Value>)],
-) {
+) -> Vec<&'static str> {
     let Some(doc) = app.tabs.active_document_mut() else {
-        return;
+        return Vec::new();
     };
     doc.snapshot();
     let Some(block) = doc.block_at_mut(segment_idx) else {
-        return;
+        return Vec::new();
     };
-    apply_writes(
+    let changed = apply_writes(
         &mut block.alias,
         &mut block.display_mode,
         &mut block.params,
@@ -449,6 +476,7 @@ fn save_to_note(
         }
     }
     doc.mark_dirty();
+    changed
 }
 
 /// Empty input ⇒ `Ok(None)` so the caller can clear the field;
@@ -878,6 +906,39 @@ mod tests {
             "{}",
             b.raw
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_summary_names_only_the_fields_that_changed() {
+        let md = "```shell alias=hi2 cwd=.\necho hi\n```\n";
+        let (mut app, _d, _v) = app_with_doc(md).await;
+        place_cursor_in_first_block(&mut app);
+        open_db_settings_modal(&mut app).unwrap();
+        confirm_db_settings_modal(&mut app);
+        assert_eq!(status(&app), "settings unchanged");
+        assert_eq!(first_block(&app).params["cwd"], ".");
+
+        open_db_settings_modal(&mut app).unwrap();
+        for _ in 0..3 {
+            db_settings_focus_step(&mut app, 1);
+        }
+        db_settings_cycle_choice(&mut app, 1);
+        confirm_db_settings_modal(&mut app);
+        assert_eq!(status(&app), "settings saved · output json");
+
+        open_db_settings_modal(&mut app).unwrap();
+        db_settings_focus_step(&mut app, 1);
+        db_settings_focus_step(&mut app, 1);
+        set_focused(&mut app, "500");
+        confirm_db_settings_modal(&mut app);
+        assert_eq!(status(&app), "settings saved · timeout_ms 500");
+
+        open_db_settings_modal(&mut app).unwrap();
+        db_settings_focus_step(&mut app, 1);
+        db_settings_focus_step(&mut app, 1);
+        set_focused(&mut app, "");
+        confirm_db_settings_modal(&mut app);
+        assert_eq!(status(&app), "settings saved · timeout_ms cleared");
     }
 
     #[tokio::test(flavor = "multi_thread")]

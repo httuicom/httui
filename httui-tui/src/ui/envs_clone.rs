@@ -12,7 +12,7 @@ use ratatui::{
 
 use crate::app::{EnvCloneFormFocus, EnvCloneFormState};
 
-use super::envs_page::{centered, truncate};
+use super::envs_page::truncate;
 
 /// Clone-env form. Layout = nome (1 linha) + checklist de vars
 /// (scroll); focus visible no campo ativo. Retorna posição do cursor
@@ -23,7 +23,13 @@ pub fn render_env_clone_form(
     state: &EnvCloneFormState,
     overlay: Option<crate::ui::VisualOverlay>,
 ) -> Option<(u16, u16)> {
-    let area = centered(editor_area, 64, 22);
+    let area = crate::ui::modal_frame::centered_popup(
+        frame.area(),
+        editor_area,
+        64,
+        22,
+        crate::ui::modal_hints::ENV_CLONE,
+    );
     let bg = Style::default()
         .bg(crate::ui::palette::popup_bg())
         .fg(crate::ui::palette::foreground());
@@ -118,8 +124,9 @@ pub fn render_env_clone_form(
                 .add_modifier(Modifier::BOLD),
         )));
     }
-    footer_lines.push(crate::ui::modal_frame::hint_line(
+    footer_lines.push(crate::ui::modal_frame::hint_line_fit(
         crate::ui::modal_hints::ENV_CLONE,
+        inner_pad.width,
     ));
     let footer_area = Rect {
         x: inner_pad.x,

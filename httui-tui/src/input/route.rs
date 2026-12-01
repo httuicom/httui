@@ -89,19 +89,18 @@ pub(crate) fn route_standard(app: &mut App, key: KeyEvent) {
     // Settings → Keymaps without shadowing standard typing in DOC.
     // Outside BLOCKS view we drop them here so the keystroke falls
     // back to the printable-char fallback (`r` types `r`, `.` types `.`).
-    if matches!(action, Action::BlocksRunFocused | Action::BlocksCancelRun)
+    // The rewritten keystroke takes the regular path below so it joins
+    // the undo group and refreshes completion like any typed char.
+    let action = if matches!(action, Action::BlocksRunFocused | Action::BlocksCancelRun)
         && (in_form || !matches!(app.view(), crate::app::AppView::Blocks))
     {
-        if let crossterm::event::KeyCode::Char(c) = key.code {
-            if !key
-                .modifiers
-                .contains(crossterm::event::KeyModifiers::CONTROL)
-            {
-                crate::input::dispatch::apply_action(app, Action::InsertChar(c), true);
-            }
+        match crate::input::keynorm::typed_char(key) {
+            Some(c) => Action::InsertChar(c),
+            None => return,
         }
-        return;
-    }
+    } else {
+        action
+    };
 
     // Ctrl+C is contextual in Standard mode: with an active selection
     // it copies; with no selection it quits the TUI (Windows-Terminal
@@ -633,9 +632,8 @@ mod tests {
         // way: anchor never survives a *successful* cut, doc only
         // shrinks if the clipboard accepted the text.
         let (mut app, _d, _v) = app_with_note(EditorMode::Standard).await;
-        // `Document::from_markdown` drops a trailing newline on the
-        // input/output roundtrip — pin the post-load baseline so the
-        // clipboard-failed branch compares like-for-like.
+        // Pin the post-load baseline so the clipboard-failed branch
+        // compares like-for-like.
         let baseline = app.document().unwrap().to_markdown();
         route(&mut app, shift(KeyCode::Right));
         route(&mut app, shift(KeyCode::Right));

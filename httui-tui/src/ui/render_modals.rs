@@ -168,7 +168,7 @@ pub(super) fn render_modals(
     // chord vocabulary grouped by section. Painted last so it
     // floats above any other modal that might still be on screen.
     if matches!(app.modal, Some(crate::modal::Modal::Help)) {
-        help::render(frame, editor_area);
+        help::render(frame, editor_area, app.config.editor.mode);
     }
 
     // Ref hover-preview popup — opened by `K` (vim) / `Alt+K` (std)

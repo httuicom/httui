@@ -1,7 +1,7 @@
 //! Visual-mode operators (d / y / c / p / text-object selection).
 
 use crate::app::App;
-use crate::buffer::{Cursor, Segment};
+use crate::buffer::Cursor;
 use crate::input::block_swap::InBlockSwap;
 use crate::input::types::{InsertPos, Operator, PastePos, TextObject};
 use crate::vim::mode::Mode;
@@ -188,7 +188,7 @@ pub(crate) fn apply_cross_segment_visual(
     if doc.replace_with_text(&new_text, target).is_err() {
         return None;
     }
-    let new_cursor = cursor_at_global_offset(doc, start);
+    let new_cursor = doc.cursor_at_global_offset(start);
     doc.set_cursor(new_cursor);
     Some(new_cursor)
 }
@@ -226,72 +226,6 @@ pub(crate) fn line_end_inclusive_with_newline(chars: &[char], offset: usize) -> 
     } else {
         i
     }
-}
-
-/// Find the (segment_idx, offset) cursor that maps to `target_global`
-/// in `doc.to_markdown()`. Inverse of `Document::global_offset_for`.
-pub(crate) fn cursor_at_global_offset(
-    doc: &crate::buffer::Document,
-    target_global: usize,
-) -> Cursor {
-    let mut global = 0usize;
-    let last_visible_idx = doc
-        .segments()
-        .iter()
-        .enumerate()
-        .filter(|(_, s)| !is_empty_prose(s))
-        .map(|(i, _)| i)
-        .next_back()
-        .unwrap_or(0);
-    let mut emitted_so_far = String::new();
-    for (i, seg) in doc.segments().iter().enumerate() {
-        if is_empty_prose(seg) {
-            continue;
-        }
-        let seg_text = match seg {
-            Segment::Prose(r) => r.to_string(),
-            Segment::Block(b) => {
-                let adapter = httui_core::blocks::parser::ParsedBlock {
-                    block_type: b.block_type.clone(),
-                    alias: b.alias.clone(),
-                    display_mode: b.display_mode.clone(),
-                    params: b.params.clone(),
-                    line_start: 0,
-                    line_end: 0,
-                };
-                httui_core::blocks::serialize_block(&adapter)
-            }
-        };
-        let seg_len = seg_text.chars().count();
-        if target_global >= global && target_global <= global + seg_len {
-            let local = target_global - global;
-            return match seg {
-                Segment::Prose(_) => Cursor::InProse {
-                    segment_idx: i,
-                    offset: local,
-                },
-                Segment::Block(_) => Cursor::InBlock {
-                    segment_idx: i,
-                    offset: local,
-                },
-            };
-        }
-        global += seg_len;
-        emitted_so_far.push_str(&seg_text);
-        if i < last_visible_idx && !emitted_so_far.ends_with('\n') {
-            global += 1;
-            emitted_so_far.push('\n');
-        }
-    }
-    // Fell off the end — park on the last segment.
-    Cursor::InProse {
-        segment_idx: doc.segment_count().saturating_sub(1),
-        offset: 0,
-    }
-}
-
-pub(crate) fn is_empty_prose(s: &Segment) -> bool {
-    matches!(s, Segment::Prose(r) if r.len_chars() == 0)
 }
 
 /// `va{` / `vi{` / `vaw` / `vi"` etc. — extend the current visual
@@ -346,7 +280,7 @@ pub(crate) fn return_from_visual(app: &mut App) {
 mod tests {
     use super::*;
     use crate::app::App;
-    use crate::buffer::Document;
+    use crate::buffer::{Document, Segment};
     use crate::config::Config;
     use crate::pane::{Pane, TabState};
     use crate::vault::ResolvedVault;
@@ -411,40 +345,6 @@ mod tests {
         assert_eq!(line_end_inclusive_with_newline(&chars, 0), 4); // includes \n
         assert_eq!(line_end_inclusive_with_newline(&chars, 4), 8); // includes 2nd \n
         assert_eq!(line_end_inclusive_with_newline(&chars, 8), 11); // last line, no \n
-    }
-
-    #[test]
-    fn is_empty_prose_detects_zero_length_rope() {
-        let empty = Segment::Prose(ropey::Rope::new());
-        assert!(is_empty_prose(&empty));
-        let non_empty = Segment::Prose(ropey::Rope::from_str("x"));
-        assert!(!is_empty_prose(&non_empty));
-    }
-
-    #[test]
-    fn cursor_at_global_offset_lands_in_prose() {
-        let doc = Document::from_markdown("hello\nworld\n").unwrap();
-        let cur = cursor_at_global_offset(&doc, 3);
-        match cur {
-            Cursor::InProse {
-                segment_idx,
-                offset,
-            } => {
-                assert_eq!(segment_idx, 0);
-                assert_eq!(offset, 3);
-            }
-            other => panic!("expected InProse, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn cursor_at_global_offset_past_end_lands_on_last_segment() {
-        let doc = Document::from_markdown("hi\n").unwrap();
-        let cur = cursor_at_global_offset(&doc, 9999);
-        // Falls off the end → parks on the last visible segment.
-        if let Cursor::InProse { segment_idx, .. } = cur {
-            assert!(segment_idx < doc.segment_count());
-        }
     }
 
     #[tokio::test(flavor = "multi_thread")]

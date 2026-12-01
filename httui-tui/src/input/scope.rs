@@ -70,8 +70,12 @@ pub fn active_scopes(app: &App) -> Vec<ScopeKind> {
 /// Walk the active stack and dispatch one key. Editor-mode toggle is
 /// meta (switches which engine Editor delegates to), so it short-
 /// circuits the stack.
+///
+/// The key is canonicalized once here so every scope, keymap and
+/// hard-coded matcher below sees one encoding whatever keyboard
+/// protocol the terminal speaks.
 pub fn dispatch(app: &mut App, key: KeyEvent) {
-    dispatch_key(app, key);
+    dispatch_key(app, crate::input::keynorm::normalize(key));
     // The key may have moved focus to a pane in the other view.
     app.sync_sidebar_mode();
 }
@@ -120,7 +124,7 @@ fn handle_editor(app: &mut App, key: KeyEvent) -> KeyOutcome {
     // app behind the modal). The engines filter to text editing.
     if app.form_input_active() {
         match app.config.editor.mode {
-            crate::config::EditorMode::Vim => crate::input::dispatch::dispatch(app, key),
+            crate::config::EditorMode::Vim => vim_engine(app, key),
             crate::config::EditorMode::Standard => crate::input::route::route_standard(app, key),
         }
         return KeyOutcome::Consumed;
@@ -210,7 +214,7 @@ fn handle_editor(app: &mut App, key: KeyEvent) -> KeyOutcome {
                 return KeyOutcome::Effect(action);
             }
         }
-        crate::input::dispatch::dispatch(app, key);
+        vim_engine(app, key);
         return KeyOutcome::Consumed;
     }
     if matches!(app.view(), crate::app::AppView::Blocks) {
@@ -230,11 +234,21 @@ fn handle_editor(app: &mut App, key: KeyEvent) -> KeyOutcome {
                     return KeyOutcome::Effect(action);
                 }
             }
-            crate::input::dispatch::dispatch(app, key);
+            vim_engine(app, key);
         }
         crate::config::EditorMode::Standard => crate::input::route::route_standard(app, key),
     }
     KeyOutcome::Consumed
+}
+
+/// Hand `key` to the vim engine. Its grammar binds no Alt / Super /
+/// Meta chord on a printable key, so one the global keymap left
+/// unclaimed is dropped here instead of reaching a command (`Alt+u`
+/// as `u`, undo) or the insert-mode text fallback.
+fn vim_engine(app: &mut App, key: KeyEvent) {
+    if !crate::input::keynorm::is_meta_chord(key) {
+        crate::input::dispatch::dispatch(app, key);
+    }
 }
 
 /// Running-query cancel — catches the profile-specific cancel chord.

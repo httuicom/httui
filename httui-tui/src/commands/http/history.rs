@@ -28,7 +28,7 @@ pub fn open_block_history(app: &mut App) -> Result<(), String> {
         Some(Segment::Block(b)) => b,
         _ => return Err("place the cursor on a block first".into()),
     };
-    if !block.is_http() && !block.is_db() {
+    if !block.is_http() && !block.is_db() && !block.is_shell() {
         return Err(format!(
             "`{}` blocks don't record runs yet",
             block.block_type
@@ -57,6 +57,7 @@ pub fn open_block_history(app: &mut App) -> Result<(), String> {
     // matching their mental model:
     // - HTTP: `<METHOD> <alias>` (`GET myreq`)
     // - DB:   `DB <alias>`       (`DB userlist`)
+    // - Shell: `SH <alias>`      (`SH pods`)
     // The driver kind is already encoded in each row's `method`
     // column so we don't repeat it in the title.
     let title = if block.is_http() {
@@ -69,6 +70,8 @@ pub fn open_block_history(app: &mut App) -> Result<(), String> {
                 .unwrap_or("GET"),
             block.alias.as_deref().unwrap_or(""),
         )
+    } else if block.is_shell() {
+        format!("SH {}", block.alias.as_deref().unwrap_or(""))
     } else {
         format!("DB {}", block.alias.as_deref().unwrap_or(""))
     };
@@ -292,6 +295,39 @@ mod tests {
             panic!("expected modal");
         };
         assert!(state.title.starts_with("DB "), "title: {}", state.title);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn open_block_history_with_shell_block_uses_shell_title() {
+        let md = "```shell alias=pods cwd=.\nkubectl get pods\n```\n";
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("note.md");
+        std::fs::write(&path, md).unwrap();
+        let (mut app, _d, _v) = app_with_doc(md, Some(path.clone())).await;
+        let pool = app.pool_manager.app_pool().clone();
+        insert_history_entry(
+            &pool,
+            InsertEntry {
+                file_path: path.to_string_lossy().to_string(),
+                block_alias: "pods".into(),
+                method: "shell".into(),
+                url_canonical: "kubectl get pods".into(),
+                status: Some(0),
+                request_size: None,
+                response_size: None,
+                elapsed_ms: Some(5),
+                outcome: "success".into(),
+                plan: None,
+            },
+        )
+        .await
+        .unwrap();
+        place_cursor_in_block(&mut app);
+        open_block_history(&mut app).unwrap();
+        let Some(Modal::BlockHistory(state)) = app.modal.as_ref() else {
+            panic!("expected modal");
+        };
+        assert_eq!(state.title, "SH pods");
     }
 
     #[tokio::test(flavor = "multi_thread")]

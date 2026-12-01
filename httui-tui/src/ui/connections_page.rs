@@ -30,7 +30,13 @@ pub fn render(
     schema_cache: &SchemaCache,
     session_overrides: &crate::session_overrides::ConnectionOverrideStore,
 ) {
-    let area = centered_rect(editor_area);
+    let area = crate::ui::modal_frame::centered_popup(
+        frame.area(),
+        editor_area,
+        POPUP_WIDTH,
+        POPUP_HEIGHT,
+        crate::ui::modal_hints::CONNECTIONS_PAGE,
+    );
     let bg_style = Style::default()
         .bg(crate::ui::palette::popup_bg())
         .fg(crate::ui::palette::foreground());
@@ -397,22 +403,10 @@ fn section_header(title: &str) -> Line<'static> {
     )])
 }
 
-fn centered_rect(area: Rect) -> Rect {
-    let w = POPUP_WIDTH.min(area.width.saturating_sub(2));
-    let h = POPUP_HEIGHT.min(area.height.saturating_sub(2));
-    let x = area.x + (area.width.saturating_sub(w)) / 2;
-    let y = area.y + (area.height.saturating_sub(h)) / 2;
-    Rect {
-        x,
-        y,
-        width: w,
-        height: h,
-    }
-}
-
 fn render_hint(frame: &mut Frame, area: Rect, _bg: Style) {
-    let para = Paragraph::new(crate::ui::modal_frame::hint_line(
+    let para = Paragraph::new(crate::ui::modal_frame::hint_line_fit(
         crate::ui::modal_hints::CONNECTIONS_PAGE,
+        area.width,
     ));
     frame.render_widget(para, area);
 }

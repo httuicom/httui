@@ -62,6 +62,7 @@ pub fn copy_as_curl(app: &mut App) {
     if let Err(msg) =
         resolve_in_http_params(&mut resolved, &segments_snapshot, segment_idx, &env_vars)
     {
+        let msg = crate::commands::hints::missing_ref(app, msg);
         app.set_status(StatusKind::Error, format!("ref resolution failed: {msg}"));
         return;
     }

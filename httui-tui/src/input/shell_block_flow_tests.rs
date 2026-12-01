@@ -180,10 +180,11 @@ async fn declining_the_prompt_or_lacking_a_cwd_does_not_run() {
     cursor_on(&mut app, blocks[1]);
     dispatch(&mut app, key(KeyCode::Char('r'), KeyModifiers::ALT));
     assert!(app.modal.is_none(), "no prompt without a cwd");
-    assert!(matches!(
+    assert_eq!(
         block(&app, blocks[1]).state,
-        ExecutionState::Error(ref m) if m.contains("cwd= is required")
-    ));
+        ExecutionState::Error("cwd= is required — set it in block settings (gs)".into()),
+        "the vim profile names its own block-settings chord"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

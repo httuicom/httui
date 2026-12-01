@@ -34,7 +34,7 @@ fn collapse_home(path: &str) -> String {
 }
 
 pub fn render(frame: &mut Frame, editor_area: Rect, state: &VaultPickerState) {
-    let popup = compute_popup_rect(editor_area, state);
+    let popup = compute_popup_rect(frame.area(), editor_area, state);
     let bg_style = Style::default()
         .bg(crate::ui::palette::popup_bg())
         .fg(crate::ui::palette::foreground());
@@ -94,25 +94,27 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &VaultPickerState) {
     frame.render_stateful_widget(list, body_area, &mut list_state);
 
     frame.render_widget(
-        Paragraph::new(crate::ui::modal_frame::hint_line(
+        Paragraph::new(crate::ui::modal_frame::hint_line_fit(
             crate::ui::modal_hints::VAULT_PICKER_VERBS,
+            verbs_area.width,
         ))
         .style(bg_style),
         verbs_area,
     );
     frame.render_widget(
-        Paragraph::new(crate::ui::modal_frame::hint_line(
+        Paragraph::new(crate::ui::modal_frame::hint_line_fit(
             crate::ui::modal_hints::VAULT_PICKER,
+            nav_area.width,
         ))
         .style(bg_style),
         nav_area,
     );
 }
 
-/// Width fits the longest path (clamped 40..area.width-2). Height
-/// is `min(entries, MAX_VISIBLE_ROWS) + chrome`. Centered horizontally,
-/// dropped 3 rows below the top.
-fn compute_popup_rect(area: Rect, state: &VaultPickerState) -> Rect {
+/// Width fits the longest path and both footers (at least 50, at most
+/// the screen). Height is `min(entries, MAX_VISIBLE_ROWS) + chrome`.
+/// Centered over `area`, dropped 3 rows below the top.
+fn compute_popup_rect(screen: Rect, area: Rect, state: &VaultPickerState) -> Rect {
     const PADDING: u16 = 6;
     let longest = state
         .entries
@@ -120,14 +122,17 @@ fn compute_popup_rect(area: Rect, state: &VaultPickerState) -> Rect {
         .map(|p| collapse_home(p).chars().count())
         .max()
         .unwrap_or(30) as u16;
-    // Width clamps to 50 minimum so the verbs footer
-    // (` n  new  c  clone  o  open  s  secrets `) doesn't wrap.
-    let width = (longest + PADDING).clamp(50, area.width.saturating_sub(2));
+    // The nav footer is the wider of the two.
+    let width = crate::ui::modal_frame::popup_width(
+        longest.saturating_add(PADDING).max(50),
+        crate::ui::modal_hints::VAULT_PICKER,
+        screen,
+    );
     let visible = state.entries.len().min(MAX_VISIBLE_ROWS) as u16;
     // list rows + verbs footer + nav footer + 2 borders.
     let height = visible + 4;
 
-    let x = area.x + (area.width.saturating_sub(width)) / 2;
+    let x = crate::ui::modal_frame::centered_x(area, screen, width);
     let y = area.y + 3u16.min(area.height.saturating_sub(height));
     Rect {
         x,
@@ -173,7 +178,7 @@ mod tests {
             width: 100,
             height: 30,
         };
-        let popup = compute_popup_rect(area, &state);
+        let popup = compute_popup_rect(area, area, &state);
         assert!(popup.width <= area.width.saturating_sub(2));
         assert!(popup.width >= 50, "minimum clamp must hold");
     }
@@ -230,6 +235,27 @@ mod tests {
             active: None,
         };
         render_with(&state);
+    }
+
+    #[test]
+    fn a_narrow_screen_drops_trailing_hints_whole() {
+        let state = VaultPickerState {
+            entries: vec!["/v/a".into()],
+            selected: 0,
+            active: None,
+        };
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(30, 12)).unwrap();
+        terminal.draw(|f| render(f, f.area(), &state)).unwrap();
+        let buf = terminal.backend().buffer().clone();
+        let rows: Vec<String> = (0..12)
+            .map(|y| (0..30).map(|x| buf[(x, y)].symbol()).collect())
+            .collect();
+        let nav = rows.iter().find(|r| r.contains("j/k move")).unwrap();
+        assert!(nav.contains("Enter switch"), "{nav}");
+        assert!(!nav.contains("Esc"), "partial hint dropped: {nav}");
+        let verbs = rows.iter().find(|r| r.contains("n new")).unwrap();
+        assert!(verbs.contains("o open"), "verbs fit: {verbs}");
     }
 
     #[test]

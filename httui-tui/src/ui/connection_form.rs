@@ -147,8 +147,9 @@ pub fn render(
         )));
     }
     lines.push(Line::from(""));
-    lines.push(crate::ui::modal_frame::hint_line(
+    lines.push(crate::ui::modal_frame::hint_line_fit(
         crate::ui::modal_hints::CONNECTION_FORM,
+        bottom.width,
     ));
     let para = Paragraph::new(lines)
         .style(bg_style)

@@ -223,8 +223,13 @@ pub(crate) fn resolve_one_ref(
         // value gets, so the driver decides numeric coercion.
         return Ok(serde_json::Value::String(v.clone()));
     }
-    Err(format!("`{head}` is not a block alias above or an env var"))
+    Err(format!("`{head}` {NOT_ALIAS_OR_ENV}"))
 }
+
+/// Tail of the error for a single-segment ref that is neither an alias
+/// above nor a variable of the active environment; run paths match on
+/// it to add the no-active-environment hint.
+pub(crate) const NOT_ALIAS_OR_ENV: &str = "is not a block alias above or an env var";
 
 /// Quick check: does this cached value carry the shape of a serialized
 /// `DbResponse` (top-level `results` array)? Used to gate the DB-only

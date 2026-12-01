@@ -286,7 +286,8 @@ fn scroll_offset(cursor: usize, visible: usize, total: usize) -> usize {
 }
 
 fn render_footer(frame: &mut Frame, area: Rect, state: &SettingsPageState) {
-    let mut line = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::SETTINGS);
+    let mut line =
+        crate::ui::modal_frame::hint_line_fit(crate::ui::modal_hints::SETTINGS, area.width);
     if let Some(err) = state.last_error.as_deref() {
         line.spans.push(Span::raw("   "));
         line.spans.push(Span::styled(
@@ -353,7 +354,7 @@ mod tests {
             EditorRowView {
                 label: "Editor mode".into(),
                 value: "Standard".into(),
-                hint: "Standard: arrows + Ctrl-Z/Y/C/V/S. Vim: full modal engine.".into(),
+                hint: "Arrows + Ctrl-Z/Y/C/V/S, no modes.".into(),
             },
             EditorRowView {
                 label: "Mouse enabled".into(),
@@ -516,6 +517,27 @@ mod tests {
         assert!(text.contains("reset"));
         assert!(text.contains("close"));
         assert!(text.contains("disk full"), "missing error: {text}");
+    }
+
+    #[test]
+    fn a_narrow_page_drops_trailing_footer_hints_whole() {
+        let mut t = term(50, 12);
+        let state = fresh_state();
+        t.draw(|f| {
+            render(
+                f,
+                Rect::new(0, 0, 50, 12),
+                &state,
+                &fake_rows(),
+                &fake_themes(),
+                &fake_editor(),
+            )
+        })
+        .unwrap();
+        let text = buffer_text(&t);
+        assert!(text.contains("- back"), "{text}");
+        assert!(!text.contains("r reset"), "{text}");
+        assert!(!text.contains("Esc"), "no partial hint: {text}");
     }
 
     #[test]

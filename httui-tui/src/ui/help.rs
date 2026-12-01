@@ -16,6 +16,8 @@ use ratatui::{
     Frame,
 };
 
+use crate::config::EditorMode;
+
 /// One row in the help modal: the chord glyph (left column) and a
 /// human description (right). Sections collect related rows under
 /// a header line.
@@ -250,7 +252,37 @@ const SECTIONS: &[Section] = &[
     },
 ];
 
-pub fn render(frame: &mut Frame, editor_area: Rect) {
+/// Rows that read differently in standard mode, keyed by their chord in
+/// `SECTIONS`: standard has no ex line, its `Ctrl-C` quits when nothing
+/// is selected, and `Esc` cancels a run instead.
+const STANDARD_ROWS: &[(&str, Entry)] = &[
+    (
+        "Ctrl-C",
+        Entry {
+            chord: "Esc",
+            label: "cancel running query",
+        },
+    ),
+    (
+        ":w / :wq / :q / :q!",
+        Entry {
+            chord: "Ctrl-C",
+            label: "quit (copies when text is selected)",
+        },
+    ),
+];
+
+fn row(entry: &'static Entry, mode: EditorMode) -> &'static Entry {
+    if mode != EditorMode::Standard {
+        return entry;
+    }
+    STANDARD_ROWS
+        .iter()
+        .find(|(chord, _)| *chord == entry.chord)
+        .map_or(entry, |(_, standard)| standard)
+}
+
+pub fn render(frame: &mut Frame, editor_area: Rect, mode: EditorMode) {
     let popup = compute_popup_rect(editor_area);
     let bg_style = Style::default()
         .bg(crate::ui::palette::popup_bg())
@@ -274,7 +306,7 @@ pub fn render(frame: &mut Frame, editor_area: Rect) {
     let chord_width = SECTIONS
         .iter()
         .flat_map(|s| s.entries.iter())
-        .map(|e| e.chord.chars().count())
+        .map(|e| row(e, mode).chord.chars().count())
         .max()
         .unwrap_or(8);
 
@@ -290,6 +322,7 @@ pub fn render(frame: &mut Frame, editor_area: Rect) {
                 .add_modifier(Modifier::BOLD),
         )));
         for entry in section.entries {
+            let entry = row(entry, mode);
             let pad = chord_width.saturating_sub(entry.chord.chars().count());
             let chord_cell = format!("    {}{:>pad$}  ", entry.chord, "", pad = pad);
             lines.push(Line::from(vec![
@@ -308,7 +341,8 @@ pub fn render(frame: &mut Frame, editor_area: Rect) {
     }
     frame.render_widget(Paragraph::new(lines).style(bg_style), body_area);
 
-    let footer = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::HELP);
+    let footer =
+        crate::ui::modal_frame::hint_line_fit(crate::ui::modal_hints::HELP, footer_area.width);
     frame.render_widget(Paragraph::new(footer).style(bg_style), footer_area);
 }
 
@@ -337,19 +371,54 @@ mod tests {
     use super::*;
     use ratatui::{backend::TestBackend, Terminal};
 
-    #[test]
-    fn help_lists_the_envs_and_connections_pages() {
+    fn screen(mode: EditorMode) -> String {
         let mut term = Terminal::new(TestBackend::new(120, 80)).unwrap();
-        term.draw(|f| render(f, f.area())).unwrap();
+        term.draw(|f| render(f, f.area(), mode)).unwrap();
         let buf = term.backend().buffer().clone();
-        let text: String = (0..buf.area.height)
+        (0..buf.area.height)
             .map(|y| {
                 (0..buf.area.width)
                     .map(|x| buf[(x, y)].symbol())
                     .collect::<String>()
             })
             .collect::<Vec<_>>()
-            .join("\n");
+            .join("\n")
+    }
+
+    /// What the rows whose chord column is `chord` say (modal border
+    /// glyphs and padding stripped).
+    fn rows_for(text: &str, chord: &str) -> Vec<String> {
+        let frame = |c: char| c.is_whitespace() || !c.is_ascii();
+        text.lines()
+            .map(|l| l.trim_matches(frame))
+            .filter_map(|l| l.strip_prefix(chord))
+            .filter(|rest| rest.starts_with("  "))
+            .map(|rest| rest.trim().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn standard_help_says_ctrl_c_quits_and_esc_cancels() {
+        let text = screen(EditorMode::Standard);
+        assert_eq!(
+            rows_for(&text, "Ctrl-C"),
+            vec!["quit (copies when text is selected)"]
+        );
+        assert!(!text.contains(":q!"), "no ex line in standard mode");
+        assert!(rows_for(&text, "Esc").contains(&"cancel running query".to_string()));
+        assert!(text.contains("Ctrl-S"), "untouched rows stay");
+    }
+
+    #[test]
+    fn vim_help_keeps_the_ex_quit_and_ctrl_c_cancel() {
+        let text = screen(EditorMode::Vim);
+        assert!(text.contains(":w / :wq / :q / :q!"), "{text}");
+        assert_eq!(rows_for(&text, "Ctrl-C"), vec!["cancel running query"]);
+    }
+
+    #[test]
+    fn help_lists_the_envs_and_connections_pages() {
+        let text = screen(EditorMode::Vim);
         for needle in [
             "gV  (Alt-I)",
             "variables & environments page",

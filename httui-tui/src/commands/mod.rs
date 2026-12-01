@@ -17,6 +17,7 @@
 
 pub mod db;
 pub mod git;
+pub(crate) mod hints;
 pub mod http;
 pub mod refs;
 pub mod search;

@@ -123,15 +123,15 @@ mod tests {
         app.tabs.active = 1;
         assert_eq!(
             text(app.run_target_document_mut(Some(Path::new("c.md")))).as_deref(),
-            Some("c.md")
+            Some("c.md\n")
         );
         assert_eq!(
             text(app.run_target_document_mut(Some(Path::new("a.md")))).as_deref(),
-            Some("a.md")
+            Some("a.md\n")
         );
         assert_eq!(
             text(app.run_target_document_mut(Some(Path::new("b.md")))).as_deref(),
-            Some("b.md")
+            Some("b.md\n")
         );
         assert!(app
             .run_target_document_mut(Some(Path::new("gone.md")))
@@ -139,7 +139,7 @@ mod tests {
         // No key → the active document, as before.
         assert_eq!(
             text(app.run_target_document_mut(None)).as_deref(),
-            Some("c.md")
+            Some("c.md\n")
         );
     }
 
@@ -151,7 +151,7 @@ mod tests {
         assert_eq!(app.active_doc_key(), Some(PathBuf::from("a.md")));
         assert_eq!(
             text(app.run_target_document_mut(Some(Path::new("a.md")))).as_deref(),
-            Some("abs")
+            Some("abs\n")
         );
     }
 }

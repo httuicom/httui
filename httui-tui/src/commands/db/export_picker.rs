@@ -223,6 +223,7 @@ pub fn confirm_export_picker(app: &mut App) {
                 state.segment_idx,
                 &env_vars,
             ) {
+                let msg = crate::commands::hints::missing_ref(app, msg);
                 app.set_status(StatusKind::Error, format!("ref resolution failed: {msg}"));
                 return;
             }

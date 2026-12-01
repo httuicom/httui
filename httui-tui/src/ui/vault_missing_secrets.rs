@@ -23,7 +23,7 @@ pub fn render(
     state: &VaultMissingSecretsState,
     overlay: Option<crate::ui::VisualOverlay>,
 ) -> Option<(u16, u16)> {
-    let popup = compute_popup_rect(editor_area, state);
+    let popup = compute_popup_rect(frame.area(), editor_area, state);
     let bg_style = Style::default()
         .bg(crate::ui::palette::popup_bg())
         .fg(crate::ui::palette::foreground());
@@ -138,11 +138,12 @@ pub fn render(
     };
     frame.render_widget(value_widget, value_input_area);
 
-    let footer = if state.editing {
-        crate::ui::modal_frame::hint_line(crate::ui::modal_hints::FORM_FIELD)
+    let hints = if state.editing {
+        crate::ui::modal_hints::FORM_FIELD
     } else {
-        crate::ui::modal_frame::hint_line(crate::ui::modal_hints::MISSING_SECRETS)
+        crate::ui::modal_hints::MISSING_SECRETS
     };
+    let footer = crate::ui::modal_frame::hint_line_fit(hints, footer_area.width);
     frame.render_widget(Paragraph::new(footer).style(bg_style), footer_area);
 
     if let Some(input) = state.input.as_ref() {
@@ -165,7 +166,7 @@ pub fn render(
     }
 }
 
-fn compute_popup_rect(area: Rect, state: &VaultMissingSecretsState) -> Rect {
+fn compute_popup_rect(screen: Rect, area: Rect, state: &VaultMissingSecretsState) -> Rect {
     const PADDING: u16 = 6;
     let longest = state
         .items
@@ -173,12 +174,16 @@ fn compute_popup_rect(area: Rect, state: &VaultMissingSecretsState) -> Rect {
         .map(|r| r.label.chars().count())
         .max()
         .unwrap_or(30) as u16;
-    let width = (longest + PADDING).clamp(50, area.width.saturating_sub(2));
+    let width = crate::ui::modal_frame::popup_width(
+        longest.saturating_add(PADDING).max(50),
+        crate::ui::modal_hints::MISSING_SECRETS,
+        screen,
+    );
     let list_rows = state.items.len().min(MAX_VISIBLE_ROWS) as u16;
     // list + blank + label + input + footer + borders = list + 6
     let height = list_rows.max(1) + 6;
 
-    let x = area.x + (area.width.saturating_sub(width)) / 2;
+    let x = crate::ui::modal_frame::centered_x(area, screen, width);
     let y = area.y + 3u16.min(area.height.saturating_sub(height));
     Rect {
         x,
@@ -327,7 +332,7 @@ mod tests {
             width: 100,
             height: 30,
         };
-        let popup = compute_popup_rect(area, &state);
+        let popup = compute_popup_rect(area, area, &state);
         assert!(popup.width <= area.width.saturating_sub(2));
         assert!(popup.width >= 50);
     }

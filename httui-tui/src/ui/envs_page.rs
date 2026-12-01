@@ -15,7 +15,15 @@ const POPUP_WIDTH: u16 = 76;
 const POPUP_HEIGHT: u16 = 30;
 
 pub fn render(frame: &mut Frame, editor_area: Rect, state: &EnvsPageState) -> Option<(u16, u16)> {
-    let area = centered(editor_area, POPUP_WIDTH, POPUP_HEIGHT);
+    // Sized for the wider of the two focus footers so Tab doesn't
+    // resize the page.
+    let area = crate::ui::modal_frame::centered_popup(
+        frame.area(),
+        editor_area,
+        POPUP_WIDTH,
+        POPUP_HEIGHT,
+        crate::ui::modal_hints::ENVS_PAGE_ENVS,
+    );
     crate::ui::modal_frame::fill_panel(frame, area);
     let title = if state.envs.is_empty() {
         " Variables · no envs ".to_string()
@@ -221,7 +229,7 @@ fn render_hint(frame: &mut Frame, area: Rect, focus: EnvsPaneFocus) {
         EnvsPaneFocus::Vars => crate::ui::modal_hints::ENVS_PAGE_VARS,
     };
     frame.render_widget(
-        Paragraph::new(crate::ui::modal_frame::hint_line(hints)),
+        Paragraph::new(crate::ui::modal_frame::hint_line_fit(hints, area.width)),
         area,
     );
 }
@@ -310,8 +318,9 @@ pub fn render_env_form(
         )));
         lines.push(Line::from(""));
     }
-    lines.push(crate::ui::modal_frame::hint_line(
+    lines.push(crate::ui::modal_frame::hint_line_fit(
         crate::ui::modal_hints::FORM_FIELD,
+        inner.width.saturating_sub(1),
     ));
     let p = Paragraph::new(lines).style(bg);
     let inner_pad = Rect {
@@ -444,8 +453,9 @@ pub fn render_var_form(
         )));
     }
     lines.push(Line::from(""));
-    lines.push(crate::ui::modal_frame::hint_line(
+    lines.push(crate::ui::modal_frame::hint_line_fit(
         crate::ui::modal_hints::FORM_FIELDS,
+        inner.width.saturating_sub(1),
     ));
     // No wrap: each field keeps its row; long values pan inside it.
     let p = Paragraph::new(lines).style(bg);

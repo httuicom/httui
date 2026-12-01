@@ -29,8 +29,11 @@ impl KeyChord {
     /// `true` when `key` is this chord. Letter codes compare
     /// case-insensitively; `Ctrl` and `Alt` must match exactly;
     /// `Shift` must match exactly for non-`Char` codes and is ignored
-    /// for `Char` codes.
+    /// for `Char` codes. The event is canonicalized first, so a
+    /// shifted-symbol chord matches in both the legacy and the kitty
+    /// base-key encodings.
     pub fn matches(&self, key: KeyEvent) -> bool {
+        let key = crate::input::keynorm::normalize(key);
         let code_ok = match (self.code, key.code) {
             (KeyCode::Char(a), KeyCode::Char(b)) => a.eq_ignore_ascii_case(&b),
             (a, b) => a == b,
@@ -97,10 +100,15 @@ pub fn parse_key_chord(s: &str) -> Option<KeyChord> {
     // a-kind code: by definition it IS Shift+Tab, so we drop the
     // explicit shift bit here and let `matches` treat the modifier as
     // implicit (mirrors how `Char` codes ignore shift).
-    let (code, shift) = if shift && matches!(code, KeyCode::Tab) {
-        (KeyCode::BackTab, false)
-    } else {
-        (code, shift)
+    let (code, shift) = match code {
+        KeyCode::Tab if shift => (KeyCode::BackTab, false),
+        // `shift+0` is stored as `)`, the symbol `keynorm::normalize`
+        // turns a shifted chord event into before matching.
+        KeyCode::Char(c) if shift => match crate::input::keynorm::shifted_symbol(c) {
+            Some(sym) => (KeyCode::Char(sym), false),
+            None => (code, shift),
+        },
+        _ => (code, shift),
     };
     Some(KeyChord {
         code,
@@ -124,11 +132,12 @@ pub fn parse_key_chord(s: &str) -> Option<KeyChord> {
 /// is `ctrl+alt+shift+<key>`. Letters lowercase. `Shift` is omitted
 /// for `Char` and `BackTab` codes because [`KeyChord::matches`]
 /// ignores it there — emitting it would be a no-op that confuses
-/// the user.
+/// the user. The event is canonicalized first, so a kitty base-key
+/// `Alt+Shift+0` serializes as `alt+)`, which every encoding matches.
 pub fn chord_string_from_key(key: KeyEvent) -> Option<String> {
     let KeyEvent {
         code, modifiers, ..
-    } = key;
+    } = crate::input::keynorm::normalize(key);
     // Esc is reserved as "cancel capture" everywhere in the modal
     // stack — refuse to make it a binding from the UI.
     if matches!(code, KeyCode::Esc | KeyCode::Null) {
@@ -454,5 +463,63 @@ mod tests {
             )),
             "stray alt"
         );
+    }
+
+    #[test]
+    fn shifted_symbol_chord_matches_legacy_and_kitty_encodings() {
+        for spec in ["alt+)", "alt+shift+0"] {
+            let c = parse_key_chord(spec).unwrap();
+            assert_eq!(c.code, KeyCode::Char(')'), "{spec}");
+            // Legacy: the produced symbol, with or without Shift.
+            assert!(c.matches(ev(KeyCode::Char(')'), KeyModifiers::ALT)));
+            assert!(c.matches(ev(
+                KeyCode::Char(')'),
+                KeyModifiers::ALT | KeyModifiers::SHIFT
+            )));
+            // Kitty base key.
+            assert!(c.matches(ev(
+                KeyCode::Char('0'),
+                KeyModifiers::ALT | KeyModifiers::SHIFT
+            )));
+            // Unshifted Alt+0 is a different key.
+            assert!(!c.matches(ev(KeyCode::Char('0'), KeyModifiers::ALT)));
+        }
+        let help = parse_key_chord("alt+?").unwrap();
+        assert!(help.matches(ev(
+            KeyCode::Char('/'),
+            KeyModifiers::ALT | KeyModifiers::SHIFT
+        )));
+        assert!(!help.matches(ev(KeyCode::Char('/'), KeyModifiers::ALT)));
+    }
+
+    #[test]
+    fn digit_chord_still_matches_the_unshifted_digit() {
+        let c = parse_key_chord("alt+0").unwrap();
+        assert!(c.matches(ev(KeyCode::Char('0'), KeyModifiers::ALT)));
+        assert!(!c.matches(ev(
+            KeyCode::Char('0'),
+            KeyModifiers::ALT | KeyModifiers::SHIFT
+        )));
+    }
+
+    #[test]
+    fn shift_letter_chord_is_not_folded_into_a_symbol() {
+        assert_eq!(
+            parse_key_chord("alt+shift+t").unwrap(),
+            chord(KeyCode::Char('t'), false, true, true)
+        );
+        assert_eq!(
+            parse_key_chord("shift+space").unwrap(),
+            chord(KeyCode::Char(' '), false, false, true)
+        );
+    }
+
+    #[test]
+    fn from_key_serializes_a_kitty_base_key_as_the_symbol() {
+        assert_roundtrip(
+            "alt+)",
+            ev(KeyCode::Char('0'), KeyModifiers::ALT | KeyModifiers::SHIFT),
+        );
+        assert_roundtrip("alt+)", ev(KeyCode::Char(')'), KeyModifiers::ALT));
     }
 }

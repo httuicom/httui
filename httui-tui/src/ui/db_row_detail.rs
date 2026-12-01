@@ -35,7 +35,7 @@ pub fn render(
     state: &mut DbRowDetailState,
     visual: Option<VisualOverlay>,
 ) {
-    let modal = centered_rect(editor_area, 70, 70);
+    let modal = centered_rect(frame.area(), editor_area, 70, 70);
     let bg_style = Style::default()
         .bg(crate::ui::palette::popup_bg())
         .fg(crate::ui::palette::foreground());
@@ -299,7 +299,10 @@ fn style_body_line(text: String, bg: Style) -> Line<'static> {
 }
 
 fn paint_footer(frame: &mut Frame, footer_area: Rect, bg: Style) {
-    let footer = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::DB_ROW_DETAIL);
+    let footer = crate::ui::modal_frame::hint_line_fit(
+        crate::ui::modal_hints::DB_ROW_DETAIL,
+        footer_area.width,
+    );
     frame.render_widget(Paragraph::new(footer).style(bg), footer_area);
 }
 
@@ -334,10 +337,16 @@ fn clamp_viewport(viewport_top: u16, height: u16, cursor: u16, total: u16) -> u1
     next.min(max_top)
 }
 
-fn centered_rect(area: Rect, percent_x: u16, percent_y: u16) -> Rect {
-    let popup_w = area.width * percent_x / 100;
+/// `percent_x`×`percent_y` of `area`, widened as far as `screen`
+/// allows to show the whole footer.
+fn centered_rect(screen: Rect, area: Rect, percent_x: u16, percent_y: u16) -> Rect {
+    let popup_w = crate::ui::modal_frame::popup_width(
+        area.width * percent_x / 100,
+        crate::ui::modal_hints::DB_ROW_DETAIL,
+        screen,
+    );
     let popup_h = area.height * percent_y / 100;
-    let x = area.x + (area.width.saturating_sub(popup_w)) / 2;
+    let x = crate::ui::modal_frame::centered_x(area, screen, popup_w);
     let y = area.y + (area.height.saturating_sub(popup_h)) / 2;
     Rect {
         x,

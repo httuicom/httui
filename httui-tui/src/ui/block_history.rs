@@ -68,7 +68,10 @@ pub fn render(
     ));
     frame.render_stateful_widget(list, body_area, &mut list_state);
 
-    let footer = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::BLOCK_HISTORY);
+    let footer = crate::ui::modal_frame::hint_line_fit(
+        crate::ui::modal_hints::BLOCK_HISTORY,
+        footer_area.width,
+    );
     frame.render_widget(Paragraph::new(footer).style(bg_style), footer_area);
 }
 
@@ -101,6 +104,14 @@ fn format_entry_line(
             " err ".into(),
             Style::default()
                 .bg(crate::ui::palette::error())
+                .fg(crate::ui::palette::popup_bg())
+                .add_modifier(Modifier::BOLD),
+        ),
+        // A shell row that got here exited 0; failures carry `error`.
+        _ if entry.method == "shell" => (
+            " ok ".into(),
+            Style::default()
+                .bg(Color::Green)
                 .fg(crate::ui::palette::popup_bg())
                 .add_modifier(Modifier::BOLD),
         ),
@@ -466,5 +477,18 @@ mod tests {
         let now = Utc::now();
         let line = format_entry_line(&entry, now, Style::default());
         assert!(line_text(&line).contains("ok"));
+    }
+
+    #[test]
+    fn format_entry_line_shell_reads_ok_or_err_not_a_status_code() {
+        let shell = |outcome: &str, exit: i64| {
+            let mut e = http_entry(outcome, Some(exit));
+            e.method = "shell".into();
+            line_text(&format_entry_line(&e, Utc::now(), Style::default()))
+        };
+        let ok = shell("success", 0);
+        assert!(ok.starts_with(" ok "), "{ok}");
+        let failed = shell("error", 3);
+        assert!(failed.starts_with(" err "), "{failed}");
     }
 }

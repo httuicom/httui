@@ -405,6 +405,28 @@ async fn editor_view_reports_current_values() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn editor_mode_description_follows_the_selected_value() {
+    let (mut app, _d, _v) = app_fixture("stub\n").await;
+    apply_settings_page(&mut app, Action::OpenSettings);
+    page_mut(&mut app).unwrap().section = SettingsSection::Editor;
+    let mode_hint = |app: &App| {
+        let view = super::settings_page::editor_view(app);
+        view.into_iter()
+            .find(|r| r.label.contains("mode"))
+            .unwrap()
+            .hint
+    };
+    let standard = mode_hint(&app);
+    assert!(standard.contains("Ctrl-Z"), "{standard}");
+    assert!(!standard.contains("modal"), "{standard}");
+
+    apply_settings_page(&mut app, Action::SettingsActivateRow);
+    let vim = mode_hint(&app);
+    assert!(vim.contains("modal engine"), "{vim}");
+    assert!(!vim.contains("Ctrl-Z"), "{vim}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn blocks_layout_rows_step_their_value_and_persist() {
     let (mut app, _d, _v) = app_fixture("stub\n").await;
     apply_settings_page(&mut app, Action::OpenSettings);

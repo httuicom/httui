@@ -205,6 +205,7 @@ pub fn run_db_block_inner(
     let (query, bind_values) = match resolved {
         Ok(qb) => qb,
         Err(msg) => {
+            let msg = crate::commands::hints::missing_ref(app, msg);
             if let Some(doc) = app.tabs.active_document_mut() {
                 if let Some(b) = doc.block_at_mut(segment_idx) {
                     b.state = ExecutionState::Error(msg.clone());
@@ -773,6 +774,19 @@ mod tests {
             s.text.contains("not found") || s.text.contains("block"),
             "got {:?}",
             s.text
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_env_ref_without_an_active_env_names_the_env_picker() {
+        let md = "```db-sqlite alias=q connection=c\nSELECT {{TENANT}};\n```\n";
+        let (mut app, idx, _d, _v) = app_with_block(md).await;
+        app.config.editor.mode = crate::config::EditorMode::Vim;
+        run_db_block_inner(&mut app, idx, false, None, false);
+        assert_eq!(
+            app.status_message.expect("status").text,
+            "`TENANT` is not a block alias above or an env var \
+             — no environment is active (gE picks one)"
         );
     }
 

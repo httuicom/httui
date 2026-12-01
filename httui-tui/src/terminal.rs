@@ -73,10 +73,19 @@ pub fn setup(mouse: bool) -> TuiResult<Tui> {
     // folded `Ctrl+Shift+M` onto `Enter`. Terminals without the
     // protocol keep the legacy scheme; reachable chords there come
     // from config-driven keybindings (`EditorConfig::toggle_mode_key`).
+    //
+    // Alternate-key reporting makes a shifted chord carry the layout's
+    // shifted character (`Alt+Shift+0` → `)` on US, whatever the layout
+    // yields elsewhere), the same thing the legacy scheme sends. A
+    // terminal that ignores the flag sends the base key, which
+    // `input::keynorm::normalize` folds with a US shift map.
     if supports_keyboard_enhancement().unwrap_or(false)
         && execute!(
             stdout,
-            PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
+            PushKeyboardEnhancementFlags(
+                KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
+                    | KeyboardEnhancementFlags::REPORT_ALTERNATE_KEYS
+            )
         )
         .is_ok()
     {

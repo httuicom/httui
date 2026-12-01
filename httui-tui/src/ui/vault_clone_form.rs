@@ -103,7 +103,8 @@ pub fn render(
         );
     }
 
-    let footer = crate::ui::modal_frame::hint_line(crate::ui::modal_hints::VAULT_CLONE);
+    let footer =
+        crate::ui::modal_frame::hint_line_fit(crate::ui::modal_hints::VAULT_CLONE, rows[8].width);
     frame.render_widget(Paragraph::new(footer).style(bg_style), rows[8]);
 
     let (input_row, buffer) = match state.focus {
