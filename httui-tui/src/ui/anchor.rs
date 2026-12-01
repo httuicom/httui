@@ -95,14 +95,19 @@ pub(crate) fn anchored_rect(
 /// - `FlipAbove`: when there isn't room below, place the popup above
 ///   the caret instead. Used by hover overlays (ref preview) where
 ///   it's OK if the popup briefly covers the source row.
-/// - `TruncateBelow`: keep the popup below; clip the height to
-///   whatever fits. Used by the completion popup so the dropdown
-///   never obscures the text being completed.
+/// - `RoomierSide`: below when the whole popup fits there, else on
+///   whichever side of the caret row has more rows, clipped to them.
+///   Used by the completion popup: it never covers the row being
+///   typed, and a caret low on screen no longer squeezes it to one
+///   row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CaretPlacement {
     FlipAbove,
-    TruncateBelow,
+    RoomierSide,
 }
+
+/// Shortest clipped popup worth showing: both borders and one row.
+const MIN_CLIPPED_HEIGHT: u16 = 3;
 
 /// Place a `(w, h)` popup near `caret` (screen-coordinate `(col, row)`),
 /// clamped horizontally to `area` so it never spills past the right
@@ -151,18 +156,20 @@ pub(crate) fn place_near_caret(
                 }
             }
         }
-        CaretPlacement::TruncateBelow => {
-            // Mirrors completion popup's pre-existing policy (2026-
-            // 05-23 decision): never flip above; centering is the
-            // fallback when truncation can't yield a usable height
-            // (less than border + 1 row).
-            if avail_below >= 3 {
-                let truncated = h.min(avail_below);
+        CaretPlacement::RoomierSide => {
+            let avail_above = cy.saturating_sub(area.y);
+            let (y, height) = if avail_below >= h || avail_below >= avail_above {
+                (below_y, h.min(avail_below))
+            } else {
+                let height = h.min(avail_above);
+                (cy.saturating_sub(height), height)
+            };
+            if height >= MIN_CLIPPED_HEIGHT {
                 Rect {
                     x,
-                    y: below_y,
+                    y,
                     width: w,
-                    height: truncated,
+                    height,
                 }
             } else {
                 center_in(area, w, h)
@@ -377,32 +384,64 @@ mod tests {
     }
 
     #[test]
-    fn place_near_caret_truncate_keeps_below_and_shrinks_height() {
-        // Caret near the bottom: not enough room for the full popup
-        // height, but `avail_below >= 3` so we truncate instead of
-        // flipping.
+    fn roomier_side_stays_below_when_the_popup_fits() {
         let r = place_near_caret(
-            ar(0, 0, 80, 10),
+            ar(0, 0, 80, 20),
             30,
             6,
-            Some((0, 5)),
-            CaretPlacement::TruncateBelow,
+            Some((0, 13)),
+            CaretPlacement::RoomierSide,
         );
-        assert_eq!(r.y, 6);
-        assert_eq!(r.height, 4, "10 - 6 = 4 rows below the caret");
+        assert_eq!((r.y, r.height), (14, 6), "rows 14..20 hold all six");
     }
 
     #[test]
-    fn place_near_caret_truncate_falls_back_to_center_when_no_room() {
-        // Caret at the bottom row: avail_below < 3 → centers.
+    fn roomier_side_opens_above_a_caret_low_on_screen() {
+        // Two rows below the caret, eight above: the popup sits on top
+        // with its bottom border right over the caret row.
+        let r = place_near_caret(
+            ar(0, 0, 80, 11),
+            30,
+            6,
+            Some((0, 8)),
+            CaretPlacement::RoomierSide,
+        );
+        assert_eq!((r.y, r.height), (2, 6));
+    }
+
+    #[test]
+    fn roomier_side_clips_above_to_the_rows_there() {
+        let r = place_near_caret(
+            ar(0, 2, 80, 8),
+            30,
+            10,
+            Some((0, 7)),
+            CaretPlacement::RoomierSide,
+        );
+        assert_eq!((r.y, r.height), (2, 5), "area top to the caret row");
+    }
+
+    #[test]
+    fn roomier_side_clips_below_when_below_has_more_rows() {
         let r = place_near_caret(
             ar(0, 0, 80, 10),
             30,
-            4,
-            Some((0, 9)),
-            CaretPlacement::TruncateBelow,
+            8,
+            Some((0, 3)),
+            CaretPlacement::RoomierSide,
         );
-        assert_eq!(r.x, 25);
-        assert_eq!(r.y, 3, "(10 - 4) / 2");
+        assert_eq!((r.y, r.height), (4, 6), "six rows below beat three above");
+    }
+
+    #[test]
+    fn roomier_side_centers_when_neither_side_fits_one_row() {
+        let r = place_near_caret(
+            ar(0, 0, 80, 4),
+            30,
+            4,
+            Some((0, 2)),
+            CaretPlacement::RoomierSide,
+        );
+        assert_eq!((r.x, r.y), (25, 0), "(80 - 30) / 2, (4 - 4) / 2");
     }
 }
