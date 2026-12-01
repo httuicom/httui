@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **TUI**: renaming a block's alias in block settings (`gs` / `Alt-,`) renames every ref to it in the note through httui-lsp, and one undo reverts both; in BLOCKS view the refs change when the draft is saved (Ctrl-S). Without the server only the fence changes and the status says so.
+- **TUI**: renaming a block's alias in block settings (`gs` / `Alt-,`) renames every ref to it in the note, in blocks and prose, through httui-lsp, and one undo reverts both; in BLOCKS view the refs change when the draft is saved (Ctrl-S). Without the server only the fence changes and the status says so.
 - **TUI**: `{{$prev.path}}` works at run time — the previous aliased block above, its response as the root (`{{$prev.body.id}}`) — and runs that block first when it hasn't run yet.
 - **TUI**: Ctrl-Space opens completion in standard mode too (remappable as `trigger_completion`).
 - **TUI**: shell block results are saved like HTTP and DB ones — after reopening, the block shows its last output and `{{alias.stdout}}` resolves without running it again (only while the command, cwd and the env values it references are unchanged). Shell runs show up in the block's run history (`gh` / `Alt-H`) and get the sidebar status dot.
@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **TUI**: a note changed on disk by another program reloads in every tab and split that shows it, not only the focused one — a background copy used to keep the old text, and saving it overwrote the change. Copies with unsaved edits are never touched: when one is on screen the TUI asks whether to reload and drop the edits or keep them (then saving wins), in both editor profiles. A reload keeps the cursor where it was. `:e` / `:e!` without a file name reload the current note.
 - **TUI**: Up/Down keep the caret's column, also across shorter lines, in prose and inside blocks (they used to jump to the start of the line).
 - **TUI**: the completion popup opens above the caret when there's more room there, instead of squeezing to one row near the bottom of the screen; a block line that got shorter (after an undo) no longer stays scrolled sideways.
 - **TUI**: switching environments updates the colors and warnings of `{{VAR}}` refs right away, without an edit.
