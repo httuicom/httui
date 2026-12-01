@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Post-0.4.15 work lands here.
+
+## [0.4.15] - 2026-11-30
+
 ### Added
 
 - **TUI**: renaming a block's alias in block settings (`gs` / `Alt-,`) renames every ref to it in the note, in blocks and prose, through httui-lsp, and one undo reverts both; in BLOCKS view the refs change when the draft is saved (Ctrl-S). Without the server only the fence changes and the status says so.
