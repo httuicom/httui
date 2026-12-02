@@ -101,7 +101,11 @@ fn walk(
             second,
         } => {
             let (rect_a, rect_b, sep_rect) = split_rect(area, *direction, *ratio);
-            draw_separator(frame, sep_rect, *direction);
+            // BLOCKS cards bring their own border; a rule between two of
+            // them only stacks lines, so their gap stays blank.
+            if !(blocks_only(first) && blocks_only(second)) {
+                draw_separator(frame, sep_rect, *direction);
+            }
             let (path_first, path_second) = match focused_path {
                 Some(p) if !p.is_empty() => {
                     let rest = &p[1..];
@@ -248,6 +252,11 @@ pub(crate) fn split_rect(area: Rect, dir: SplitDir, ratio: f32) -> (Rect, Rect, 
             (a, b, sep)
         }
     }
+}
+
+/// Every leaf under `node` shows the BLOCKS view.
+fn blocks_only(node: &PaneNode) -> bool {
+    node.leaf_panes().iter().all(|p| p.view == AppView::Blocks)
 }
 
 pub(crate) fn draw_separator(frame: &mut Frame, area: Rect, dir: SplitDir) {
@@ -490,6 +499,50 @@ mod tests {
         assert!(
             text.contains("Select a block"),
             "BLOCKS empty state: {text:?}"
+        );
+    }
+
+    fn blocks_leaf(text: &str) -> PaneNode {
+        let mut pane = Pane::new(doc(text), PathBuf::from("a.md"));
+        pane.view = AppView::Blocks;
+        PaneNode::Leaf(pane)
+    }
+
+    fn split(direction: SplitDir, first: PaneNode, second: PaneNode) -> PaneNode {
+        PaneNode::Split {
+            direction,
+            ratio: 0.5,
+            first: Box::new(first),
+            second: Box::new(second),
+        }
+    }
+
+    #[test]
+    fn a_split_of_blocks_panes_leaves_its_gap_blank() {
+        let mut side = split(SplitDir::Vertical, blocks_leaf("a\n"), blocks_leaf("b\n"));
+        let text = render_tree(&mut side, Some(&[0]), 100, 8);
+        assert!(!text.contains('│'), "no divider between cards: {text:?}");
+        let mut stacked = split(SplitDir::Horizontal, blocks_leaf("a\n"), blocks_leaf("b\n"));
+        let text = render_tree(&mut stacked, Some(&[0]), 100, 9);
+        assert!(!text.contains('─'), "no rule between cards: {text:?}");
+    }
+
+    #[test]
+    fn a_split_with_a_doc_pane_keeps_its_divider() {
+        let mut mixed = split(SplitDir::Vertical, leaf_with_doc("x\n"), blocks_leaf("b\n"));
+        assert!(render_tree(&mut mixed, Some(&[0]), 100, 8).contains('│'));
+        let mut nested = split(
+            SplitDir::Vertical,
+            blocks_leaf("a\n"),
+            split(
+                SplitDir::Horizontal,
+                blocks_leaf("b\n"),
+                leaf_with_doc("y\n"),
+            ),
+        );
+        assert!(
+            render_tree(&mut nested, Some(&[0]), 100, 9).contains('│'),
+            "a DOC pane anywhere on a side keeps the outer divider"
         );
     }
 
