@@ -78,16 +78,21 @@ fn edit_body(app: &mut App, text: &str) {
     }));
 }
 
+/// The request region's tab row (`Params · Headers · Body`).
+const REQUEST: &str = "Params";
+/// The response region's tab row (`Body · Headers · Cookies · …`).
+const RESPONSE: &str = "Cookies";
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_wide_pane_shows_request_and_response_side_by_side() {
     let (mut app, _d, _v) = app_in_blocks(Config::default()).await;
     let rows = screen_rows(&mut app);
-    let req = row_of(&rows, "Request");
-    let resp = row_of(&rows, "Response");
+    let req = row_of(&rows, REQUEST);
+    let resp = row_of(&rows, RESPONSE);
     assert_eq!(req, resp, "same row:\n{}", rows.join("\n"));
     let line = &rows[req];
     assert!(
-        line.find("Request").unwrap() < line.find("Response").unwrap(),
+        line.find(REQUEST).unwrap() < line.find(RESPONSE).unwrap(),
         "request on the left: {line}"
     );
 }
@@ -98,23 +103,23 @@ async fn a_narrow_pane_stacks_and_the_body_editor_grows_with_its_text() {
     cfg.blocks.side_by_side_min_width = 0;
     let (mut app, _d, _v) = app_in_blocks(cfg).await;
     let rows = screen_rows(&mut app);
-    let req = row_of(&rows, "Request");
-    let resp = row_of(&rows, "Response");
-    assert_eq!(resp - req, 6, "tab row + 5-line minimum");
+    let req = row_of(&rows, REQUEST);
+    let resp = row_of(&rows, RESPONSE);
+    assert_eq!(resp - req, 7, "tab row + rule + 5-line minimum");
 
     edit_body(&mut app, "{\n}");
     let rows = screen_rows(&mut app);
     assert_eq!(
-        row_of(&rows, "Response") - req,
-        6,
+        row_of(&rows, RESPONSE) - req,
+        7,
         "2 lines + 3 spare fit the minimum"
     );
 
     edit_body(&mut app, "{\n  \"name\": \"ana\"\n}");
     let rows = screen_rows(&mut app);
     assert_eq!(
-        row_of(&rows, "Response") - req,
-        7,
+        row_of(&rows, RESPONSE) - req,
+        8,
         "a 3rd line grows the editor"
     );
 
@@ -122,15 +127,15 @@ async fn a_narrow_pane_stacks_and_the_body_editor_grows_with_its_text() {
     edit_body(&mut app, &ten.join("\n"));
     let rows = screen_rows(&mut app);
     assert_eq!(
-        row_of(&rows, "Response") - req,
-        14,
-        "10 lines + 3 spare + tab row"
+        row_of(&rows, RESPONSE) - req,
+        15,
+        "10 lines + 3 spare + tab row + rule"
     );
 
     let many: Vec<String> = (0..60).map(|i| format!("line {i}")).collect();
     edit_body(&mut app, &many.join("\n"));
     let rows = screen_rows(&mut app);
-    let body_h = row_of(&rows, "Response") - req;
+    let body_h = row_of(&rows, RESPONSE) - req;
     assert!(
         body_h <= (H as usize) / 2,
         "capped at half the pane: {body_h}"
@@ -144,11 +149,11 @@ async fn the_settings_values_drive_the_layout() {
     cfg.blocks.input_min_rows = 10;
     let (mut app, _d, _v) = app_in_blocks(cfg).await;
     let rows = screen_rows(&mut app);
-    assert_eq!(row_of(&rows, "Response") - row_of(&rows, "Request"), 11);
+    assert_eq!(row_of(&rows, RESPONSE) - row_of(&rows, REQUEST), 12);
 
     app.config.blocks.side_by_side_min_width = 100;
     let rows = screen_rows(&mut app);
-    assert_eq!(row_of(&rows, "Response"), row_of(&rows, "Request"));
+    assert_eq!(row_of(&rows, RESPONSE), row_of(&rows, REQUEST));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -161,8 +166,8 @@ async fn the_query_editor_grows_the_same_way_in_a_db_block() {
     let query = row_of(&rows, "Query");
     assert_eq!(
         row_of(&rows, "Messages") - query,
-        6,
-        "tab row + 5-line minimum"
+        7,
+        "tab row + rule + 5-line minimum"
     );
 
     let ten: Vec<String> = (0..10).map(|i| format!("AND c{i} = 1")).collect();
@@ -174,7 +179,7 @@ async fn the_query_editor_grows_the_same_way_in_a_db_block() {
         },
     }));
     let rows = screen_rows(&mut app);
-    assert_eq!(row_of(&rows, "Messages") - query, 14);
+    assert_eq!(row_of(&rows, "Messages") - query, 15);
 }
 
 const PARAMS_NOTE: &str = "# api\n\n```http alias=get_user\nGET https://one.example/users/42?expand=plan&limit=5\nAccept: application/json\n```\n";
@@ -214,7 +219,7 @@ async fn without_params_the_url_focus_keeps_the_last_visited_tab() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_db_result_summary_sits_on_the_result_tab_row() {
+async fn a_db_result_summary_sits_in_the_card_footer() {
     let note = "# db\n\n```db-sqlite alias=q connection=local\nSELECT 1\n```\n";
     let (mut app, _d, _v) = app_in_blocks_on(Config::default(), note).await;
     screen_rows(&mut app);
@@ -225,8 +230,9 @@ async fn a_db_result_summary_sits_on_the_result_tab_row() {
         "stats": {"elapsed_ms": 7}
     }));
     let rows = screen_rows(&mut app);
-    let tabs = &rows[row_of(&rows, "Messages")];
-    assert!(tabs.contains("● 2 rows · 7ms"), "{tabs}");
+    let footer = &rows[row_of(&rows, "connected")];
+    assert!(footer.contains("2 rows · 7ms"), "{footer}");
+    assert!(!rows[row_of(&rows, "Messages")].contains("rows"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -234,7 +240,7 @@ async fn block_settings_change_the_method_in_blocks_view() {
     let (mut app, _d, _v) = app_in_blocks(Config::default()).await;
     let header = |app: &mut App| {
         let rows = screen_rows(app);
-        rows[row_of(&rows, "create")].clone()
+        rows[row_of(&rows, "HTTP")].clone()
     };
     assert!(header(&mut app).contains("POST"));
     dispatch(
@@ -248,7 +254,7 @@ async fn block_settings_change_the_method_in_blocks_view() {
     let rows = screen_rows(&mut app);
     assert_eq!(
         row_of(&rows, "Block settings"),
-        row_of(&rows, "https://one.example/users") + 1,
+        row_of(&rows, "create  ·") + 1,
         "the popup opens right under the block's header"
     );
     // The alias comes first: rename it, then Tab to the method.
@@ -269,6 +275,7 @@ async fn block_settings_change_the_method_in_blocks_view() {
     assert!(app.modal.is_none());
     let line = header(&mut app);
     assert!(line.contains("create2") && line.contains("PUT"), "{line}");
+    assert!(line.contains('•'), "the unsaved draft is marked: {line}");
     let draft = app.active_pane().unwrap().block_draft.as_ref().unwrap();
     assert_eq!(draft.block.params["method"], "PUT");
     assert_eq!(draft.block.alias.as_deref(), Some("create2"));
@@ -292,7 +299,7 @@ async fn block_settings_open_under_the_focused_split() {
     );
     let rows = screen_rows(&mut app);
     let headers: Vec<usize> = (0..rows.len())
-        .filter(|&i| rows[i].contains("https://one.example/users"))
+        .filter(|&i| rows[i].contains("create  ·"))
         .collect();
     assert_eq!(headers.len(), 2, "both panes show the block");
     dispatch(

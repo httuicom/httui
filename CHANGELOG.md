@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Post-0.4.17 work lands here.
 
+### Changed
+
+- **TUI**: BLOCKS view draws each block in the same rounded card as DOC view: the DOC header (state dot, kind, alias, method and host or connection or cwd, and your run / history / export / settings keys, BLOCKS' `r` included), the DOC status footer (connection, path, last run's summary), and each region as a tab row over a `───` rule — the HTTP request line (`GET https://…`) under the header, then `Params · Headers · Body` and `Body · Headers · Cookies · Timing · Raw`; `Query` and `Result · Messages · Plan · Stats` for DB; `Command` and `Output · Stderr · Raw` for shell. The focused region no longer sits on a lifted panel with an accent rail: only its active tab is underlined in the accent color (the request line's URL, or the header's connection / cwd, for the first region), and the focused field inside it is underlined the same way, with no background. The last run's summary moved from the response tab row to the footer; a run in progress is named at the end of the output tab row. In short panes the request and response share the height so both tab rows stay visible, and in narrow panes (DOC cards too) the tabs close up their gaps before one is cut and the footer drops its `connected` label before shortening the path. The block tab strip above the card drops its backgrounds, and the header never glues its key hint to the host. The `region_focus_bg` palette slot is gone; a `[palette]` override of it is ignored.
+
 ## [0.4.17] - 2026-12-01
 
 ### Added

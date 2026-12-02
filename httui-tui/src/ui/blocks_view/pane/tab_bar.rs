@@ -1,12 +1,14 @@
-//! BLOCKS-view tab strip renderer. Drawn on its own row above the
-//! block header when the focused pane has more than one tab. Each tab
-//! reads `{method} {alias}{ •dirty}`; the active tab is a "chip" — a
-//! lifted background fill with internal padding — so the user can spot
-//! the focused tab at a glance without reading text styling. Inactive
-//! tabs are muted and unpadded; a `│` separator divides them so the
-//! row never reads as one long sentence.
+//! BLOCKS-view tab strip, on its own row above the block's card when
+//! the pane has more than one tab. Each tab reads `{method} {alias}{ •}`
+//! as plain text — no backgrounds, like the card: the active tab is
+//! bold (its alias in the accent color while the pane has the focus),
+//! the others muted, a `│` between them.
 
 use super::*;
+
+/// Indent that lines the first tab up with the card's text, past its
+/// border and the header's leading space.
+const LEAD: &str = "  ";
 
 /// Paint the tab strip onto `area` (single-row). No-op when the pane
 /// has only one tab — the caller is expected to gate on
@@ -26,47 +28,23 @@ pub(super) fn render_tab_bar(
     if count < 2 {
         return;
     }
-
-    // Underline the whole row in muted to give the strip a baseline —
-    // it reads as a tab bar even on a fast scan because the line has
-    // visual mass under it. Then individual cells overprint without
-    // touching that baseline.
-    let baseline_bg = crate::ui::palette::block_chrome_bg();
-    frame.render_widget(
-        Block::default().style(Style::default().bg(baseline_bg)),
-        area,
-    );
-
-    let mut spans: Vec<Span<'static>> = Vec::with_capacity(count * 6);
+    let sep = Style::default().fg(crate::ui::palette::muted());
+    let mut spans: Vec<Span<'static>> = vec![Span::raw(LEAD)];
     for idx in 0..count {
         if idx > 0 {
-            // Separator: dim vertical bar with one space of padding
-            // each side. Reads as "next tab starts here" without
-            // adding visual weight to the row.
-            spans.push(Span::styled(
-                " │ ".to_string(),
-                Style::default()
-                    .fg(crate::ui::palette::muted())
-                    .bg(baseline_bg),
-            ));
+            spans.push(Span::styled("  │  ", sep));
         }
-        spans.extend(build_tab_cell(idx, pane, pane_focused, ctx, baseline_bg));
+        spans.extend(build_tab_cell(idx, pane, pane_focused, ctx));
     }
-
-    let line = Line::from(spans);
-    frame.render_widget(Paragraph::new(line), area);
+    frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
-/// One tab cell: `{method} {alias}{ •}` text with chip-like padding +
-/// background on the active tab. The active chip uses the same
-/// `block_active_bg` palette token as the focused-region rail so the
-/// language is consistent across the editor.
+/// One tab cell: `{method} {alias}{ •}`.
 fn build_tab_cell(
     idx: usize,
     pane: &Pane,
     pane_focused: bool,
     ctx: &BlocksRenderCtx<'_>,
-    baseline_bg: ratatui::style::Color,
 ) -> Vec<Span<'static>> {
     let active = idx == pane.block_tab_active;
     let (selection, dirty) = if active {
@@ -78,73 +56,27 @@ fn build_tab_cell(
             None => (None, false),
         }
     };
-
     let (method, alias) = resolve_label(selection, ctx);
-    let mut spans = Vec::with_capacity(6);
-
-    // Chip background for the active tab; baseline for inactive.
-    let chip_bg = if active {
-        crate::ui::palette::block_active_bg()
-    } else {
-        baseline_bg
-    };
-
-    let alias_color = if active && pane_focused {
-        crate::ui::palette::accent()
-    } else if active {
-        crate::ui::palette::foreground()
-    } else {
-        crate::ui::palette::muted()
-    };
-    let alias_style = if active {
-        Style::default()
-            .fg(alias_color)
-            .bg(chip_bg)
-            .add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().fg(alias_color).bg(chip_bg)
-    };
-
-    // Leading pad — only on the active chip so inactive tabs don't
-    // bleed into the separator.
-    if active {
-        spans.push(Span::styled(" ".to_string(), Style::default().bg(chip_bg)));
-    }
-
+    let muted = Style::default().fg(crate::ui::palette::muted());
+    let bold = |color| Style::default().fg(color).add_modifier(Modifier::BOLD);
+    let mut spans = Vec::with_capacity(4);
     if !method.is_empty() {
-        let method_color = if active {
-            crate::ui::blocks::http_panel::method_color(&method)
+        let style = if active {
+            bold(crate::ui::blocks::http_panel::method_color(&method))
         } else {
-            crate::ui::palette::muted()
+            muted
         };
-        let method_style = if active {
-            Style::default()
-                .fg(method_color)
-                .bg(chip_bg)
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(method_color).bg(chip_bg)
-        };
-        spans.push(Span::styled(method.clone(), method_style));
-        spans.push(Span::styled(" ".to_string(), Style::default().bg(chip_bg)));
+        spans.push(Span::styled(format!("{method} "), style));
     }
+    let alias_style = match (active, pane_focused) {
+        (true, true) => bold(crate::ui::palette::accent()),
+        (true, false) => bold(crate::ui::palette::foreground()),
+        (false, _) => muted,
+    };
     spans.push(Span::styled(alias, alias_style));
-
     if dirty {
-        spans.push(Span::styled(
-            " •".to_string(),
-            Style::default()
-                .fg(crate::ui::palette::amber())
-                .bg(chip_bg)
-                .add_modifier(Modifier::BOLD),
-        ));
+        spans.push(Span::styled(" •", bold(crate::ui::palette::amber())));
     }
-
-    // Trailing pad — same logic as the leading pad.
-    if active {
-        spans.push(Span::styled(" ".to_string(), Style::default().bg(chip_bg)));
-    }
-
     spans
 }
 
@@ -248,7 +180,7 @@ mod tests {
                 popup_cursor_cell: &mut cell,
                 focused_pane: &mut None,
                 layout: Default::default(),
-                run_key: "r".into(),
+                hints: Default::default(),
             };
             render_tab_bar(f, area, pane, true, &ctx);
         })

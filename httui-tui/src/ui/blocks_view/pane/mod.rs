@@ -1,31 +1,30 @@
 use ratatui::{
-    layout::{Constraint, Direction, Layout, Rect},
+    layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Paragraph, Wrap},
+    widgets::{Paragraph, Wrap},
     Frame,
 };
 
 use crate::app::{BlockMeta, EditField, FileBlocks};
+use crate::buffer::block::{BlockId, BlockNode};
 use crate::pane::Pane;
+use crate::ui::blocks::tab_row::TabCell;
 
 use super::field_marks::FieldMarks;
 use super::BlocksRenderCtx;
 
 mod view;
-use view::{
-    block_node_from_pane, block_node_id, edit_cursor_row_col, load_block_node, load_view,
-    ParsedView,
-};
+use view::{block_node_id, edit_cursor_row_col, load_view, ParsedView};
 
+mod card;
+use card::{focus_style, region_chrome, running_spans};
 mod db;
 mod footer;
-mod header;
 mod http;
-mod region_tabs;
-mod run_status;
+mod kv_table;
+mod request_line;
 mod shell;
-use region_tabs::{render_region_tabs, TabCell};
 mod tab_bar;
 
 /// What a leaf paints with besides its pane: whether it has the focus
@@ -39,6 +38,36 @@ pub(super) struct Paint<'a> {
     pub lsp: &'a crate::lsp::LspHost,
 }
 
+/// What a block's region renderers read: the block as parsed (draft
+/// first) and as its card paints it, and where the focus is.
+struct BlockCtx<'a> {
+    pub parsed: &'a ParsedView,
+    /// Run state and result live here.
+    pub node: &'a BlockNode,
+    pub pane: &'a Pane,
+    /// The pane has the focus.
+    pub focused: bool,
+    pub region: usize,
+    pub visual_overlay: Option<crate::ui::VisualOverlay>,
+    pub running: Option<&'a str>,
+    /// Keys the result-tab choice and the result scroll.
+    pub key: BlockId,
+}
+
+impl BlockCtx<'_> {
+    fn region_focused(&self, region: usize) -> bool {
+        self.focused && self.region == region
+    }
+
+    /// The selected result sub-tab, shared with the DOC view.
+    fn result_tab(&self, ctx: &BlocksRenderCtx<'_>) -> crate::app::ResultPanelTab {
+        ctx.result_tabs
+            .get(&self.key)
+            .copied()
+            .unwrap_or(crate::app::ResultPanelTab::Result)
+    }
+}
+
 pub(super) fn render_leaf(
     frame: &mut Frame,
     area: Rect,
@@ -46,9 +75,7 @@ pub(super) fn render_leaf(
     paint: Paint<'_>,
     ctx: &mut BlocksRenderCtx<'_>,
 ) {
-    // No outer pane frame — the region cards (REQUEST / RESPONSE /
-    // QUERY / RESULT) carry their own borders, and focus reads off
-    // their accent colouring, so a wrapping border would just nest.
+    // No pane frame: the block's card is the frame.
     if area.width == 0 || area.height == 0 {
         return;
     }
@@ -143,12 +170,6 @@ fn render_block(
     paint: Paint<'_>,
     ctx: &mut BlocksRenderCtx<'_>,
 ) {
-    let Paint {
-        focused: pane_focused,
-        visual_overlay,
-        running,
-        lsp,
-    } = paint;
     let dirty = pane
         .block_draft
         .as_deref()
@@ -156,129 +177,79 @@ fn render_block(
     let mut parsed = load_view(ctx.vault, file, block, pane);
     let source = crate::lsp::blocks::pane_doc(ctx.vault, file, block, pane);
     if let Some((uri, doc)) = &source {
-        parsed.marks = FieldMarks::of(doc, uri, lsp);
+        parsed.marks = FieldMarks::of(doc, uri, paint.lsp);
     }
-    let footer_lines = footer::compute_footer_lines(source.as_ref(), lsp, &parsed);
-    let footer_h = footer_lines.len() as u16;
-    let multi_tab = pane.tab_count() > 1;
-    let tab_h: u16 = if multi_tab { 1 } else { 0 };
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(tab_h),
-            Constraint::Length(1),
-            Constraint::Min(1),
-            Constraint::Length(footer_h),
-        ])
-        .split(area);
-    if multi_tab {
-        tab_bar::render_tab_bar(frame, chunks[0], pane, pane_focused, ctx);
+    let usage = footer::compute_footer_lines(source.as_ref(), paint.lsp, &parsed);
+
+    let mut card_area = area;
+    if pane.tab_count() > 1 && area.height > 1 {
+        let strip = Rect { height: 1, ..area };
+        tab_bar::render_tab_bar(frame, strip, pane, paint.focused, ctx);
+        card_area = Rect {
+            y: area.y + 1,
+            height: area.height - 1,
+            ..area
+        };
     }
-    if pane_focused {
-        *ctx.focused_pane = Some(crate::ui::blocks_view::FocusedPane::Blocks { header: chunks[1] });
+    let node = view::card_node(ctx.vault, file, block, pane);
+    let inner = crate::ui::blocks::card_frame(frame, card_area, &node.state, paint.focused);
+    if inner.width == 0 || inner.height == 0 {
+        return;
+    }
+    let is_http = block.block_type == "http";
+    let rows = card::card_rows(inner, is_http, usage.len() as u16);
+    if paint.focused {
+        *ctx.focused_pane = Some(crate::ui::blocks_view::FocusedPane::Blocks {
+            header: rows.header,
+        });
     }
     let region = pane.block_region;
-    header::render_header(
-        frame,
-        chunks[1],
-        block,
-        &parsed,
+    // The request line shows an HTTP block's focused first region; the
+    // others name it in the header.
+    let header = crate::ui::blocks::HeaderState {
+        target_focused: paint.focused && region == 0 && !is_http,
         dirty,
-        running,
-        ctx,
-        pane,
-        pane_focused,
-        region,
-        visual_overlay,
+    };
+    crate::ui::blocks::render_header_bar(
+        frame,
+        rows.header,
+        &node,
+        ctx.connection_names,
+        &ctx.hints,
+        header,
     );
-
+    if let Some(footer) = rows.footer {
+        crate::ui::blocks::render_footer_bar(
+            frame,
+            footer,
+            &node,
+            ctx.connection_names,
+            &ctx.hints,
+        );
+    }
+    let b = BlockCtx {
+        parsed: &parsed,
+        node: &node,
+        pane,
+        focused: paint.focused,
+        region,
+        visual_overlay: paint.visual_overlay,
+        running: paint.running,
+        key: block_node_id(file, block),
+    };
+    if let Some(line) = rows.line {
+        request_line::render_request_line(frame, line, &b, ctx);
+    }
     if block.block_type == "http" {
-        http::render_http_regions(
-            frame,
-            chunks[2],
-            region,
-            &parsed,
-            pane,
-            pane_focused,
-            visual_overlay,
-            running,
-            file,
-            block,
-            ctx,
-        );
+        http::render_http_regions(frame, rows.body, &b, ctx);
     } else if block.block_type == "shell" {
-        shell::render_shell_regions(
-            frame,
-            chunks[2],
-            region,
-            &parsed,
-            pane,
-            pane_focused,
-            visual_overlay,
-            file,
-            block,
-            ctx,
-        );
+        shell::render_shell_regions(frame, rows.body, &b, ctx);
     } else if block.block_type.starts_with("db") {
-        db::render_db_regions(
-            frame,
-            chunks[2],
-            region,
-            &parsed,
-            &block.block_type,
-            pane,
-            pane_focused,
-            visual_overlay,
-            file,
-            block,
-            ctx,
-        );
+        db::render_db_regions(frame, rows.body, &b, ctx);
     } else {
-        render_fallback(frame, chunks[2], &parsed.raw);
+        render_fallback(frame, card::inset(rows.body, 0), &parsed.raw);
     }
-
-    if footer_h > 0 {
-        footer::render_block_usage_footer(frame, chunks[3], &footer_lines);
-    }
-}
-
-/// IDE-style region frame. The focused region gets an accent left-rail
-/// (`▎`) plus a lifted panel background; unfocused regions stay flat on
-/// the canvas (the dim label + dim content carry the de-emphasis). No
-/// box border. Returns the content rect, left-padded past the rail so
-/// content aligns whether or not the region is focused.
-fn region_frame(frame: &mut Frame, area: Rect, focused: bool) -> Rect {
-    if area.width == 0 || area.height == 0 {
-        return area;
-    }
-    if focused {
-        let bg = crate::ui::palette::region_focus_bg();
-        frame.render_widget(Block::default().style(Style::default().bg(bg)), area);
-        let bar_style = Style::default().fg(crate::ui::palette::accent()).bg(bg);
-        let buf = frame.buffer_mut();
-        for y in area.y..area.y.saturating_add(area.height) {
-            if let Some(cell) = buf.cell_mut((area.x, y)) {
-                cell.set_symbol("▎");
-                cell.set_style(bar_style);
-            }
-        }
-    }
-    Rect {
-        x: area.x.saturating_add(2),
-        y: area.y,
-        width: area.width.saturating_sub(2),
-        height: area.height,
-    }
-}
-
-fn field_style(focused: bool) -> Style {
-    if focused {
-        Style::default()
-            .fg(crate::ui::palette::foreground())
-            .add_modifier(Modifier::UNDERLINED)
-    } else {
-        Style::default()
-    }
+    footer::render_block_usage_footer(frame, card::inset(rows.usage, 0), &usage);
 }
 
 /// Publish `cell` (the focused field's first cell) for popups about that

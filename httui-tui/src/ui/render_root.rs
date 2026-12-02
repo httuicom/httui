@@ -177,7 +177,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     let workspace_snap = app.blocks_workspace.clone();
     let running_snap = crate::ui::running_chip_label(app);
     let region_layout = crate::ui::blocks_view::RegionLayout::from_config(&app.config.blocks);
-    let run_key = crate::ui::blocks_hints::run_key(app);
+    let blocks_hints = crate::ui::blocks::CardHints::for_blocks(app);
     let tree_key = crate::ui::blocks_hints::bound_key(app, "tree_toggle");
     let card_hints = crate::ui::blocks::CardHints::for_app(app);
     let lsp = &app.lsp;
@@ -211,7 +211,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
                     popup_cursor_cell: &mut popup_cursor_cell,
                     focused_pane: &mut focused_pane,
                     layout: region_layout,
-                    run_key,
+                    hints: blocks_hints,
                 },
                 lsp,
                 card_hints,

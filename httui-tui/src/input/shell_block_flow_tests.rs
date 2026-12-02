@@ -454,7 +454,7 @@ async fn the_run_confirm_opens_by_the_block_in_the_focused_split() {
     let (y, _) = confirm_at(&mut app);
     let header = rows
         .iter()
-        .position(|r| r.contains("hi") && r.contains("SH") && r.contains("▶ Run"))
+        .position(|r| r.contains("hi") && r.contains("SH") && r.contains("r run"))
         .unwrap_or_else(|| panic!("no header:\n{}", rows.join("\n")));
     assert_eq!(y, header + 1, "{}", rows.join("\n"));
 }
