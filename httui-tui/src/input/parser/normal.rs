@@ -17,12 +17,13 @@ use crate::vim::state::VimState;
 /// Translate one key in Normal mode to an [`Action`]. Mutates the
 /// parser state to handle multi-key prefixes (counts, `gg`, operators).
 pub fn parse_normal(state: &mut VimState, key: KeyEvent) -> Action {
-    if key.code != KeyCode::Esc {
-        if let Some(action) = normal_ext::pre(state, key) {
-            return action;
-        }
-    }
-    let action = parse_core(state, key);
+    let early = (key.code != KeyCode::Esc)
+        .then(|| normal_ext::pre(state, key))
+        .flatten();
+    let action = match early {
+        Some(action) => action,
+        None => parse_core(state, key),
+    };
     normal_ext::finish(state, action)
 }
 

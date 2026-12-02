@@ -14,13 +14,14 @@ use crate::vim::mode::Mode;
 pub fn render_status_bar(frame: &mut Frame, area: Rect, app: &App) {
     // Priority: command-line prompt > tree prompt > search prompt > status > info.
     if app.vim.mode == Mode::CommandLine {
-        let buf = app
-            .modal
-            .as_ref()
-            .and_then(|m| m.as_prompt())
-            .map(|(_, le)| le.as_str().to_string())
-            .unwrap_or_default();
-        let line = Line::from(vec![Span::raw(format!(":{buf}"))]);
+        let (label, buf) = match app.modal.as_ref().and_then(|m| m.as_prompt()) {
+            Some((crate::modal::PromptKind::Surround(ask), le)) => {
+                (format!("{}: ", ask.label()), le.as_str().to_string())
+            }
+            Some((_, le)) => (":".to_string(), le.as_str().to_string()),
+            None => (":".to_string(), String::new()),
+        };
+        let line = Line::from(vec![Span::raw(format!("{label}{buf}"))]);
         frame.render_widget(Paragraph::new(line), area);
         return;
     }

@@ -11,6 +11,7 @@ pub mod modals;
 pub mod normal;
 mod normal_args;
 mod normal_ext;
+mod surround;
 pub mod visual;
 mod visual_ext;
 

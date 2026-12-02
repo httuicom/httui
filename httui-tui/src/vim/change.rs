@@ -59,6 +59,8 @@ pub enum ChangeRecord {
         region: Region,
         typed: String,
     },
+    /// `ys` / `ds` / `cs`.
+    Surround(crate::vim::surround::Redo),
 }
 
 impl ChangeRecord {
@@ -87,6 +89,7 @@ impl ChangeRecord {
                 typed,
             },
             Self::Edit(cmd, _) => Self::Edit(cmd, n),
+            Self::Surround(redo) => Self::Surround(redo.with_count(n)),
             // `R` text and visual changes replay as recorded; a count
             // does not scale them.
             other @ (Self::Replace(_) | Self::VisualOperator(..) | Self::ChangeVisual { .. }) => {

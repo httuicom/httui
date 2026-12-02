@@ -16,6 +16,9 @@ use crate::vim::state::VimState;
 
 /// Keys resolving a state this module owns, before the core grammar.
 pub(crate) fn pre(state: &mut VimState, key: KeyEvent) -> Option<Action> {
+    if let Some(action) = super::surround::pre(state, key) {
+        return Some(action);
+    }
     let code = key.code;
     if state.edit.pending_replace {
         state.edit.pending_replace = false;
@@ -197,9 +200,10 @@ pub(crate) fn command(state: &mut VimState, key: KeyEvent, count: usize) -> Acti
     }
 }
 
-/// Turn the operator action a pending case / shift transform produced
-/// into its edit; drop the transform when the grammar cancelled.
+/// Turn the operator action a pending surround / case / shift command
+/// produced into its edit; drop the command when the grammar cancelled.
 pub(crate) fn finish(state: &mut VimState, action: Action) -> Action {
+    let action = super::surround::finish(state, action);
     let Some(t) = state.edit.pending_transform else {
         return action;
     };

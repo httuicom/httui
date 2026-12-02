@@ -22,6 +22,9 @@ pub struct Range {
     pub end: usize,
     pub linewise: bool,
     pub del_start: usize,
+    /// First and last line of a linewise range: its offsets can't tell
+    /// whether a trailing empty line is in it.
+    pub lines: Option<(usize, usize)>,
 }
 
 impl Range {
@@ -31,6 +34,7 @@ impl Range {
             end,
             linewise: false,
             del_start: start,
+            lines: None,
         }
     }
 }
@@ -105,6 +109,7 @@ pub fn lines_range(rope: &Rope, first: usize, last: usize) -> Range {
             end,
             linewise: true,
             del_start: start,
+            lines: Some((first, last)),
         };
     }
     Range {
@@ -112,6 +117,7 @@ pub fn lines_range(rope: &Rope, first: usize, last: usize) -> Range {
         end: total,
         linewise: true,
         del_start: if first > 0 { start - 1 } else { start },
+        lines: Some((first, last)),
     }
 }
 

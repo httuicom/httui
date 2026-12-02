@@ -268,10 +268,14 @@ pub(crate) fn apply_misc(app: &mut App, action: Action, recording: bool) {
             app.vim.enter_normal();
         }
         Action::CmdlineExecute => {
-            let buf = match app.modal.as_mut().and_then(|m| m.as_prompt_mut()) {
-                Some((_, le)) => le.take(),
-                None => String::new(),
+            let (kind, buf) = match app.modal.as_mut().and_then(|m| m.as_prompt_mut()) {
+                Some((kind, le)) => (Some(kind), le.take()),
+                None => (None, String::new()),
             };
+            if let Some(crate::modal::PromptKind::Surround(_)) = kind {
+                super::surround::answered(app, buf);
+                return;
+            }
             app.modal = None;
             app.vim.enter_normal();
             if !buf.trim().is_empty() {

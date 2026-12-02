@@ -41,7 +41,8 @@ fn lines_range_reaches_back_over_the_break_for_the_last_lines() {
             start: 0,
             end: 2,
             linewise: true,
-            del_start: 0
+            del_start: 0,
+            lines: Some((0, 0)),
         }
     );
     let last = lines_range(&r, 1, 2);

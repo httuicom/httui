@@ -25,6 +25,7 @@ pub mod search;
 pub mod source_pos;
 pub mod state;
 pub mod substitute;
+pub mod surround;
 pub mod textobject;
 pub(crate) mod textobject_ext;
 pub mod undo;

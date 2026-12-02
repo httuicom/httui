@@ -94,13 +94,20 @@ fn capital_verbs_work_on_lines() {
         ('X', Operator::Delete),
         ('Y', Operator::Yank),
         ('C', Operator::Change),
-        ('S', Operator::Change),
         ('R', Operator::Change),
     ] {
         let (a, s) = run(Mode::Visual, &c.to_string());
         assert_eq!(a, Action::VisualOperator(op), "{c}");
         assert_eq!(s.mode, Mode::VisualLine, "{c}");
     }
+}
+
+#[test]
+fn capital_s_surrounds_the_selection_with_its_count() {
+    let surround = |n| Action::Edit(EditCmd::Surround(SurroundCmd::Visual), n);
+    assert_eq!(run(Mode::Visual, "S").0, surround(1));
+    let (a, s) = run(Mode::VisualLine, "2S");
+    assert_eq!((a, s.mode), (surround(2), Mode::VisualLine));
 }
 
 #[test]

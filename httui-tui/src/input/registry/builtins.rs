@@ -200,6 +200,24 @@ static BUILTINS: &[Builtin] = &[
         &[">", "<"],
     ),
     vim(
+        "Surround",
+        "Add around a motion or text object / the line, delete, change. ( [ { < add inner \
+         spaces, ) ] } > don't; b brackets, q quotes, t tag, f function call, ? asks for \
+         both parts, any other char is used as is. A count repeats the added parts or picks \
+         the n-th surrounding outwards",
+        &[
+            "y s{motion}{char}",
+            "y s s{char}",
+            "d s{char}",
+            "c s{old}{new}",
+        ],
+    ),
+    vim(
+        "Surround selection",
+        "In visual mode: add a surrounding around the selection",
+        &["S{char}"],
+    ),
+    vim(
         "Increment",
         "Add / subtract the count to the number at or after the cursor",
         &["ctrl+a", "ctrl+x"],

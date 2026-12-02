@@ -16,6 +16,10 @@ pub(crate) fn apply_edit(app: &mut App, cmd: EditCmd, count: usize, recording: b
         enter_replace(app);
         return;
     }
+    if let EditCmd::Surround(step) = cmd {
+        super::surround::apply(app, step, count, recording);
+        return;
+    }
     let visual = match app.vim.mode {
         Mode::Visual | Mode::VisualLine => app
             .vim
@@ -88,7 +92,7 @@ fn plan(
             Some((incr::plan(doc, delta)?, record(cmd, count)))
         }
         EditCmd::Transform(t, target) => transform(doc, t, target, count, visual),
-        EditCmd::EnterReplace => None,
+        EditCmd::EnterReplace | EditCmd::Surround(_) => None,
     }
 }
 

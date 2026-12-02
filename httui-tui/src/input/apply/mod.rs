@@ -59,6 +59,8 @@ pub mod standard_delete;
 pub mod standard_sel;
 /// Standard-mode undo-group snapshot policy.
 pub mod standard_undo;
+/// `ys` / `ds` / `cs` / visual `S`.
+pub mod surround;
 pub mod tree_nav;
 pub mod typing;
 /// Vault picker + sub-modals (create / clone / open / missing).

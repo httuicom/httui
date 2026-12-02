@@ -7,7 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Post-0.4.17 work lands here.
+### Added
+
+- **TUI**: vim surround, behaving like mini.surround mapped to `ys` / `ds` / `cs`. `ys{motion}{char}` adds a surrounding around a motion or text object, `yss{char}` around the line (past its indent and trailing blanks), `ds{char}` deletes one, `cs{old}{new}` replaces it, and visual `S{char}` adds one around the selection, charwise or linewise. `(` `[` `{` `<` add their brackets with an inner space and, when deleting or replacing, take the whitespace inside along; `)` `]` `}` `>` don't. `b` is any bracket pair, `q` any quote, `t` a tag and `f` a function call (both ask for the name at a prompt when added), `?` asks for both parts, and any other char surrounds as itself. `ds` / `cs` act on the narrowest surrounding around the cursor, else the next one, looking at the line first and then 20 lines around it; a count picks the n-th one outwards, and a count before `ys` / `S` repeats the added parts. Each is one undo step and `.` repeats an add, delete or replace like neovim does. Works in notes, block bodies and BLOCKS fields.
 
 ## [0.4.17] - 2026-12-01
 

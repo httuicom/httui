@@ -135,11 +135,17 @@ pub fn apply_text_object(
     doc: &mut Document,
     reg: &mut Register,
 ) -> OpOutcome {
+    let span = text_object_span(textobj, count, doc);
+    apply_span(op, span, true, doc, reg)
+}
+
+/// What a text object covers from the cursor, as the operators see it.
+pub(crate) fn text_object_span(textobj: TextObject, count: usize, doc: &mut Document) -> Span {
     let Some((seg, start, end)) = counted_range(textobj, count, doc) else {
         if matches!(textobj, TextObject::Word { .. }) && on_empty_line(doc) {
-            return apply_span(op, Span::Empty, false, doc, reg);
+            return Span::Empty;
         }
-        return OpOutcome::failed();
+        return Span::Failed;
     };
     let range = match doc.segments().get(seg) {
         Some(Segment::Prose(rope)) if textobject::is_linewise(textobj) && end > start => {
@@ -147,7 +153,7 @@ pub fn apply_text_object(
         }
         _ => Range::chars(start, end),
     };
-    let span = if end <= start {
+    if end <= start {
         Span::Empty
     } else {
         Span::Text {
@@ -156,8 +162,7 @@ pub fn apply_text_object(
             origin: start,
             undo: start,
         }
-    };
-    apply_span(op, span, true, doc, reg)
+    }
 }
 
 fn counted_range(
