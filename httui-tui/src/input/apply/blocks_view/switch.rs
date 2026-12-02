@@ -2,9 +2,7 @@
 //! BLOCKS (the block's cards). Every switch acts on the focused pane
 //! only; the sidebar follows focus (`App::sync_sidebar_mode`).
 
-use crate::app::{
-    App, AppView, BlockRef, BlocksUnsavedPromptFocus, BlocksUnsavedPromptState, StatusKind,
-};
+use crate::app::{App, AppView, BlockRef, BlocksUnsavedPromptState, StatusKind};
 use crate::buffer::{Cursor, Segment};
 use crate::modal::Modal;
 use crate::pane::{Pane, SplitDir};
@@ -22,14 +20,14 @@ pub(super) fn request_toggle_view(app: &mut App) {
         Some(path) => {
             app.modal = Some(Modal::BlocksUnsavedPrompt(BlocksUnsavedPromptState {
                 dirty: vec![path],
-                focus: BlocksUnsavedPromptFocus::default(),
+                ..Default::default()
             }));
         }
         None => toggle_view(app),
     }
 }
 
-pub(super) fn toggle_view(app: &mut App) {
+pub(crate) fn toggle_view(app: &mut App) {
     match app.view() {
         AppView::Doc => enter_blocks(app),
         AppView::Blocks => exit_blocks(app),
@@ -55,9 +53,10 @@ fn exit_blocks(app: &mut App) {
     }
 }
 
-/// Drop the focused pane's unsaved block edit (the toggle prompt's
-/// Discard); other panes keep theirs.
-pub(super) fn discard_focused_draft(app: &mut App) {
+/// Drop the focused pane's unsaved block edit (the unsaved prompt's
+/// Discard before a view toggle or a pane close); other panes keep
+/// theirs.
+pub(crate) fn discard_focused_draft(app: &mut App) {
     if let Some(pane) = app.active_pane_mut() {
         pane.block_draft = None;
         pane.block_edit = None;

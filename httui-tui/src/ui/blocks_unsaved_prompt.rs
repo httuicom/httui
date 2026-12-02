@@ -1,6 +1,7 @@
 //! "You have unsaved blocks" guard modal painted when the user tries
-//! to leave BLOCKS view (`Alt+M`) while any pane carries a draft.
-//! Tiny widget: title, file list, three labelled chip buttons.
+//! to leave BLOCKS view (`Alt+M`), close a pane or a tab, or quit while
+//! a pane that would go carries a draft. Tiny widget: title, file list,
+//! three labelled chip buttons.
 
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
@@ -36,7 +37,7 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &BlocksUnsavedPromptS
     let heading = Line::from(vec![
         Span::raw(" "),
         Span::styled(
-            "Save changes before switching view?",
+            state.then.question(),
             Style::default()
                 .fg(crate::ui::palette::foreground())
                 .add_modifier(Modifier::BOLD),

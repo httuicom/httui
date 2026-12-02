@@ -94,7 +94,7 @@ async fn help_settings_picker_form_and_detail_share_the_frame() {
                 entries: vec![TabPickerEntry {
                     idx: 0,
                     label: "n.md".into(),
-                    dirty: false,
+                    mark: crate::app::TabMark::Clean,
                 }],
                 selected: 0,
             }),
@@ -129,12 +129,12 @@ async fn lists_in_modals_select_with_the_sidebar_highlight() {
             TabPickerEntry {
                 idx: 0,
                 label: "alpha.md".into(),
-                dirty: false,
+                mark: crate::app::TabMark::Clean,
             },
             TabPickerEntry {
                 idx: 1,
                 label: "beta.md".into(),
-                dirty: false,
+                mark: crate::app::TabMark::Clean,
             },
         ],
         selected: 1,

@@ -5,7 +5,6 @@ use crate::app::{App, AppView, BlockIndex, BlockMeta, BlockRef, BlocksWorkspace}
 use crate::buffer::{Cursor, Document};
 use crate::config::Config;
 use crate::pane::{Pane, PaneNode, SplitDir, TabState};
-use crate::pane_tabs::BlockTab;
 use crate::vault::ResolvedVault;
 use httui_core::db::init_db;
 use httui_core::vault_config::BlockKey;
@@ -22,7 +21,7 @@ async fn app_in(vault: &std::path::Path) -> (App, TempDir) {
     (App::new(Config::default(), resolved, pool), data)
 }
 
-async fn app_with_blocks(body: &str) -> (App, TempDir, TempDir) {
+pub(super) async fn app_with_blocks(body: &str) -> (App, TempDir, TempDir) {
     let vault = TempDir::new().unwrap();
     std::fs::write(vault.path().join("api.md"), body).unwrap();
     let (app, data) = app_in(vault.path()).await;
@@ -30,7 +29,7 @@ async fn app_with_blocks(body: &str) -> (App, TempDir, TempDir) {
 }
 
 /// Fresh App over the same vault with `snap` restored.
-async fn reopen(app: &App, snap: &VaultSession) -> (App, TempDir) {
+pub(super) async fn reopen(app: &App, snap: &VaultSession) -> (App, TempDir) {
     let (mut app2, data) = app_in(&app.vault_path).await;
     restore(&mut app2, snap);
     (app2, data)
@@ -41,7 +40,7 @@ fn enter_blocks(app: &mut App) {
     app.blocks_workspace = Some(BlocksWorkspace::new(BlockIndex::build(&app.vault_path)));
 }
 
-fn active_pane(app: &App) -> &Pane {
+pub(super) fn active_pane(app: &App) -> &Pane {
     app.tabs.tabs[app.tabs.active].active_leaf()
 }
 
@@ -233,42 +232,39 @@ async fn sidebar_tree_expansion_round_trips() {
     assert!(names.contains(&"inner.md"), "rows: {names:?}");
 }
 
+pub(super) const TWO_BLOCKS: &str = "# api\n\n\
+    ```http alias=ping\nGET https://x.com\n```\n\n\
+    ```http alias=save\nPOST https://x.com\n```\n";
+
 #[tokio::test(flavor = "multi_thread")]
-async fn multi_tab_strip_round_trips() {
-    let body = "# api\n\n\
-        ```http alias=ping\nGET https://x.com\n```\n\n\
-        ```http alias=save\nPOST https://x.com\n```\n";
-    let (mut app, _d, _v) = app_with_blocks(body).await;
+async fn block_tabs_round_trip_as_tabs() {
+    let (mut app, _d, _v) = app_with_blocks(TWO_BLOCKS).await;
     enter_blocks(&mut app);
-    {
-        let pane = active_pane_mut(&mut app);
-        pane.block_selected = Some(BlockRef {
-            file_idx: 0,
-            block_idx: 0,
-        });
-        pane.push_block_tab(BlockTab {
-            block_selected: Some(BlockRef {
-                file_idx: 0,
-                block_idx: 1,
-            }),
-            block_region: 3,
-            ..BlockTab::empty()
-        });
-    }
+    active_pane_mut(&mut app).block_selected = Some(BlockRef {
+        file_idx: 0,
+        block_idx: 0,
+    });
+    app.tabs.open_block_tab(Some(BlockRef {
+        file_idx: 0,
+        block_idx: 1,
+    }));
+    active_pane_mut(&mut app).block_region = 3;
     let snap = capture(&app);
+    assert_eq!(snap.tabs.len(), 2);
+    assert!(snap
+        .tabs
+        .iter()
+        .all(|t| matches!(&t.root, PaneSnapshot::Leaf(l) if l.slots.len() == 1)));
 
     let (app2, _d2) = reopen(&app, &snap).await;
+    assert_eq!(app2.tabs.len(), 2);
+    assert_eq!(app2.tabs.active, 1);
     let pane = active_pane(&app2);
-    assert_eq!(pane.tab_count(), 2);
-    assert_eq!(pane.block_tab_active, 1);
+    assert_eq!(pane.view, AppView::Blocks);
     assert_eq!(pane.block_selected.map(|b| b.block_idx), Some(1));
     assert_eq!(pane.block_region, 3);
-    let inactive = pane.inactive_tab(0).expect("inactive slot 0");
-    assert_eq!(inactive.block_selected.map(|b| b.block_idx), Some(0));
-    assert!(
-        inactive.document.is_some(),
-        "inactive slot reopens its document"
-    );
+    let first = app2.tabs.tabs[0].active_leaf();
+    assert_eq!(first.block_selected.map(|b| b.block_idx), Some(0));
 }
 
 #[tokio::test(flavor = "multi_thread")]

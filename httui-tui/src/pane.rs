@@ -20,17 +20,17 @@ pub struct Pane {
     pub viewport_left: u16,
     /// Height of the editor area allocated to this pane on the most
     /// recent frame. Updated by the renderer; read by motion code that
-    /// needs page-relative scroll amounts (e.g. `Ctrl+D`). Shared
-    /// across BLOCKS tabs — the renderer overwrites it every frame.
+    /// needs page-relative scroll amounts (e.g. `Ctrl+D`).
     pub viewport_height: u16,
     /// Width of the editor area on the most recent frame. Updated by
     /// the renderer like `viewport_height`; read by the horizontal
     /// cursor-follow, which runs in the update path before render and
     /// would otherwise have to guess the pane width.
     pub viewport_width: u16,
-    /// Currently-rendered block in BLOCKS view (`AppView::Blocks`).
-    /// Ignored when the app is in DOC view; survives the round-trip so
-    /// re-entering BLOCKS restores the per-pane selection.
+    /// The one block this pane shows in BLOCKS view. Ignored in DOC
+    /// view; survives the round-trip so re-entering BLOCKS restores
+    /// the per-pane selection. Opening another block into the pane
+    /// replaces it; a block opened "in a new tab" gets a tab of its own.
     pub block_selected: Option<BlockRef>,
     /// Focused region inside the displayed block (0-based; clamped to
     /// the block kind's region count by the applier).
@@ -61,26 +61,11 @@ pub struct Pane {
     /// Boxed for the same reason as `block_edit` — `ParsedBlock` carries
     /// a `serde_json::Value` whose worst case is non-trivial.
     pub block_draft: Option<Box<BlockDraft>>,
-    /// BLOCKS-view tab strip. Always non-empty — `block_tabs[block_tab_active]`
-    /// is the canonical home of the active tab's snapshot; the eight
-    /// fields above (document/document_path/viewport_top + the six
-    /// `block_*`) MIRROR that slot so the 200+ existing call sites that
-    /// read/write the pane directly keep working unchanged. Swapping tabs
-    /// commits the current pane state into the active slot, then restores
-    /// the target slot into the pane. DOC view ignores this strip.
-    pub block_tabs: Vec<BlockTab>,
-    pub block_tab_active: usize,
     /// How this pane renders and takes keys: the document (DOC) or the
     /// selected block's cards (BLOCKS). Per pane, so a note and one of
     /// its blocks can sit side by side.
     pub view: crate::app::AppView,
 }
-
-// `BlockTab` + the BLOCKS-view tab-strip helpers (`swap_to_tab`,
-// `push_blank_tab`, `close_active_tab`, …) live in `pane_tabs.rs` so
-// this module stays focused on the binary pane tree + per-tab pane
-// state.
-pub use crate::pane_tabs::BlockTab;
 
 impl Pane {
     pub fn empty() -> Self {
@@ -98,8 +83,6 @@ impl Pane {
             block_req_tab: 0,
             block_edit: None,
             block_draft: None,
-            block_tabs: vec![BlockTab::empty()],
-            block_tab_active: 0,
             view: crate::app::AppView::Doc,
         }
     }
@@ -119,10 +102,6 @@ impl Pane {
             block_req_tab: 0,
             block_edit: None,
             block_draft: None,
-            // The mirror IS the active tab's truth; the inactive slot
-            // starts empty and only gets populated on the first swap.
-            block_tabs: vec![BlockTab::empty()],
-            block_tab_active: 0,
             view: crate::app::AppView::Doc,
         }
     }
@@ -201,11 +180,6 @@ impl Pane {
             block_req_tab: self.block_req_tab,
             block_edit: None,
             block_draft: None,
-            // Splits start with a single empty inactive slot — the
-            // mirror carries the active tab's state. The new pane gets
-            // its own tab strip, independent from the source's.
-            block_tabs: vec![BlockTab::empty()],
-            block_tab_active: 0,
             view: self.view,
         }
     }

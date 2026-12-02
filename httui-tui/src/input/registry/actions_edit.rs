@@ -14,7 +14,7 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry::new(
         "tab_next",
         "Next tab",
-        "Next editor tab; on a block, its next result tab. A count jumps to tab N",
+        "Next tab, note or block; on a block result, its next result tab. A count jumps to tab N",
         C::Panes,
         E,
         A::TabNext,
@@ -25,7 +25,7 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry::new(
         "tab_prev",
         "Previous tab",
-        "Previous editor tab; on a block, its previous result tab",
+        "Previous tab, note or block; on a block result, its previous result tab",
         C::Panes,
         E,
         A::TabPrev,
@@ -63,6 +63,28 @@ pub(super) static ENTRIES: &[Entry] = &[
     )
     .std(&["alt+t"])
     .vim(&["g b", "alt+t"])
+    .global(),
+    Entry::new(
+        "tab_close",
+        "Close tab",
+        "Close the active tab, note or block, with every pane in it",
+        C::Panes,
+        E,
+        A::TabClose,
+    )
+    .both(&["ctrl+q"])
+    .global(),
+    // Keeps its id from when block tabs lived inside the BLOCKS pane,
+    // so configs that rebound it carry over.
+    Entry::new(
+        "blocks_tab_new",
+        "New block tab",
+        "Open a new tab on an empty BLOCKS pane; pick its block in the sidebar",
+        C::Panes,
+        E,
+        A::NewBlockTab,
+    )
+    .both(&["ctrl+t"])
     .global(),
     Entry::new(
         "split_vertical",

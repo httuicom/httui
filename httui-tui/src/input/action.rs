@@ -451,26 +451,16 @@ pub enum Action {
     /// `Cancel` button (or Esc): close the modal, stay in BLOCKS.
     BlocksUnsavedPromptCancel,
     /// Variant of [`Action::TreeActivate`] bound to `Ctrl+Enter` on a
-    /// block row in the sidebar (BLOCKS view): instead of replacing the
-    /// focused pane's active tab, open the picked block as a NEW tab
-    /// in the focused pane. Falls back to `TreeActivate` semantics for
-    /// non-block rows.
+    /// block row in the sidebar (BLOCKS view): open the picked block in
+    /// a new tab instead of the focused pane. Falls back to
+    /// `TreeActivate` semantics for non-block rows.
     TreeActivateNewTab,
-    /// Open a new empty BLOCKS-view tab inside the focused pane (`Ctrl+T`).
-    /// The greeter mode kicks in until the user picks a block in the
-    /// sidebar (Enter replaces the active tab in place).
-    BlocksTabNew,
-    /// Close the active BLOCKS-view tab inside the focused pane. When
-    /// the closed tab was the last one in the pane, the pane itself is
-    /// collapsed via the same path as `Ctrl+W q`. Standard `Ctrl+W` in
-    /// BLOCKS view; vim `:bd` / `Ctrl+Q` cover the same semantic.
-    BlocksTabClose,
-    // Tab cycling for the BLOCKS-view strip is routed via the existing
-    // `Action::TabNext` / `Action::TabPrev` (contextual handler in
-    // `tree_nav` forwards to `tab_cycle` when the pane has >1 tab),
-    // so no dedicated `BlocksTabNext` / `BlocksTabPrev` variants live
-    // here — both `gt`/`gT` and `Ctrl+PgDn`/`Ctrl+PgUp` re-use the
-    // unified action.
+    /// Open a new tab on an empty BLOCKS pane (`Ctrl+T`), from either
+    /// view; a block picked in the sidebar fills it.
+    NewBlockTab,
+    /// Close the active tab, every pane in it (`Ctrl+Q`). Unsaved block
+    /// drafts ask first; a note with unsaved edits refuses, like `:q`.
+    TabClose,
     /// `K` (vim NORMAL) / `Alt+K` (standard): hover for the cursor —
     /// the language server's in DOC view, the `{{ref}}` preview of the
     /// field being edited in BLOCKS view.

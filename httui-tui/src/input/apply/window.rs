@@ -5,7 +5,7 @@
 //! `vim/dispatch.rs` (tui-v2 vertical 1, fase 1 p5a) with no logic
 //! change.
 
-use crate::app::{App, StatusKind};
+use crate::app::App;
 use crate::input::action::Action;
 use crate::input::types::WindowCmd;
 use crate::pane::{FocusDir, SplitDir};
@@ -96,29 +96,6 @@ pub(crate) fn focus_dir(app: &mut App, dir: FocusDir) {
 /// Close the focused pane. When it's the only pane in the active tab,
 /// closes the tab; when there are no tabs left, quits.
 pub(crate) fn close_focused_pane(app: &mut App) {
-    let leaf_count = app.active_tab().map(|t| t.leaf_count()).unwrap_or(0);
-    if leaf_count > 1 {
-        if app.document().is_some_and(|d| d.is_dirty()) {
-            app.set_status(
-                StatusKind::Error,
-                "no write since last change (add ! to override)",
-            );
-            return;
-        }
-        if let Some(tab) = app.active_tab_mut() {
-            tab.close_focused();
-        }
-        app.refresh_viewport_for_cursor();
-        return;
-    }
-    match app.close_tab(false) {
-        Ok(msg) => app.set_status(StatusKind::Info, msg),
-        Err(msg) => {
-            app.set_status(StatusKind::Error, msg);
-            return;
-        }
-    }
-    if app.tabs.is_empty() {
-        app.should_quit = true;
-    }
+    let outcome = crate::input::apply::tabs::close_focused(app, false, false);
+    crate::input::apply::tabs::report(app, outcome);
 }

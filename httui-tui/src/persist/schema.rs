@@ -84,8 +84,10 @@ pub struct SplitSnapshot {
     pub second: Box<PaneSnapshot>,
 }
 
-/// A pane leaf. `slots` is the BLOCKS-view tab strip, left to right;
-/// DOC view renders the active slot. Never empty once captured.
+/// A pane leaf: one slot holding the pane's state. Sessions written
+/// before the single tab bar may hold several — the pane's old strip of
+/// BLOCKS tabs, `active_slot` the one shown — and restore opens each
+/// extra one as its own tab.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct LeafSnapshot {
     #[serde(default)]

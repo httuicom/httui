@@ -1,4 +1,6 @@
-use crate::app::{App, AppView, BlockDraft, EditField, EditSubMode, RegionEdit, StatusKind};
+use crate::app::{
+    App, AppView, BlockDraft, EditField, EditSubMode, RegionEdit, StatusKind, UnsavedThen,
+};
 use crate::config::EditorMode;
 use crate::input::action::Action;
 use crate::modal::Modal;
@@ -20,7 +22,7 @@ pub(crate) use self::keys::*;
 pub(crate) use self::nav::*;
 pub(crate) use self::new_block::*;
 pub(crate) use self::rows::*;
-pub(crate) use self::switch::open_other_view;
+pub(crate) use self::switch::{discard_focused_draft, open_other_view, toggle_view};
 pub(crate) use self::tree::*;
 
 pub(crate) fn apply_blocks_view(app: &mut App, action: Action) {
@@ -80,89 +82,28 @@ pub(crate) fn apply_blocks_view(app: &mut App, action: Action) {
             tree_open_in_split(app, crate::pane::SplitDir::Horizontal);
         }
         Action::BlocksUnsavedPromptSave => {
-            close_unsaved_prompt(app);
-            save_draft(app);
-            switch::toggle_view(app);
+            let then = close_unsaved_prompt(app);
+            crate::input::apply::tabs::save_then(app, then);
         }
         Action::BlocksUnsavedPromptDiscard => {
-            close_unsaved_prompt(app);
-            switch::discard_focused_draft(app);
-            switch::toggle_view(app);
+            let then = close_unsaved_prompt(app);
+            crate::input::apply::tabs::discard_then(app, then);
         }
         Action::BlocksUnsavedPromptCancel => {
             close_unsaved_prompt(app);
         }
-        Action::BlocksTabNew => tab_new(app),
-        Action::BlocksTabClose => tab_close(app),
         _ => {}
     }
 }
 
-/// `Ctrl+T` (BLOCKS view). Push a blank tab onto the focused pane's
-/// tab strip and activate it. The greeter region shows a hint until
-/// the user picks a block in the sidebar (Enter replaces the active
-/// tab in place; Ctrl+Enter would add another new tab).
-pub(crate) fn tab_new(app: &mut App) {
-    if !matches!(app.view(), AppView::Blocks) {
-        return;
-    }
-    // Editing must be committed before a swap so the buffer doesn't
-    // get stranded on the now-inactive tab.
-    commit_edit(app);
-    let Some(pane) = app.active_pane_mut() else {
-        return;
-    };
-    pane.push_blank_tab();
-}
-
-/// `Ctrl+W` in standard BLOCKS view (also bound to `:bd` / `Ctrl+Q`
-/// in vim). Closes the focused pane's active tab. When the closed tab
-/// was the last one in the pane, the pane itself is collapsed via the
-/// same path as `Ctrl+W q`.
-pub(crate) fn tab_close(app: &mut App) {
-    if !matches!(app.view(), AppView::Blocks) {
-        return;
-    }
-    commit_edit(app);
-    let Some(pane) = app.active_pane_mut() else {
-        return;
-    };
-    match pane.close_active_tab() {
-        crate::pane::CloseResult::Closed => {}
-        crate::pane::CloseResult::LastLeaf => {
-            // Last tab in the pane → collapse the pane itself. Reuses
-            // the same path as `Ctrl+W q` so layout invariants stay
-            // identical.
-            crate::input::apply::window::apply_window_cmd(
-                app,
-                crate::input::types::WindowCmd::Close,
-            );
+/// Close the prompt; what it stood in front of.
+fn close_unsaved_prompt(app: &mut App) -> UnsavedThen {
+    match app.modal.take() {
+        Some(Modal::BlocksUnsavedPrompt(state)) => state.then,
+        other => {
+            app.modal = other;
+            UnsavedThen::default()
         }
-    }
-}
-
-/// `gt` / `gT` (vim NORMAL) and `Ctrl+PgDn` / `Ctrl+PgUp` (standard).
-/// `dir = 1` → next tab, `dir = -1` → previous. Wraps both ways.
-pub(crate) fn tab_cycle(app: &mut App, dir: i32) {
-    if !matches!(app.view(), AppView::Blocks) {
-        return;
-    }
-    commit_edit(app);
-    let Some(pane) = app.active_pane_mut() else {
-        return;
-    };
-    let count = pane.tab_count();
-    if count <= 1 {
-        return;
-    }
-    let current = pane.block_tab_active as i32;
-    let next = (current + dir).rem_euclid(count as i32) as usize;
-    pane.swap_to_tab(next);
-}
-
-fn close_unsaved_prompt(app: &mut App) {
-    if let Some(Modal::BlocksUnsavedPrompt(_)) = app.modal {
-        app.modal = None;
     }
 }
 
@@ -182,22 +123,16 @@ fn choose_picker(app: &mut App, leaf_idx: usize) {
     let idx = leaf_idx.min(leaves - 1);
     match intent.action {
         crate::app::PanePickerAction::Open => {
-            // Smart Enter, picker variant: an empty target tab takes
-            // the block in place; a populated target pushes it as a
-            // new tab so the user accumulates blocks per pane.
+            // The picked pane shows the block in place of its own; an
+            // unsaved draft it holds stays, pending its save.
             let mut visited = 0usize;
             apply_to_nth_leaf(&mut tab.root, idx, &mut visited, &mut |pane| {
                 pane.view = AppView::Blocks;
-                if pane.block_selected.is_none() {
+                if pane.block_selected != Some(intent.target) {
                     pane.block_selected = Some(intent.target);
                     pane.block_region = 0;
-                } else {
-                    let new_tab = crate::pane_tabs::BlockTab {
-                        block_selected: Some(intent.target),
-                        block_region: 0,
-                        ..crate::pane_tabs::BlockTab::empty()
-                    };
-                    pane.push_block_tab(new_tab);
+                    pane.block_row = 0;
+                    pane.block_col = 1;
                 }
             });
             let mut path: Vec<u8> = Vec::new();

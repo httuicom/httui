@@ -1,6 +1,11 @@
 //! [`VaultSession`] → App state. Best-effort throughout: a file that
 //! vanished leaves an empty pane, a block that moved drops to "no
 //! selection", a cursor past the end of an edited file is clamped.
+//!
+//! Sessions written before the single tab bar kept a strip of block
+//! tabs per pane (a leaf with several `slots`). The active slot stays
+//! in its pane; every other one opens as a tab of its own, right after
+//! the tab it came from, so none of them is lost.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -15,7 +20,6 @@ use super::{SPLIT_HORIZONTAL, VIEW_BLOCKS};
 use crate::app::{App, AppView, BlockIndex, BlockMeta, BlockRef, BlocksWorkspace};
 use crate::buffer::{Cursor, Document, Segment};
 use crate::pane::{Pane, PaneNode, SplitDir, TabState};
-use crate::pane_tabs::BlockTab;
 
 struct Ctx<'a> {
     vault: &'a Path,
@@ -67,15 +71,21 @@ pub fn restore(app: &mut App, snap: &VaultSession) {
         pool: &pool,
         env_store: &env_store,
     };
-    let tabs: Vec<TabState> = snap
-        .tabs
-        .iter()
-        .filter_map(|t| restore_tab(t, &ctx))
-        .collect();
+    let wanted = (snap.active_tab as usize).min(snap.tabs.len().saturating_sub(1));
+    let mut tabs: Vec<TabState> = Vec::new();
+    let mut active = 0;
+    for (i, t) in snap.tabs.iter().enumerate() {
+        if i == wanted {
+            active = tabs.len();
+        }
+        let (tab, split_off) = restore_tab(t, &ctx);
+        tabs.extend(tab);
+        tabs.extend(split_off);
+    }
     // Nothing survived (every file gone) → keep the initial document
     // `App::new` already opened.
     if !tabs.is_empty() {
-        let active = (snap.active_tab as usize).min(tabs.len() - 1);
+        let active = active.min(tabs.len() - 1);
         app.tabs.tabs = tabs;
         app.tabs.active = active;
         let focused_block = app.tabs.tabs[active].active_leaf().block_selected;
@@ -112,26 +122,33 @@ fn pane_has_block(node: &PaneSnapshot) -> bool {
     }
 }
 
-/// `None` when no leaf of the tab has anything left to show.
-fn restore_tab(snap: &TabSnapshot, ctx: &Ctx) -> Option<TabState> {
-    let root = restore_pane(&snap.root, ctx);
-    if root
-        .leaf_panes()
-        .iter()
-        .all(|p| p.document.is_none() && p.block_selected.is_none() && p.tab_count() <= 1)
-    {
-        return None;
+/// The tab, `None` when no leaf has anything left to show, plus a tab
+/// for each extra slot of an old-format leaf (see the module docs).
+fn restore_tab(snap: &TabSnapshot, ctx: &Ctx) -> (Option<TabState>, Vec<TabState>) {
+    let mut split_off = Vec::new();
+    let root = restore_pane(&snap.root, ctx, &mut split_off);
+    let split_off = split_off
+        .into_iter()
+        .filter(shows_something)
+        .map(TabState::new)
+        .collect();
+    if !root.leaf_panes().into_iter().any(shows_something) {
+        return (None, split_off);
     }
     let focused = sanitize_focus(&root, &snap.focused);
     let mut tab = TabState::new(Pane::empty());
     tab.root = root;
     tab.focused = focused;
-    Some(tab)
+    (Some(tab), split_off)
 }
 
-fn restore_pane(snap: &PaneSnapshot, ctx: &Ctx) -> PaneNode {
+fn shows_something(pane: &Pane) -> bool {
+    pane.document.is_some() || pane.block_selected.is_some()
+}
+
+fn restore_pane(snap: &PaneSnapshot, ctx: &Ctx, split_off: &mut Vec<Pane>) -> PaneNode {
     match snap {
-        PaneSnapshot::Leaf(leaf) => PaneNode::Leaf(restore_leaf(leaf, ctx)),
+        PaneSnapshot::Leaf(leaf) => PaneNode::Leaf(restore_leaf(leaf, ctx, split_off)),
         PaneSnapshot::Split(split) => PaneNode::Split {
             direction: if split.direction == SPLIT_HORIZONTAL {
                 SplitDir::Horizontal
@@ -139,40 +156,39 @@ fn restore_pane(snap: &PaneSnapshot, ctx: &Ctx) -> PaneNode {
                 SplitDir::Vertical
             },
             ratio: split.ratio.clamp(0.1, 0.9),
-            first: Box::new(restore_pane(&split.first, ctx)),
-            second: Box::new(restore_pane(&split.second, ctx)),
+            first: Box::new(restore_pane(&split.first, ctx, split_off)),
+            second: Box::new(restore_pane(&split.second, ctx, split_off)),
         },
     }
 }
 
-fn restore_leaf(leaf: &LeafSnapshot, ctx: &Ctx) -> Pane {
+/// The leaf's pane from its active slot. Other slots only exist in old
+/// sessions, where they were BLOCKS tabs: each becomes a BLOCKS pane
+/// pushed onto `split_off`.
+fn restore_leaf(leaf: &LeafSnapshot, ctx: &Ctx, split_off: &mut Vec<Pane>) -> Pane {
     let mut pane = Pane::empty();
     pane.view = match leaf.view.as_deref() {
         Some(name) => parse_view(Some(name)),
         None => ctx.fallback_view,
     };
-    if leaf.slots.is_empty() {
+    let Some(last) = leaf.slots.len().checked_sub(1) else {
         return pane;
+    };
+    let active = (leaf.active_slot as usize).min(last);
+    for (i, slot) in leaf.slots.iter().enumerate() {
+        if i == active {
+            restore_slot(&mut pane, slot, ctx);
+        } else {
+            let mut extra = Pane::empty();
+            extra.view = AppView::Blocks;
+            restore_slot(&mut extra, slot, ctx);
+            split_off.push(extra);
+        }
     }
-    pane.block_tabs = leaf.slots.iter().map(|s| restore_slot(s, ctx)).collect();
-    let active = (leaf.active_slot as usize).min(pane.block_tabs.len() - 1);
-    pane.block_tab_active = active;
-    // The mirror fields ARE the active slot; its strip entry stays an
-    // empty placeholder (see `pane_tabs`).
-    let t = std::mem::replace(&mut pane.block_tabs[active], BlockTab::empty());
-    pane.document = t.document;
-    pane.document_path = t.document_path;
-    pane.viewport_top = t.viewport_top;
-    pane.block_selected = t.block_selected;
-    pane.block_region = t.block_region;
-    pane.block_row = t.block_row;
-    pane.block_col = t.block_col;
-    pane.block_req_tab = t.block_req_tab;
     pane
 }
 
-fn restore_slot(snap: &SlotSnapshot, ctx: &Ctx) -> BlockTab {
-    let mut tab = BlockTab::empty();
+fn restore_slot(pane: &mut Pane, snap: &SlotSnapshot, ctx: &Ctx) {
     if let Some(rel) = snap.file.as_deref() {
         let path = PathBuf::from(rel);
         if let Ok(mut doc) =
@@ -180,22 +196,21 @@ fn restore_slot(snap: &SlotSnapshot, ctx: &Ctx) -> BlockTab {
         {
             if let Some(c) = snap.cursor.and_then(|c| clamp_cursor(&doc, c)) {
                 doc.set_cursor(c);
-                tab.viewport_top = snap.viewport_top;
+                pane.viewport_top = snap.viewport_top;
             }
-            tab.document = Some(doc);
-            tab.document_path = Some(path);
+            pane.document = Some(doc);
+            pane.document_path = Some(path);
         }
     }
-    tab.block_selected = ctx
+    pane.block_selected = ctx
         .index
         .and_then(|idx| block_ref_from_selection(snap.block.as_ref(), idx));
-    tab.block_region = snap.region as usize;
-    tab.block_row = snap.row as usize;
-    tab.block_col = snap.col as usize;
+    pane.block_region = snap.region as usize;
+    pane.block_row = snap.row as usize;
+    pane.block_col = snap.col as usize;
     // Request-card tab memory isn't persisted: derive it from the
     // region the same way `Pane::note_req_tab` does.
-    tab.block_req_tab = crate::pane::req_tab_for_region(tab.block_region).unwrap_or(0);
-    tab
+    pane.block_req_tab = crate::pane::req_tab_for_region(pane.block_region).unwrap_or(0);
 }
 
 /// Map a saved cursor onto the reloaded document, or `None` when the

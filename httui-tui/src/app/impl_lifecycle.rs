@@ -37,7 +37,7 @@ impl App {
     }
 
     /// Re-sync the filesystem watcher to the set of open documents
-    /// (every pane in every tab, plus parked BLOCKS tabs), so an
+    /// (every pane in every tab), so an
     /// external edit reaches each copy, not only the focused one.
     /// Cheap to call repeatedly — `FileWatcher::watch_all` no-ops when
     /// the set is unchanged. Driven from the main loop after every key

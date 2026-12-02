@@ -193,26 +193,6 @@ pub(super) static ENTRIES: &[Entry] = &[
     .std(&["alt+v"])
     .vim(&["g O", "alt+v"])
     .global(),
-    Entry::new(
-        "blocks_tab_new",
-        "New block tab",
-        "Open a new tab in the BLOCKS tab strip",
-        C::BlocksView,
-        E,
-        A::BlocksTabNew,
-    )
-    .both(&["ctrl+t"])
-    .global(),
-    Entry::new(
-        "blocks_tab_close",
-        "Close block tab",
-        "Close the focused BLOCKS tab",
-        C::BlocksView,
-        E,
-        A::BlocksTabClose,
-    )
-    .both(&["ctrl+q"])
-    .global(),
     // BLOCKS view — navigation.
     Entry::new(
         "blocks_run",

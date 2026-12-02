@@ -214,11 +214,15 @@ const LEGACY_KEYMAP_DEFAULTS: &[(&str, &str, &str)] = &[
 const LEGACY_TOGGLE_MODE_KEYS: &[&str] = &["f2", "alt+m"];
 
 /// Keymap-entry renames. Each pair carries the user's customised
-/// chord across the rename: someone who set the old name to the old
-/// F-key default ends up with the new name + new chord via
-/// [`LEGACY_KEYMAP_DEFAULTS`]; someone with a custom chord keeps
-/// that value under the new key name.
-const LEGACY_KEYMAP_RENAMES: &[(&str, &str)] = &[("open_block_settings", "open_settings")];
+/// keys, Standard and Vim, across the rename: someone who set the old
+/// name to the old F-key default ends up with the new name + new chord
+/// via [`LEGACY_KEYMAP_DEFAULTS`]; someone with a custom chord keeps
+/// that value under the new key name. `blocks_tab_close` closed a tab
+/// of the BLOCKS pane's own strip; block tabs are app tabs now.
+const LEGACY_KEYMAP_RENAMES: &[(&str, &str)] = &[
+    ("open_block_settings", "open_settings"),
+    ("blocks_tab_close", "tab_close"),
+];
 
 /// Migrate legacy F-key defaults to the new `Alt+letter` chords.
 /// Idempotent: only rewrites entries whose value matches the OLD
@@ -228,10 +232,7 @@ pub(crate) fn migrate_legacy_keymap(cfg: &mut Config) {
     // the new names, so a renamed action's legacy F-key default still
     // migrates to its new Alt+letter chord.
     for (from, to) in LEGACY_KEYMAP_RENAMES {
-        if let Some(chord) = cfg.keymap.chord_for(from).map(str::to_string) {
-            cfg.keymap.remove(from);
-            cfg.keymap.set(to, chord);
-        }
+        cfg.keymap.rename(from, to);
     }
     for (name, old, new) in LEGACY_KEYMAP_DEFAULTS {
         if cfg.keymap.chord_for(name) == Some(*old) {
@@ -502,6 +503,38 @@ mod tests {
         migrate_legacy_keymap(&mut cfg);
         assert_eq!(cfg.keymap.chord_for("open_settings"), Some("ctrl+,"));
         assert_eq!(cfg.keymap.chord_for("open_block_settings"), None);
+    }
+
+    #[test]
+    fn migrate_moves_the_block_tab_close_keys_of_both_profiles_to_tab_close() {
+        use crate::input::registry::Profile;
+        let text = "[keymap]\nblocks_tab_close = \"alt+q\"\n[keymap.vim]\nblocks_tab_close = [\"alt+q\", \"ctrl+alt+q\"]\n";
+        let mut cfg: Config = toml::from_str(text).unwrap();
+        migrate_legacy_keymap(&mut cfg);
+        assert_eq!(
+            cfg.keymap.bindings(Profile::Standard, "tab_close"),
+            Some(vec!["alt+q".to_string()])
+        );
+        assert_eq!(
+            cfg.keymap.bindings(Profile::Vim, "tab_close"),
+            Some(vec!["alt+q".to_string(), "ctrl+alt+q".to_string()])
+        );
+        for profile in Profile::BOTH {
+            assert_eq!(cfg.keymap.bindings(profile, "blocks_tab_close"), None);
+        }
+        let km = crate::input::registry::keymap::Keymap::from_config(&cfg);
+        assert!(km.warnings.is_empty(), "{:?}", km.warnings);
+    }
+
+    #[test]
+    fn a_removed_action_left_in_the_config_only_warns() {
+        let text = "[keymap]\nblocks_tab_gone = \"ctrl+y\"\n";
+        let cfg: Config = toml::from_str(text).unwrap();
+        let km = crate::input::registry::keymap::Keymap::from_config(&cfg);
+        assert_eq!(
+            km.warning_summary().as_deref(),
+            Some("config: keymap.blocks_tab_gone: unknown action")
+        );
     }
 
     #[test]

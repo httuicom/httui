@@ -195,8 +195,8 @@ pub(crate) fn apply_move_connections_page_cursor(app: &mut App, delta: i32) {
 
 // ───────────── tab picker (gb) ─────────────
 
-/// `gb` — snapshot every tab's focused-leaf path + dirty flag and
-/// open the picker. Pre-selects the currently-active tab so Enter
+/// `gb` — snapshot every tab's name + unsaved mark (a note's path, a
+/// block's kind, alias and note) and open the picker. Pre-selects the currently-active tab so Enter
 /// is a no-op confirm. Silent decline when there's only one tab
 /// (the picker would just display that single row, no real choice).
 pub(crate) fn apply_open_tab_picker(app: &mut App) {
@@ -205,20 +205,19 @@ pub(crate) fn apply_open_tab_picker(app: &mut App) {
         return;
     }
     let active = app.tabs.active;
+    let index = app.blocks_workspace.as_ref().map(|w| &w.index);
     let entries: Vec<crate::app::TabPickerEntry> = app
         .tabs
         .tabs
         .iter()
         .enumerate()
         .map(|(idx, tab)| {
-            let leaf = tab.active_leaf();
-            let label = leaf
-                .document_path
-                .as_ref()
-                .map(|p| p.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "(no file)".into());
-            let dirty = leaf.document.as_ref().is_some_and(|d| d.is_dirty());
-            crate::app::TabPickerEntry { idx, label, dirty }
+            let title = crate::ui::tabs::title(tab, index, true);
+            crate::app::TabPickerEntry {
+                idx,
+                label: title.name,
+                mark: title.mark,
+            }
         })
         .collect();
     app.modal = Some(crate::modal::Modal::TabPicker(crate::app::TabPickerState {

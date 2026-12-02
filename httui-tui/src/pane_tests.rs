@@ -16,8 +16,6 @@ fn pane_with_path(name: &str) -> Pane {
         block_req_tab: 0,
         block_edit: None,
         block_draft: None,
-        block_tabs: vec![BlockTab::empty()],
-        block_tab_active: 0,
         view: crate::app::AppView::Doc,
     }
 }
@@ -74,8 +72,6 @@ fn snapshot_clone_preserves_cached_result_across_blocks() {
         block_req_tab: 0,
         block_edit: None,
         block_draft: None,
-        block_tabs: vec![BlockTab::empty()],
-        block_tab_active: 0,
         view: crate::app::AppView::Doc,
     };
     let clone = pane.snapshot_clone();

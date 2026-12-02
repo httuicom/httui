@@ -110,4 +110,6 @@ pub fn remember_before_last_close(app: &mut App) {
 }
 
 #[cfg(test)]
+mod old_session_tests;
+#[cfg(test)]
 mod tests;

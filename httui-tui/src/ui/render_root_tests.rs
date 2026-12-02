@@ -494,7 +494,7 @@ async fn tab_picker_modal_paints() {
         entries: vec![crate::app::TabPickerEntry {
             idx: 0,
             label: "a.md".into(),
-            dirty: false,
+            mark: crate::app::TabMark::Clean,
         }],
         selected: 0,
     }));

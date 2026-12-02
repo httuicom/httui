@@ -144,9 +144,10 @@ pub fn execute(app: &mut App, cmd: ExCmd) -> ExResult {
                 Err(msg) => ExResult::Err(msg),
             }
         }
-        ExCmd::Quit { force } => quit_or_close(app, force),
+        ExCmd::Quit { force } => quit_or_close(app, force, force),
+        // The note is written; block drafts still ask.
         ExCmd::WriteQuit => match write_document(app) {
-            Ok(_) => quit_or_close(app, /* force = */ true),
+            Ok(_) => quit_or_close(app, true, false),
             Err(msg) => ExResult::Err(msg),
         },
         ExCmd::Edit { path, force } => match app.open_document(PathBuf::from(path), force) {
@@ -199,32 +200,15 @@ pub fn run(app: &mut App, buf: &str) -> ExResult {
 /// 2. Otherwise → close the active tab.
 /// 3. The last tab just closed → quit the app.
 ///
-/// `force == false` rejects when the closed unit has dirty content.
-fn quit_or_close(app: &mut App, force: bool) -> ExResult {
-    let leaf_count = app.active_tab().map(|t| t.leaf_count()).unwrap_or(0);
-    if leaf_count > 1 {
-        // Closing a split. Refuse only when the *focused* pane is dirty
-        // — sibling splits are unaffected.
-        if !force && app.document().is_some_and(|d| d.is_dirty()) {
-            return ExResult::Err("no write since last change (add ! to override)".into());
-        }
-        if let Some(tab) = app.active_tab_mut() {
-            tab.close_focused();
-        }
-        return ExResult::Ok(String::new());
-    }
-    // Single pane in the tab: close the whole tab. close_tab() handles
-    // its own dirty check.
-    match app.close_tab(force) {
-        Ok(msg) => {
-            if app.tabs.is_empty() {
-                app.should_quit = true;
-                ExResult::Quit
-            } else {
-                ExResult::Ok(msg)
-            }
-        }
-        Err(msg) => ExResult::Err(msg),
+/// Unless forced, a note with unsaved edits refuses and unsaved block
+/// drafts open the save / discard prompt, which finishes the close.
+fn quit_or_close(app: &mut App, force_doc: bool, force_drafts: bool) -> ExResult {
+    use crate::input::apply::tabs::{close_focused, CloseOutcome};
+    match close_focused(app, force_doc, force_drafts) {
+        CloseOutcome::Pane | CloseOutcome::Asked => ExResult::Ok(String::new()),
+        CloseOutcome::Tab(msg) => ExResult::Ok(msg),
+        CloseOutcome::Quit(_) => ExResult::Quit,
+        CloseOutcome::Refused(msg) => ExResult::Err(msg),
     }
 }
 
