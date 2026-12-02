@@ -35,15 +35,15 @@ pub struct BlocksRenderCtx<'a> {
     /// block (settings, history, pickers) open there.
     pub focused_pane: &'a mut Option<FocusedPane>,
     pub layout: RegionLayout,
-    /// The run chord as the user sees it (`r`, or their remap), for the
-    /// "press … to run" empty states.
-    pub run_key: String,
+    /// The BLOCKS chords as the user sees them (`r`, or their remap):
+    /// the card header's hints and the "press … to run" empty states.
+    pub hints: crate::ui::blocks::CardHints,
 }
 
 /// Where the focused pane was painted this frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FocusedPane {
-    /// A BLOCKS pane: its block header row.
+    /// A BLOCKS pane: its card's header row.
     Blocks { header: Rect },
     /// A DOC pane: the area its document fills.
     Doc { area: Rect },

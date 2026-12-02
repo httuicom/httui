@@ -11,6 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **TUI**: vim surround, behaving like mini.surround mapped to `ys` / `ds` / `cs`. `ys{motion}{char}` adds a surrounding around a motion or text object, `yss{char}` around the line (past its indent and trailing blanks), `ds{char}` deletes one, `cs{old}{new}` replaces it, and visual `S{char}` adds one around the selection, charwise or linewise. `(` `[` `{` `<` add their brackets with an inner space and, when deleting or replacing, take the whitespace inside along; `)` `]` `}` `>` don't. `b` is any bracket pair, `q` any quote, `t` a tag and `f` a function call (both ask for the name at a prompt when added), `?` asks for both parts, and any other char surrounds as itself. `ds` / `cs` act on the narrowest surrounding around the cursor, else the next one, looking at the line first and then 20 lines around it; a count picks the n-th one outwards, and a count before `ys` / `S` repeats the added parts. Each is one undo step and `.` repeats an add, delete or replace like neovim does. Works in notes, block bodies and BLOCKS fields.
 
+### Changed
+
+- **TUI**: BLOCKS view draws each block in the same rounded card as DOC view: the DOC header (state dot, kind, alias, method and host or connection or cwd, and your run / history / export / settings keys, BLOCKS' `r` included), the DOC status footer (connection, path, last run's summary), and each region as a tab row over a `───` rule — the HTTP request line (`GET https://…`) under the header, then `Params · Headers · Body` and `Body · Headers · Cookies · Timing · Raw`; `Query` and `Result · Messages · Plan · Stats` for DB; `Command` and `Output · Stderr · Raw` for shell. The focused region no longer sits on a lifted panel with an accent rail: only its active tab is underlined in the accent color (the request line's URL, or the header's connection / cwd, for the first region), and the focused field inside it is underlined the same way, with no background. The last run's summary moved from the response tab row to the footer; a run in progress is named at the end of the output tab row. In short panes the request and response share the height so both tab rows stay visible, and in narrow panes (DOC cards too) the tabs close up their gaps before one is cut and the footer drops its `connected` label before shortening the path. The block tab strip above the card drops its backgrounds, and the header never glues its key hint to the host. The `region_focus_bg` palette slot is gone; a `[palette]` override of it is ignored.
+
+### Fixed
+
+- **TUI**: exporting a DB result (CSV, JSON, Markdown, INSERT) includes every row, not only the pages scrolled into view: the rest is fetched first, in large pages, and the status shows the progress; Esc or Ctrl-C stops it.
+- **TUI**: in BLOCKS view a DB result loads its next page as the cursor nears the last loaded row, like the editor does; on that last row the cursor waits for the page instead of leaving the result.
+
 ## [0.4.17] - 2026-12-01
 
 ### Added

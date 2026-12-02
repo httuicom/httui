@@ -446,7 +446,7 @@ mod tests {
                         popup_cursor_cell: &mut popup,
                         focused_pane: &mut None,
                         layout: Default::default(),
-                        run_key: "r".into(),
+                        hints: Default::default(),
                     },
                     lsp,
                     card_hints: Default::default(),

@@ -15,6 +15,7 @@
 //! free-function path (`set_text`, used by the vim yank engine) is
 //! untouched so Cenário 2 stays byte-identical.
 
+#[cfg(not(test))]
 use arboard::Clipboard;
 
 /// Map an `arboard` open failure to a stable user-facing string.
@@ -36,6 +37,7 @@ fn io_msg(verb: &str, e: impl std::fmt::Display) -> String {
 /// keeps a system resource alive for the whole TUI lifetime, which
 /// can interact poorly with screen lockers / paste daemons. Yank is
 /// rare enough that the per-call open is invisible.
+#[cfg(not(test))]
 pub fn set_text(text: &str) -> Result<(), String> {
     let mut clip = Clipboard::new().map_err(unavailable_msg)?;
     clip.set_text(text.to_string())
@@ -46,9 +48,36 @@ pub fn set_text(text: &str) -> Result<(), String> {
 /// fresh handle per call, same failure surface. Used by the
 /// Standard-mode paste (`Ctrl+V`) path via the [`SystemClipboard`]
 /// seam.
+#[cfg(not(test))]
 pub fn get_text() -> Result<String, String> {
     let mut clip = Clipboard::new().map_err(unavailable_msg)?;
     clip.get_text().map_err(|e| io_msg("read", e))
+}
+
+// Test builds never touch the system clipboard: a suite run would
+// overwrite whatever the developer had copied. Each test thread gets
+// its own buffer, read back with [`test_text`].
+#[cfg(test)]
+thread_local! {
+    static TEST_CLIPBOARD: std::cell::RefCell<String> =
+        const { std::cell::RefCell::new(String::new()) };
+}
+
+#[cfg(test)]
+pub fn set_text(text: &str) -> Result<(), String> {
+    TEST_CLIPBOARD.with(|c| *c.borrow_mut() = text.to_string());
+    Ok(())
+}
+
+#[cfg(test)]
+pub fn get_text() -> Result<String, String> {
+    Ok(test_text())
+}
+
+/// What this test thread last copied.
+#[cfg(test)]
+pub fn test_text() -> String {
+    TEST_CLIPBOARD.with(|c| c.borrow().clone())
 }
 
 /// Injectable clipboard seam. The Standard-mode Copy/Cut/Paste
@@ -151,25 +180,9 @@ mod tests {
 
     #[test]
     fn arboard_clipboard_is_a_thin_passthrough() {
-        // We can't assert the OS result in CI (no display server),
-        // but calling through the trait must not panic and must
-        // return a `Result` whose error — if any — is one of the
-        // stable strings above (proving it routed through the
-        // mappers, not an arbitrary arboard Debug string).
         let mut clip = ArboardClipboard;
-        for r in [
-            SystemClipboard::set(&mut clip, "x").err(),
-            SystemClipboard::get(&mut clip).err(),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            assert!(
-                r.starts_with("clipboard unavailable: ")
-                    || r.starts_with("clipboard read failed: ")
-                    || r.starts_with("clipboard write failed: "),
-                "unexpected error shape: {r:?}"
-            );
-        }
+        SystemClipboard::set(&mut clip, "x").unwrap();
+        assert_eq!(SystemClipboard::get(&mut clip), Ok("x".to_string()));
+        assert_eq!(test_text(), "x", "tests write the per-thread buffer");
     }
 }

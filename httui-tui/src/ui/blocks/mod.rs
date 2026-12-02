@@ -24,8 +24,10 @@ pub(crate) mod http_panel;
 pub(crate) mod result_tabs;
 pub(crate) mod shell_panel;
 pub(crate) mod source;
+pub(crate) mod tab_row;
 pub(crate) mod token_style;
 
+pub(crate) use db_chrome::{render_footer_bar, render_header_bar, HeaderState};
 pub(crate) use source::{BlockMarks, DocMarks};
 
 /// Lookup `connection_id → human_name` so DB block footers can show
@@ -45,9 +47,19 @@ pub(crate) struct CardHints {
 
 impl CardHints {
     pub(crate) fn for_app(app: &crate::app::App) -> Self {
+        Self::with_run(app, "run_block")
+    }
+
+    /// The BLOCKS pane's hints: its own run key (`r`), the rest as in
+    /// the editor, where its unbound keys fall through to.
+    pub(crate) fn for_blocks(app: &crate::app::App) -> Self {
+        Self::with_run(app, "blocks_run")
+    }
+
+    fn with_run(app: &crate::app::App, run: &str) -> Self {
         use crate::input::registry::hints::{first_key, key};
         Self {
-            run: key(app, "run_block"),
+            run: key(app, run),
             history: key(app, "open_block_history"),
             export: key(app, "open_export_picker"),
             settings: first_key(app, &["block_settings", "open_settings"]),
@@ -97,34 +109,13 @@ pub(crate) fn render_block_with_selection(
     names: &ConnectionNames,
 ) {
     let selected = view.selected;
-    // Bordered card with state-colored border. Inside, sections
-    // stack top-to-bottom: header bar → (fence header if selected)
-    // → body/result panel → (fence closer if selected) → footer
-    // bar. Header and footer render with a subtle bg tint so the
-    // chrome separates visually from the SQL/table region —
-    // matches the desktop widget's grey shells.
-    let border_color = state_color(&b.state, view.focused);
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(border_color));
-    let inner = outer.inner(area);
-    frame.render_widget(outer, area);
-
+    // Inside the card, sections stack top-to-bottom: header bar →
+    // (fence header if selected) → body/result panel → (fence closer
+    // if selected) → footer bar.
+    let inner = card_frame(frame, area, &b.state, view.focused);
     if inner.height < 2 || inner.width == 0 {
         return;
     }
-
-    // Paint the card body bg before any sub-region renders. The
-    // header / footer bars then overpaint their chrome bg on top;
-    // editable body lines and the result panel inherit this tint,
-    // so the whole card reads as a single surface against the
-    // canvas instead of letting body lines fall back to the
-    // terminal default.
-    frame.render_widget(
-        Block::default().style(Style::default().bg(crate::ui::palette::block_body_bg())),
-        inner,
-    );
 
     // Top: header bar.
     let header_rect = Rect {
@@ -133,7 +124,14 @@ pub(crate) fn render_block_with_selection(
         width: inner.width,
         height: 1,
     };
-    db_chrome::render_db_header_bar(frame, header_rect, b, names, view.hints);
+    render_header_bar(
+        frame,
+        header_rect,
+        b,
+        names,
+        view.hints,
+        HeaderState::default(),
+    );
 
     // Bottom: footer bar.
     let footer_rect = Rect {
@@ -142,7 +140,7 @@ pub(crate) fn render_block_with_selection(
         width: inner.width,
         height: 1,
     };
-    db_chrome::render_db_footer_bar(frame, footer_rect, b, names, view.hints);
+    render_footer_bar(frame, footer_rect, b, names, view.hints);
 
     // Middle: everything between header (1) and footer (1).
     let mut middle = Rect {
@@ -238,6 +236,28 @@ pub(crate) fn render_block_with_selection(
     };
 
     frame.render_widget(Paragraph::new(lines), middle);
+}
+
+/// The rounded card every block is drawn in, DOC and BLOCKS alike: the
+/// border colored by run state (focus wins), the body bg filled so the
+/// card reads as one surface. Returns the area inside the border.
+pub(crate) fn card_frame(
+    frame: &mut Frame,
+    area: Rect,
+    state: &ExecutionState,
+    focused: bool,
+) -> Rect {
+    let outer = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(state_color(state, focused)));
+    let inner = outer.inner(area);
+    frame.render_widget(outer, area);
+    frame.render_widget(
+        Block::default().style(Style::default().bg(crate::ui::palette::block_body_bg())),
+        inner,
+    );
+    inner
 }
 
 /// Paint the fence header row inside the inner area (just under the
@@ -498,6 +518,26 @@ mod tests {
         // Degenerate (single-line rope) → still one row to paint.
         b.raw = ropey::Rope::from_str("only-one-line");
         assert_eq!(text(source_body(&b, None)), [""]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn blocks_hints_name_the_blocks_run_key() {
+        let data = tempfile::TempDir::new().unwrap();
+        let vault = tempfile::TempDir::new().unwrap();
+        let pool = httui_core::db::init_db(data.path()).await.unwrap();
+        let resolved = crate::vault::ResolvedVault {
+            vault: vault.path().to_path_buf(),
+        };
+        let mut app = crate::app::App::new(crate::config::Config::default(), resolved, pool);
+        app.config.editor.mode = crate::config::EditorMode::Vim;
+        let doc = CardHints::for_app(&app);
+        let blocks = CardHints::for_blocks(&app);
+        assert_eq!(blocks.run, "r");
+        assert_ne!(doc.run, blocks.run);
+        assert_eq!(
+            (blocks.history, blocks.settings),
+            (doc.history, doc.settings)
+        );
     }
 
     #[test]

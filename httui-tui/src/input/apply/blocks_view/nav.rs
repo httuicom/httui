@@ -108,13 +108,17 @@ pub(crate) fn shift_row(app: &mut App, delta: isize) {
     let count = active_region_row_count(app);
     let row = app.active_pane().map(|p| p.block_row).unwrap_or(0);
     // At a region's top/bottom edge, vertical motion crosses into the
-    // neighbouring band instead of clamping in place.
+    // neighbouring band instead of clamping in place — except at the
+    // last loaded row of a result with more pages, which waits there
+    // for the next page instead.
     if delta < 0 && row == 0 {
         move_band(app, -1);
         return;
     }
     if delta > 0 && (count <= 1 || row + 1 >= count) {
-        move_band(app, 1);
+        if !prefetch_result_page(app) {
+            move_band(app, 1);
+        }
         return;
     }
     let Some(pane) = app.active_pane_mut() else {
@@ -122,6 +126,35 @@ pub(crate) fn shift_row(app: &mut App, delta: isize) {
     };
     let last = (count - 1) as isize;
     pane.block_row = (pane.block_row as isize + delta).clamp(0, last) as usize;
+    prefetch_result_page(app);
+}
+
+/// The DOC view's near-bottom prefetch for the focused DB result:
+/// fetch its next page when the row cursor nears the loaded end.
+/// `true` while that result still has pages to come (fetching or
+/// already in flight).
+fn prefetch_result_page(app: &mut App) -> bool {
+    let Some((idx, row)) = focused_db_result_row(app) else {
+        return false;
+    };
+    let wants = app
+        .active_pane()
+        .and_then(|p| p.document.as_ref())
+        .and_then(|d| d.block_at(idx))
+        .is_some_and(|b| crate::input::apply::navigation::wants_next_page(b, row));
+    if !wants {
+        return false;
+    }
+    if app.running_query.is_some() {
+        return true;
+    }
+    match with_note_document(app, |app| crate::commands::db::load_more_db_block(app, idx)) {
+        Ok(()) => true,
+        Err(msg) => {
+            app.set_status(StatusKind::Error, format!("load more: {msg}"));
+            false
+        }
+    }
 }
 
 pub(crate) fn shift_col(app: &mut App, delta: isize) {
@@ -404,3 +437,7 @@ pub(crate) fn jump_target_region(block_type: &str, n: usize) -> usize {
 #[cfg(test)]
 #[path = "req_tab_tests.rs"]
 mod req_tab_tests;
+
+#[cfg(test)]
+#[path = "result_paging_tests.rs"]
+mod result_paging_tests;

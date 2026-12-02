@@ -22,6 +22,7 @@ use crate::buffer::{Cursor, Segment};
 use crate::commands::xref::RefScope;
 
 mod alias_rename;
+mod export_all;
 mod export_picker;
 mod history;
 mod result;
@@ -29,6 +30,7 @@ mod run;
 mod settings_modal;
 mod sql;
 pub(crate) use alias_rename::{rename_refs_on_disk, RefsRenamed};
+pub(crate) use export_all::PendingDbExport;
 pub use export_picker::*;
 pub use history::*;
 pub use result::*;
