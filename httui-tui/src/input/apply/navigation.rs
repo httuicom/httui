@@ -146,29 +146,10 @@ pub(crate) fn maybe_prefetch_db_more_rows(app: &mut App) {
     let Cursor::InBlockResult { segment_idx, row } = doc.cursor() else {
         return;
     };
-    let Some(seg) = doc.segments().get(segment_idx) else {
+    let Some(Segment::Block(block)) = doc.segments().get(segment_idx) else {
         return;
     };
-    let Segment::Block(block) = seg else { return };
-    if !block.is_db() {
-        return;
-    }
-    let Some(first) = block.active_result() else {
-        return;
-    };
-    if first.get("kind").and_then(|v| v.as_str()) != Some("select") {
-        return;
-    }
-    let has_more = first
-        .get("has_more")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
-    let total = first
-        .get("rows")
-        .and_then(|v| v.as_array())
-        .map(|a| a.len())
-        .unwrap_or(0);
-    if !should_prefetch(row, total, has_more, DB_PREFETCH_THRESHOLD) {
+    if !wants_next_page(block, row) {
         return;
     }
     // While a query is already in flight, the prefetch silently
@@ -181,6 +162,31 @@ pub(crate) fn maybe_prefetch_db_more_rows(app: &mut App) {
     if let Err(msg) = crate::commands::db::load_more_db_block(app, segment_idx) {
         app.set_status(StatusKind::Error, format!("load more: {msg}"));
     }
+}
+
+/// Whether `block`'s active DB result should fetch its next page with
+/// the cursor on `row` (0-based): a paged SELECT whose loaded rows end
+/// within [`DB_PREFETCH_THRESHOLD`] of it.
+pub(crate) fn wants_next_page(block: &crate::buffer::block::BlockNode, row: usize) -> bool {
+    if !block.is_db() {
+        return false;
+    }
+    let Some(first) = block.active_result() else {
+        return false;
+    };
+    if first.get("kind").and_then(|v| v.as_str()) != Some("select") {
+        return false;
+    }
+    let has_more = first
+        .get("has_more")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let total = first
+        .get("rows")
+        .and_then(|v| v.as_array())
+        .map(|a| a.len())
+        .unwrap_or(0);
+    should_prefetch(row, total, has_more, DB_PREFETCH_THRESHOLD)
 }
 
 // ───────────── block-jump motions (g] / g[) ─────────────

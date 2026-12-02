@@ -12,6 +12,7 @@ Post-0.4.17 work lands here.
 ### Fixed
 
 - **TUI**: exporting a DB result (CSV, JSON, Markdown, INSERT) includes every row, not only the pages scrolled into view: the rest is fetched first, in large pages, and the status shows the progress; Esc or Ctrl-C stops it.
+- **TUI**: in BLOCKS view a DB result loads its next page as the cursor nears the last loaded row, like the editor does; on that last row the cursor waits for the page instead of leaving the result.
 
 ## [0.4.17] - 2026-12-01
 
