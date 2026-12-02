@@ -171,6 +171,8 @@ pub enum PromptKind {
     /// `/` (forward) or `?` (backward) search prompt. `forward`
     /// selects the prompt sigil and the executed direction.
     Search { forward: bool },
+    /// A surround command's question (tag, function name, a part).
+    Surround(crate::vim::surround::Ask),
 }
 
 #[derive(Debug)]

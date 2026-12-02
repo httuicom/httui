@@ -2,10 +2,12 @@
 
 Each case: {"id", "group", "buf", "lines", "line", "col", "keys"}.
 Every key sequence ends back in Normal mode (inserts close with <Esc>)
-except the few that probe a mode on purpose.
+except the few that probe a mode on purpose. VIM_DIFF_ONLY (comma
+separated group-name prefixes, e.g. "sur") keeps just those groups.
 """
 
 import json
+import os
 import sys
 
 BUFFERS = {
@@ -26,6 +28,33 @@ BUFFERS = {
     ],
     "para": ["para one a", "para one b", "", "para two a", "", "", "para three"],
     "nums": ["x 41 y", "count=7 and -3", "0x0f end"],
+    "sur": [
+        'say "hi there" and (a (b) c) ok',
+        "f(x, [1, 2], {k: 'v'}) `t`",
+        '<p class="x">t <b>u</b></p>',
+        "  ( spaced )  [ x ]  { y }  < z >",
+        "a*b*c _d_ e",
+    ],
+    "surml": [
+        "call(",
+        "  arg one,",
+        "  arg two",
+        ")",
+        "",
+        '"quoted',
+        'text" end',
+        "  indented (x)  ",
+    ],
+    "blocksur": [
+        "intro (text) here",
+        "",
+        "```http alias=r1",
+        "POST https://x.io/a?q=(1)",
+        'X-Note: "a b" [c]',
+        "```",
+        "",
+        "tail 'prose' end",
+    ],
     "block": [
         "# t",
         "",
@@ -316,10 +345,102 @@ group(
 )
 
 
+# --- surround (mini.surround: ys / yss / ds / cs / visual S) ----------------
+SUR_BUFS = ["sur", "surml", "quotes", "punct", "words", "uni", "space", "single", "empty"]
+ADD_TARGETS = [
+    "iw", "aw", "iW", "w", "e", "$", "0", "b", "2w", "i(", 'a"', "fo", "t)", "j",
+    "k", "ip", "s", "_", "G", "l", "h", "3l",
+]
+group("sur-add", [f"ys{t})" for t in ADD_TARGETS] + [f"ys{t}(" for t in ADD_TARGETS],
+      bufs=SUR_BUFS, where="few")
+group("sur-add", [f"ys{t})" for t in ADD_TARGETS], bufs=["sur", "surml"])
+ADD_CHARS = [")", "(", "]", "[", "}", "{", ">", "<lt>", "b", "q", '"', "'", "`", "*",
+             "_", " ", "é"]
+group("sur-char", [f"ysiw{c}" for c in ADD_CHARS] + [f"yss{c}" for c in ADD_CHARS],
+      bufs=["sur", "words", "uni", "empty", "space"], where="few")
+group("sur-count", ["2ysiw)", "3yss]", "ys2aw)", "2ys2w(", "ys3l*", "2yssb"],
+      bufs=SUR_BUFS, where="few")
+group(
+    "sur-prompt",
+    ["ysiwtdiv<CR>", 'ysiwta href="x"<CR>', "ysiwt<CR>", "ysiwfprint<CR>",
+     "ysiw?<lt><CR>><CR>", "ysiw?[<CR><Esc>", "ysiwt<Esc>", "2ysiwtb<CR>",
+     "ysstp<CR>", "ysiwf<CR>"],
+    bufs=["sur", "words", "uni"], where="few",
+)
+DEL_CHARS = [")", "(", "]", "[", "}", "{", ">", "<lt>", "b", "q", '"', "'", "`", "t",
+             "f", "*", "_", "x"]
+group("sur-del", [f"ds{c}" for c in DEL_CHARS], bufs=SUR_BUFS)
+group("sur-del-count", ["2ds)", "2ds(", "2dsb", "3ds)", "2dst", "2dsf", '2ds"'],
+      bufs=["sur", "surml", "quotes", "punct"])
+group(
+    "sur-del-prompt",
+    ["ds?(<CR>)<CR>", "ds?<lt><CR>><CR>", "ds?<CR>", "ds?(<CR><Esc>",
+     "ds?<lt>b<CR><lt>/b><CR>"],
+    bufs=["sur", "quotes"], where="few",
+)
+REPLACE = [")]", ")[", "])", "\"'", "'\"", "q)", 'b"', "t(", "(]", "]{", "}<lt>", ">)",
+           "f]", "*_", '")', "`'"]
+group("sur-repl", [f"cs{p}" for p in REPLACE], bufs=SUR_BUFS)
+# A search that fails leaves the prompt answers to run as commands, so
+# the prompt cases start where the surrounding exists.
+group(
+    "sur-repl-prompt",
+    ["cs)tdiv<CR>", "cs(fg<CR>", "cs)?<lt><CR>><CR>", "cs?(<CR>)<CR>]", "cs)t<Esc>",
+     "cs)<Esc>", "2cs)]", "cs?<CR>", "cs)tb<CR>u", "cs)fg<CR>."],
+    bufs=["sur"], where=[(1, 20), (1, 23), (2, 2), (4, 4)],
+)
+group("sur-repl-prompt", ["cs)tdiv<CR>", "cs(fg<CR>", "cs)tb<CR>u"],
+      bufs=["quotes"], where=[(2, 7)])
+group("sur-repl-prompt", ["csttp<CR>", "csttp<CR>u", "cstt<Esc>"],
+      bufs=["sur"], where=[(3, 13), (3, 17)])
+group("sur-repl-prompt", ["2csttdiv<CR>"], bufs=["sur"], where=[(3, 17)])
+group("sur-repl-prompt", ["csttp<CR>", "dst"], bufs=["quotes"], where=[(3, 13)])
+group(
+    "sur-dot",
+    ["ysiw)w.", "ysiw)ww.", "yss)j.", "ds).", 'ds"w.', "cs)].", "cs\"'w.", "2ysiw)w.",
+     "ysiw<Esc>w.)", "ds?<CR>w.)", "cs)<Esc>.]", "ysiwtb<CR>w.", "ysiw)w3.", "xds].",
+     "xcs]).", "xysfz).", "ysiw)wviwS]b.[", "ds)wviwS].("],
+    bufs=["sur", "words", "quotes", "punct"], where="few",
+)
+group(
+    "sur-undo",
+    ["ysiw)u", "yss)u", "ds)u", "ds(u", "cs)]u", "viwS)u", "VS)u", "ysiw)u<C-r>",
+     "ysj)u", "ysip)u", "dstu"],
+    bufs=SUR_BUFS, where="few",
+)
+group(
+    "sur-visual",
+    ["viwS)", "vllS]", "VS)", 'VjS"', "vjS'", "v$S)", "v2S)", "VS<Esc>", "vllS<Esc>",
+     "vhhS<Esc>", "viwStb<CR>", "vkS(", "VkS<Esc>", "viwS<Esc>u", "vS)"],
+    bufs=SUR_BUFS, where="few",
+)
+group(
+    "sur-keys",
+    ["dsx", "ys<Esc>", "ds<Esc>", "cs)<Esc>", "ysiw<Esc>", "ysy)", "d2s)", "y2s)",
+     "ys2s)", "ysq)", "ds<CR>w", "c2s", "ysyy", "ysfz)", "ysiq)"],
+    bufs=["sur", "words"], where="few",
+)
+# Inside a block body and in the prose around it; the searches stay on
+# their side of the fences (httui's surround does not cross them).
+group(
+    "sur-block",
+    ["ds)", "ds(", 'ds"', "ds]", 'csb"', 'cs"]', "ysiw)", 'ysiw"', "yss)", "yss]",
+     "viwS)", 'VS"', "2ysiw]", "ysiwtb<CR>", "ysiw)u", 'ds"u'],
+    bufs=["blocksur"], where=[(4, 0), (4, 22), (5, 0), (5, 9), (5, 14)],
+)
+group("sur-block", ["ds)", "cs)]", "ysiw)", 'yss"', "viwS]", "ds)u"],
+      bufs=["blocksur"], where=[(1, 0), (1, 6), (1, 8)])
+group("sur-block", ["ds'", "cs'\"", "ysiw)", "yss]", "viwS)"],
+      bufs=["blocksur"], where=[(8, 0), (8, 6), (8, 13)])
+
+
 def main():
     out = sys.stdout
     n = 0
+    only = [g for g in os.environ.get("VIM_DIFF_ONLY", "").split(",") if g]
     for name, keys_list, bufs, where in GROUPS:
+        if only and not any(name.startswith(g) for g in only):
+            continue
         for b in bufs:
             if isinstance(b, list):
                 lines, bname = b, "custom"

@@ -84,6 +84,7 @@ fn replay_once(app: &mut App, record: ChangeRecord) {
             replay_typed(app, &typed);
             apply_action(app, Action::ExitInsert, false);
         }
+        ChangeRecord::Surround(redo) => crate::input::apply::surround::replay(app, redo),
     }
 }
 

@@ -1,14 +1,16 @@
 //! Visual-mode keys beyond the basic verbs: `f` `t` `F` `T` `;` `,`,
 //! `n` `N`, switching `v` ↔ `V`, the edits `~` `u` `U` `>` `<` `J` `r`
-//! (and `g~` `gu` `gU` `gJ`), the linewise verbs `D` `X` `Y` `C` `S`
-//! `R`, and `ge` `gE` `g_` `gn` `gN`.
+//! (and `g~` `gu` `gU` `gJ`), the linewise verbs `D` `X` `Y` `C` `R`,
+//! surround `S`, and `ge` `gE` `g_` `gn` `gN`.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::input::action::Action;
 use crate::input::parser::normal_ext::replace_char;
 use crate::input::parser::{find_kind_to_motion, key_to_find_kind};
-use crate::input::types::{EditCmd, EditTarget, Motion, Operator, TextObject, Transform};
+use crate::input::types::{
+    EditCmd, EditTarget, Motion, Operator, SurroundCmd, TextObject, Transform,
+};
 use crate::vim::mode::Mode;
 use crate::vim::state::VimState;
 
@@ -81,7 +83,11 @@ pub(crate) fn pre(state: &mut VimState, key: KeyEvent) -> Option<Action> {
         }
         'D' | 'X' => linewise(state, Operator::Delete),
         'Y' => linewise(state, Operator::Yank),
-        'C' | 'S' | 'R' => linewise(state, Operator::Change),
+        'C' | 'R' => linewise(state, Operator::Change),
+        'S' => Some(Action::Edit(
+            EditCmd::Surround(SurroundCmd::Visual),
+            state.take_count(),
+        )),
         _ => None,
     }
 }

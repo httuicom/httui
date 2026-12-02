@@ -7,7 +7,9 @@
 # WORK_DIR (default: a temp dir) receives cases.jsonl, httui.jsonl,
 # nvim.jsonl (`nvim --clean`), nvim-vimcompat.jsonl (`--clean` plus
 # classic Vim defaults: 'startofline', `Y` = `yy`) and report.txt.
-# The report diffs httui against the vim-compat run.
+# The report diffs httui against the vim-compat run. Both `--clean`
+# runs load mini.surround from VIM_DIFF_MINI (default: lazy.nvim's
+# checkout) with the mappings httui's surround follows.
 # NVIM_CONFIG=1 also replays against the user's own config
 # (nvim-user.jsonl; no shada, clipboard off) — compare it with
 # `compare.py WORK_DIR --user`.
@@ -19,12 +21,14 @@ work="${1:-$(mktemp -d)}"
 mkdir -p "$work"
 nvim_bin="${NVIM:-nvim}"
 cases="$work/cases.jsonl"
+mini="${VIM_DIFF_MINI:-$HOME/.local/share/nvim/lazy/mini.surround}"
+[[ -d "$mini" ]] || echo "warning: no mini.surround at $mini; surround cases will differ" >&2
 
 python3 -I "$here/gen_cases.py" > "$cases"
 
-VIM_DIFF_CASES="$cases" VIM_DIFF_OUT="$work/nvim.jsonl" \
+VIM_DIFF_MINI="$mini" VIM_DIFF_CASES="$cases" VIM_DIFF_OUT="$work/nvim.jsonl" \
   "$nvim_bin" --clean --headless -c "luafile $here/nvim_run.lua" >/dev/null 2>&1 &
-VIM_DIFF_NVIM_EX="set sol | nunmap Y" VIM_DIFF_CASES="$cases" \
+VIM_DIFF_NVIM_EX="set sol | nunmap Y" VIM_DIFF_MINI="$mini" VIM_DIFF_CASES="$cases" \
   VIM_DIFF_OUT="$work/nvim-vimcompat.jsonl" \
   "$nvim_bin" --clean --headless -c "luafile $here/nvim_run.lua" >/dev/null 2>&1 &
 if [[ "${NVIM_CONFIG:-0}" == "1" ]]; then

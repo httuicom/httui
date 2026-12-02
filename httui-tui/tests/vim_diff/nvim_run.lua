@@ -20,6 +20,30 @@ if extra and extra ~= "" then
   vim.cmd(extra)
 end
 
+-- VIM_DIFF_MINI = a mini.surround checkout: load it with the mappings
+-- httui's surround mirrors.
+local mini = os.getenv("VIM_DIFF_MINI")
+if mini and mini ~= "" then
+  vim.opt.runtimepath:prepend(mini)
+  require("mini.surround").setup({
+    mappings = {
+      add = "ys",
+      delete = "ds",
+      replace = "cs",
+      find = "",
+      find_left = "",
+      highlight = "",
+      update_n_lines = "",
+      suffix_last = "",
+      suffix_next = "",
+    },
+    search_method = "cover_or_next",
+  })
+  pcall(vim.keymap.del, "x", "ys")
+  vim.keymap.set("x", "S", [[:<C-u>lua MiniSurround.add('visual')<CR>]], { silent = true })
+  vim.keymap.set("n", "yss", "ys_", { remap = true })
+end
+
 for raw in io.lines(cases_path) do
   if raw:match("%S") then
     local c = vim.json.decode(raw)

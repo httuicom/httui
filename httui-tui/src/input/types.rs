@@ -278,6 +278,24 @@ pub enum EditCmd {
     Increment { down: bool },
     /// `R` — overwrite chars until `<Esc>`.
     EnterReplace,
+    /// `ys` / `ds` / `cs` / visual `S`; see [`crate::vim::surround`].
+    Surround(SurroundCmd),
+}
+
+/// A surround step the grammar parsed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SurroundCmd {
+    /// `ys` + a motion or text object and its count; the action's count
+    /// is the one typed before `ys`.
+    Target(EditTarget, usize),
+    /// Visual `S`.
+    Visual,
+    /// `ds{char}`.
+    Delete(char),
+    /// `cs{char}`: find it; the new surrounding comes next.
+    ReplaceFrom(char),
+    /// The surrounding a waiting surround command reads.
+    Char(char),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
