@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Post-0.4.17 work lands here.
 
+### Fixed
+
+- **TUI**: exporting a DB result (CSV, JSON, Markdown, INSERT) includes every row, not only the pages scrolled into view: the rest is fetched first, in large pages, and the status shows the progress; Esc or Ctrl-C stops it.
+
 ## [0.4.17] - 2026-12-01
 
 ### Added

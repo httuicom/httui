@@ -81,10 +81,19 @@ pub fn handle_db_block_result(
                     Some(DbResult::Select { rows, has_more, .. }) => (rows.clone(), *has_more),
                     Some(DbResult::Error { message, .. }) => {
                         app.set_status(StatusKind::Error, format!("load more: {message}"));
+                        let msg = message.clone();
+                        super::export_all::on_page(app, segment_idx, doc_key.as_deref(), Err(msg));
                         return;
                     }
                     _ => {
-                        app.set_status(StatusKind::Error, "load more: unexpected response shape");
+                        let msg = "unexpected response shape";
+                        app.set_status(StatusKind::Error, format!("load more: {msg}"));
+                        super::export_all::on_page(
+                            app,
+                            segment_idx,
+                            doc_key.as_deref(),
+                            Err(msg.into()),
+                        );
                         return;
                     }
                 };
@@ -112,9 +121,11 @@ pub fn handle_db_block_result(
                     .unwrap_or(0);
                 let suffix = if new_has_more { "+" } else { "" };
                 app.set_status(StatusKind::Info, format!("loaded {new_total}{suffix} rows"));
+                super::export_all::on_page(app, segment_idx, doc_key.as_deref(), Ok(new_has_more));
             }
             Err(msg) => {
                 app.set_status(StatusKind::Error, format!("load more: {msg}"));
+                super::export_all::on_page(app, segment_idx, doc_key.as_deref(), Err(msg));
             }
         },
         DbBlockResultKind::Explain => match outcome {
@@ -205,6 +216,16 @@ pub fn cancel_running_query(app: &mut App) -> bool {
 /// the pre-flight (no cache, no connection, ref resolution …)
 /// failed — the caller surfaces that as a status hint.
 pub(crate) fn load_more_db_block(app: &mut App, segment_idx: usize) -> Result<(), String> {
+    load_more_db_block_paged(app, segment_idx, None)
+}
+
+/// [`load_more_db_block`] asking for `page_rows` rows instead of the
+/// block's own `limit` (an export gathers the rest in big pages).
+pub(crate) fn load_more_db_block_paged(
+    app: &mut App,
+    segment_idx: usize,
+    page_rows: Option<u64>,
+) -> Result<(), String> {
     if app.running_query.is_some() {
         return Err("another query is already running".into());
     }
@@ -267,11 +288,13 @@ pub(crate) fn load_more_db_block(app: &mut App, segment_idx: usize) -> Result<()
     if connection_id_raw.is_empty() {
         return Err("no connection on block".into());
     }
-    let limit = block
-        .params
-        .get("limit")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(100);
+    let limit = page_rows.unwrap_or_else(|| {
+        block
+            .params
+            .get("limit")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(100)
+    });
     let timeout_ms = block.params.get("timeout_ms").and_then(|v| v.as_u64());
 
     let inputs = crate::commands::xref::RefInputs::for_active(app, segment_idx);

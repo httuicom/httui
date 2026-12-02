@@ -141,58 +141,8 @@ pub fn confirm_export_picker(app: &mut App) {
         | crate::app::BlockExportFormat::Json
         | crate::app::BlockExportFormat::Markdown
         | crate::app::BlockExportFormat::Insert => {
-            if block.cached_result.is_none() {
-                app.set_status(StatusKind::Info, "block has no cached result");
-                return;
-            }
-            let first = match block.active_result() {
-                Some(v) => v,
-                None => {
-                    app.set_status(StatusKind::Info, "result is empty");
-                    return;
-                }
-            };
-            let columns: Vec<httui_core::db::connections::ColumnInfo> = first
-                .get("columns")
-                .and_then(|v| serde_json::from_value(v.clone()).ok())
-                .unwrap_or_default();
-            let rows: Vec<serde_json::Value> = first
-                .get("rows")
-                .and_then(|v| v.as_array().cloned())
-                .unwrap_or_default();
-            if !httui_core::blocks::db_export::has_exportable_rows(&columns, &rows) {
-                app.set_status(StatusKind::Info, "no rows to export");
-                return;
-            }
-            let payload = match format {
-                crate::app::BlockExportFormat::Csv => {
-                    httui_core::blocks::db_export::to_csv(&columns, &rows)
-                }
-                crate::app::BlockExportFormat::Json => {
-                    httui_core::blocks::db_export::to_json(&rows)
-                }
-                crate::app::BlockExportFormat::Markdown => {
-                    httui_core::blocks::db_export::to_markdown(&columns, &rows)
-                }
-                crate::app::BlockExportFormat::Insert => {
-                    let sql = block
-                        .params
-                        .get("query")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("");
-                    let table =
-                        httui_core::blocks::db_export::infer_table_name(sql).unwrap_or_default();
-                    httui_core::blocks::db_export::to_inserts(&columns, &rows, &table)
-                }
-                _ => unreachable!("filtered by outer match"),
-            };
-            let summary = format!(
-                "copied {} ({} rows, {} bytes) to clipboard",
-                format.label(),
-                rows.len(),
-                payload.len()
-            );
-            (payload, summary)
+            super::export_all::start(app, state.segment_idx, &block, format);
+            return;
         }
 
         // ─── HTTP formats ───
@@ -243,14 +193,64 @@ pub fn confirm_export_picker(app: &mut App) {
     };
 
     let (payload, summary) = payload_with_summary;
-    match crate::clipboard::set_text(&payload) {
-        Ok(()) => {
-            app.set_status(StatusKind::Info, summary);
-        }
-        Err(e) => {
-            app.set_status(StatusKind::Error, e);
-        }
+    copy_export(app, &payload, summary);
+}
+
+/// Copy an export to the clipboard; `summary` is the status on success.
+pub(crate) fn copy_export(app: &mut App, payload: &str, summary: String) {
+    match crate::clipboard::set_text(payload) {
+        Ok(()) => app.set_status(StatusKind::Info, summary),
+        Err(e) => app.set_status(StatusKind::Error, e),
     }
+}
+
+/// `block`'s active DB result serialized as `format`, with the status
+/// summary; `Err` is the status to show instead (nothing to export).
+pub(crate) fn db_export_payload(
+    block: &crate::buffer::block::BlockNode,
+    format: crate::app::BlockExportFormat,
+) -> Result<(String, String), String> {
+    if block.cached_result.is_none() {
+        return Err("block has no cached result".into());
+    }
+    let first = block.active_result().ok_or("result is empty")?;
+    let columns: Vec<httui_core::db::connections::ColumnInfo> = first
+        .get("columns")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .unwrap_or_default();
+    let rows: Vec<serde_json::Value> = first
+        .get("rows")
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default();
+    if !httui_core::blocks::db_export::has_exportable_rows(&columns, &rows) {
+        return Err("no rows to export".into());
+    }
+    let payload = match format {
+        crate::app::BlockExportFormat::Csv => {
+            httui_core::blocks::db_export::to_csv(&columns, &rows)
+        }
+        crate::app::BlockExportFormat::Json => httui_core::blocks::db_export::to_json(&rows),
+        crate::app::BlockExportFormat::Markdown => {
+            httui_core::blocks::db_export::to_markdown(&columns, &rows)
+        }
+        crate::app::BlockExportFormat::Insert => {
+            let sql = block
+                .params
+                .get("query")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let table = httui_core::blocks::db_export::infer_table_name(sql).unwrap_or_default();
+            httui_core::blocks::db_export::to_inserts(&columns, &rows, &table)
+        }
+        other => return Err(format!("{} is not a result export", other.label())),
+    };
+    let summary = format!(
+        "copied {} ({} rows, {} bytes) to clipboard",
+        format.label(),
+        rows.len(),
+        payload.len()
+    );
+    Ok((payload, summary))
 }
 
 #[cfg(test)]
