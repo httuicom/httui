@@ -102,6 +102,8 @@ pub struct App {
     /// Used by both the renderer (spinner) and the dispatcher
     /// (`Ctrl-C` to cancel).
     pub running_query: Option<RunningQuery>,
+    /// A DB export waiting for the pages of its result not loaded yet.
+    pub pending_db_export: Option<crate::commands::db::PendingDbExport>,
     /// Top row index of each DB block's result-table viewport,
     /// keyed by `segment_idx`. Persists across cursor moves so the
     /// scroll feels like an editor pane (cursor floats inside the
@@ -251,6 +253,7 @@ impl App {
             session_overrides: crate::session_overrides::ConnectionOverrideStore::default(),
             event_sender: None,
             running_query: None,
+            pending_db_export: None,
             result_viewport_top: std::collections::HashMap::new(),
             schema_cache: crate::schema::SchemaCache::new(),
             active_env_name: None,
