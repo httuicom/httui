@@ -80,6 +80,21 @@ async fn a_failed_motion_or_unknown_key_runs_nothing() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_job_left_behind_by_a_note_switch_is_dropped() {
+    for keys in ["ysiw", "cs)"] {
+        let mut v = vim(&["x (a) y"], 1, 3).await;
+        v.keys(keys);
+        assert!(v.app.vim.edit.surround_job.is_some(), "{keys}");
+        v.app
+            .document_mut()
+            .unwrap()
+            .insert_text_in_segment(0, 0, "zz ");
+        v.keys("]");
+        assert_eq!(v.lines(), ["zz x (a) y"], "{keys}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn prompts_build_tags_calls_and_custom_pairs() {
     check(
         LINE,

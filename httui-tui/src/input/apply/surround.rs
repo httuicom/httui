@@ -186,6 +186,7 @@ fn start_visual(app: &mut App, times: usize) {
             seg,
             marks,
             undo: start,
+            len: rope.len_chars(),
         })
     });
     crate::input::apply::operator::return_from_visual(app);
@@ -214,16 +215,20 @@ fn replace_from(app: &mut App, input: Input, count: usize, recording: bool) {
         count,
     };
     record(app, recording, redo);
-    if let Some((seg, found, _)) = found {
-        wait(
-            app,
-            Job::Replace {
-                seg,
-                found,
-                input,
-                count,
-            },
-        );
+    let len = app
+        .document()
+        .and_then(prose_cursor)
+        .map_or(0, |(_, _, rope)| rope.len_chars());
+    if let Some((seg, found, cursor)) = found {
+        let job = Job::Replace {
+            seg,
+            found,
+            input,
+            count,
+            cursor,
+            len,
+        };
+        wait(app, job);
     }
 }
 
@@ -241,6 +246,9 @@ fn surrounding(app: &mut App, c: char, recording: bool) {
 fn finish(app: &mut App, job: Job, left: String, right: String, recording: bool) {
     match job {
         Job::Add { at, times, redo } => {
+            if !unmoved(app, at.seg, at.undo, at.len) {
+                return;
+            }
             let (left, right) = (left.repeat(times), right.repeat(times));
             add(app, at, &left, &right);
             if let Some((target, count)) = redo {
@@ -258,8 +266,12 @@ fn finish(app: &mut App, job: Job, left: String, right: String, recording: bool)
             found,
             input,
             count,
+            cursor,
+            len,
         } => {
-            let cursor = prose_cursor_offset(app).unwrap_or(found.left.0);
+            if !unmoved(app, seg, cursor, len) {
+                return;
+            }
             run(app, seg, cursor, |r| {
                 plan::replace(r, &found, &left, &right)
             });
@@ -331,6 +343,7 @@ fn target_at(app: &mut App, target: EditTarget, count: usize) -> Option<AddAt> {
     };
     let (seg, _, rope) = prose_cursor(doc)?;
     let blank_line = crate::vim::edit::line_text(rope, rope.char_to_line(cursor)).is_empty();
+    let len = rope.len_chars();
     let span = match (span, target) {
         // Under an operator `h` in column 0 covers nothing instead of failing.
         (Span::Failed, EditTarget::Motion(Motion::Left)) => Span::Empty,
@@ -346,6 +359,7 @@ fn target_at(app: &mut App, target: EditTarget, count: usize) -> Option<AddAt> {
                 seg,
                 marks: Marks::of_range(rope, op_range::lines_range(rope, 0, 0)),
                 undo: 0,
+                len: 0,
             });
         }
         (span, _) => span,
@@ -360,6 +374,7 @@ fn target_at(app: &mut App, target: EditTarget, count: usize) -> Option<AddAt> {
             seg,
             marks: Marks::empty(rope, cursor, exclusive),
             undo: cursor,
+            len,
         }),
         Span::Text {
             seg, range, undo, ..
@@ -367,6 +382,7 @@ fn target_at(app: &mut App, target: EditTarget, count: usize) -> Option<AddAt> {
             seg,
             marks: Marks::of_range(rope, range),
             undo,
+            len,
         }),
     }
 }
@@ -389,8 +405,14 @@ fn find(app: &mut App, input: &Input, count: usize) -> Option<(usize, Found, usi
     found.map(|f| (seg, f, off))
 }
 
-fn prose_cursor_offset(app: &App) -> Option<usize> {
-    app.document().and_then(prose_cursor).map(|(_, off, _)| off)
+/// Still on the note and spot a waiting job was resolved on: a key in
+/// between that switched tab or pane drops the job.
+fn unmoved(app: &App, seg: usize, cursor: usize, len: usize) -> bool {
+    app.document()
+        .and_then(prose_cursor)
+        .is_some_and(|(s, off, rope)| {
+            s == seg && rope.len_chars() == len && off == op_range::clamp_off_eol(rope, cursor)
+        })
 }
 
 /// Run `plan` over prose run `seg` as one undo step that brings the

@@ -107,13 +107,14 @@ pub fn output_from(id: char, answers: &[String]) -> (String, String) {
     }
 }
 
-/// Where an add goes: the prose run, its marks, and where undoing it
-/// leaves the cursor.
+/// Where an add goes: the prose run, its marks, where undoing it
+/// leaves the cursor, and the run's length when it was resolved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AddAt {
     pub seg: usize,
     pub marks: Marks,
     pub undo: usize,
+    pub len: usize,
 }
 
 /// A surround command waiting for its surrounding or prompt answers.
@@ -126,11 +127,14 @@ pub enum Job {
         times: usize,
         redo: Option<(EditTarget, usize)>,
     },
+    /// `cursor` / `len`: the cursor and the run's length at the search.
     Replace {
         seg: usize,
         found: Found,
         input: Input,
         count: usize,
+        cursor: usize,
+        len: usize,
     },
     /// `ds?`: the prompts give the surrounding to delete.
     DeleteInput { count: usize },
