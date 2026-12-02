@@ -22,6 +22,10 @@ pub(super) struct FooterParts {
     /// Index into `left` of the span shortened when even the bare
     /// right side doesn't fit (a URL path, a connection name).
     pub flex: Option<usize>,
+    /// Groups of indices into `left` dropped, group by group, before
+    /// the flex span is shortened: the state label and its separator
+    /// say less than the path or the connection they stand next to.
+    pub spare: &'static [&'static [usize]],
     /// Flush-right items, joined by ` · `.
     pub right: Vec<Span<'static>>,
     /// Trail `right` with the run hint, room permitting.
@@ -34,16 +38,29 @@ pub(super) fn chrome_bg() -> Color {
     crate::ui::palette::block_chrome_bg()
 }
 
+/// What a header shows besides the block itself. DOC cards use the
+/// default; a BLOCKS pane marks its focused header field and a draft
+/// not yet saved.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct HeaderState {
+    /// Underline what the block talks to — its host, connection or cwd
+    /// — in the accent color: the field has the focus.
+    pub target_focused: bool,
+    /// Trail the identity with an amber `•`.
+    pub dirty: bool,
+}
+
 /// Header bar dispatcher — paints kind-specific content on a chrome
 /// bg row. DB blocks get `[DB] alias · vault [RW] subtype`; HTTP
 /// gets `[HTTP] alias · METHOD host`; E2E and unknown kinds get a
 /// minimal `[BLK] alias`. Right-aligned keymap hint applies to all.
-pub(super) fn render_db_header_bar(
+pub(crate) fn render_header_bar(
     frame: &mut Frame,
     area: Rect,
     b: &BlockNode,
     names: &ConnectionNames,
     hints: &CardHints,
+    state: HeaderState,
 ) {
     if area.width == 0 || area.height == 0 {
         return;
@@ -64,6 +81,21 @@ pub(super) fn render_db_header_bar(
     } else {
         generic_header_left_spans(b, "BLK", Color::DarkGray, bg)
     };
+    if state.target_focused {
+        if let Some(span) = target_index(b).and_then(|i| left.get_mut(i)) {
+            span.style = span
+                .style
+                .fg(crate::ui::palette::accent())
+                .add_modifier(Modifier::UNDERLINED);
+        }
+    }
+    if state.dirty {
+        left.push(Span::styled(
+            "  •",
+            bg.fg(crate::ui::palette::amber())
+                .add_modifier(Modifier::BOLD),
+        ));
+    }
     // Prepend a state dot so the user can see at a glance whether
     // the block is idle / cached / running / errored. Inserted at
     // index 1 so it follows the leading single-space pad — the
@@ -80,16 +112,29 @@ pub(super) fn render_db_header_bar(
     let used = spans_width(&left);
     let space_for_hint = (area.width as usize).saturating_sub(used);
     let mut all_spans = left;
-    // The longest hint that fits; none when even the run chord doesn't.
+    // The longest hint that fits a cell clear of the identity; none
+    // when even the run chord doesn't.
     if let Some(hint) = header_hints(b, hints)
         .into_iter()
-        .find(|h| h.chars().count() <= space_for_hint)
+        .find(|h| h.chars().count() < space_for_hint)
     {
         let pad_len = space_for_hint - hint.chars().count();
         all_spans.push(Span::styled(" ".repeat(pad_len), bg));
         all_spans.push(Span::styled(hint, bg.fg(crate::ui::palette::muted())));
     }
     frame.render_widget(Paragraph::new(Line::from(all_spans)), area);
+}
+
+/// Index, in a kind's left spans, of the span naming what the block
+/// talks to: the HTTP host, the DB connection, the shell cwd.
+fn target_index(b: &BlockNode) -> Option<usize> {
+    if b.is_http() {
+        Some(7)
+    } else if b.is_db() || b.is_shell() {
+        Some(5)
+    } else {
+        None
+    }
 }
 
 /// Header hints from longest to shortest.
@@ -139,7 +184,17 @@ fn fit_footer(mut parts: FooterParts, run: &str, width: u16, bg: Style) -> Line<
             break;
         }
     }
-    let over = (left_w + spans_width(&right)).saturating_sub(width);
+    for group in parts.spare {
+        if spans_width(&parts.left) + spans_width(&right) <= width {
+            break;
+        }
+        for &i in *group {
+            if let Some(span) = parts.left.get_mut(i) {
+                span.content = "".into();
+            }
+        }
+    }
+    let over = (spans_width(&parts.left) + spans_width(&right)).saturating_sub(width);
     if let Some(span) = parts.flex.and_then(|i| parts.left.get_mut(i)) {
         if over > 0 {
             let keep = span.content.chars().count().saturating_sub(over + 1).max(1);
@@ -270,7 +325,7 @@ fn generic_header_left_spans(
 }
 
 /// Footer bar dispatcher — kind-specific summary on a chrome-bg row.
-pub(super) fn render_db_footer_bar(
+pub(crate) fn render_footer_bar(
     frame: &mut Frame,
     area: Rect,
     b: &BlockNode,
@@ -307,6 +362,7 @@ pub(super) fn render_db_footer_bar(
                 Span::styled(dot_label, bg.fg(crate::ui::palette::secondary())),
             ],
             flex: None,
+            spare: &[],
             right: Vec::new(),
             run_hint: true,
         }
@@ -358,6 +414,8 @@ fn db_footer_spans(
     FooterParts {
         left,
         flex: Some(5),
+        // The label, its separator, then the ` (rw)` mode.
+        spare: &[&[3, 4], &[6]],
         right,
         run_hint: true,
     }
@@ -467,6 +525,21 @@ mod tests {
     }
 
     #[test]
+    fn a_narrow_db_footer_drops_the_label_and_the_mode_before_the_connection() {
+        let mut b = db_block("q", "production");
+        b.cached_result = Some(json!({
+            "stats": {"elapsed_ms": 5},
+            "results": [{"kind": "select", "rows": [], "has_more": false}]
+        }));
+        let (_, wide) = bars(&b, &CardHints::default(), 80);
+        assert!(wide.contains("connected  ·  production (rw)"), "{wide}");
+        let (_, narrow) = bars(&b, &CardHints::default(), 36);
+        assert!(narrow.contains("production  │"), "{narrow}");
+        assert!(!narrow.contains("connected") && !narrow.contains("(rw)"));
+        assert!(narrow.ends_with("0 rows · 5ms "), "{narrow}");
+    }
+
+    #[test]
     fn db_footer_spans_surface_cached_when_state_is_cached() {
         let mut b = db_block("q", "prod");
         b.state = ExecutionState::Cached;
@@ -502,8 +575,15 @@ mod tests {
         let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, 2)).unwrap();
         let names = ConnectionNames::new();
         t.draw(|f| {
-            render_db_header_bar(f, Rect::new(0, 0, width, 1), b, &names, hints);
-            render_db_footer_bar(f, Rect::new(0, 1, width, 1), b, &names, hints);
+            render_header_bar(
+                f,
+                Rect::new(0, 0, width, 1),
+                b,
+                &names,
+                hints,
+                HeaderState::default(),
+            );
+            render_footer_bar(f, Rect::new(0, 1, width, 1), b, &names, hints);
         })
         .unwrap();
         let buf = t.backend().buffer().clone();
@@ -553,6 +633,15 @@ mod tests {
         let (_, footer) = bars(&long, &standard(), 80);
         assert!(footer.ends_with("200 OK · 544ms · 395 B "), "{footer}");
         assert!(footer.contains('…'), "{footer}");
+        assert!(
+            !footer.contains("connected"),
+            "the label went first: {footer}"
+        );
+        // A split pane: the label goes, the path stays whole.
+        let (_, footer) = bars(&b, &standard(), 52);
+        assert!(footer.contains("/users  │"), "{footer}");
+        assert!(footer.ends_with("200 OK · 544ms · 395 B "), "{footer}");
+        assert!(!footer.contains("connected"), "{footer}");
     }
 
     #[test]
@@ -579,5 +668,109 @@ mod tests {
         assert!(footer.ends_with("press `r` to run "), "{footer}");
         let (header, _) = bars(&generic, &CardHints::default(), 14);
         assert!(!header.contains("run"), "no room for any hint: {header}");
+    }
+
+    /// The header row of `b` with `state`, and the cells of `needle`.
+    fn header_cells(b: &BlockNode, state: HeaderState, needle: &str) -> Vec<ratatui::buffer::Cell> {
+        let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 1)).unwrap();
+        t.draw(|f| {
+            let names = ConnectionNames::new();
+            render_header_bar(
+                f,
+                Rect::new(0, 0, 80, 1),
+                b,
+                &names,
+                &CardHints::default(),
+                state,
+            )
+        })
+        .unwrap();
+        let buf = t.backend().buffer().clone();
+        let row: String = (0..80).map(|x| buf[(x, 0)].symbol()).collect();
+        let at = row[..row
+            .find(needle)
+            .unwrap_or_else(|| panic!("{needle} in {row}"))]
+            .chars()
+            .count() as u16;
+        (at..at + needle.chars().count() as u16)
+            .map(|x| buf[(x, 0)].clone())
+            .collect()
+    }
+
+    #[test]
+    fn a_focused_target_is_underlined_in_the_accent_color() {
+        let focused = HeaderState {
+            target_focused: true,
+            dirty: false,
+        };
+        let shell = crate::buffer::Document::from_markdown("```shell cwd=/srv\nls\n```\n").unwrap();
+        let shell = shell
+            .segments()
+            .iter()
+            .find_map(|s| match s {
+                crate::buffer::Segment::Block(b) => Some(b.clone()),
+                _ => None,
+            })
+            .unwrap();
+        for (b, target) in [
+            (db_block("q", "prod"), "prod"),
+            (shell, "/srv"),
+            (http_block("https://x.com/a"), "x.com"),
+        ] {
+            for cell in header_cells(&b, focused, target) {
+                assert_eq!(cell.fg, crate::ui::palette::accent(), "{target}");
+                assert!(cell.modifier.contains(Modifier::UNDERLINED), "{target}");
+            }
+            let plain = header_cells(&b, HeaderState::default(), target);
+            assert!(!plain[0].modifier.contains(Modifier::UNDERLINED));
+        }
+        let mut generic = db_block("n", "p");
+        generic.block_type = "e2e".into();
+        let cells = header_cells(&generic, focused, "n");
+        assert!(
+            !cells[0].modifier.contains(Modifier::UNDERLINED),
+            "no target"
+        );
+    }
+
+    #[test]
+    fn the_hint_never_touches_the_identity() {
+        let b = db_block("q", "prod");
+        let names = ConnectionNames::new();
+        let spans = db_header_left_spans(&b, &names, Style::default());
+        // The identity, the state dot and its space, then exactly "r run ".
+        let width = (spans_width(&spans) + 2 + "r run ".len()) as u16;
+        let (header, _) = bars(&b, &CardHints::default(), width);
+        assert!(!header.contains("run"), "no gap, no hint: {header}");
+        let (header, _) = bars(&b, &CardHints::default(), width + 1);
+        assert!(header.ends_with("postgres r run "), "{header}");
+    }
+
+    #[test]
+    fn a_dirty_header_trails_an_amber_dot() {
+        let state = HeaderState {
+            target_focused: false,
+            dirty: true,
+        };
+        let dot = header_cells(&db_block("q", "prod"), state, "•");
+        assert_eq!(dot[0].fg, crate::ui::palette::amber());
+        let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 1)).unwrap();
+        t.draw(|f| {
+            let names = ConnectionNames::new();
+            let b = db_block("q", "prod");
+            render_header_bar(
+                f,
+                Rect::new(0, 0, 80, 1),
+                &b,
+                &names,
+                &CardHints::default(),
+                HeaderState::default(),
+            );
+        })
+        .unwrap();
+        let row: String = (0..80)
+            .map(|x| t.backend().buffer()[(x, 0)].symbol().to_string())
+            .collect();
+        assert!(!row.contains('•'), "{row}");
     }
 }

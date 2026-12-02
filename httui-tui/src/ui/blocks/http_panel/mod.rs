@@ -133,6 +133,8 @@ pub(super) fn http_footer_spans(
     FooterParts {
         left,
         flex: Some(flex),
+        // The state label and its separator.
+        spare: &[&[3, 4]],
         right,
         run_hint: true,
     }

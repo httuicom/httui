@@ -7,8 +7,6 @@ use crate::app::{BlockMeta, FileBlocks, RegionEdit};
 use crate::pane::Pane;
 
 pub(super) struct ParsedView {
-    /// The block's alias, from the draft when there is one.
-    pub alias: Option<String>,
     pub method: Option<String>,
     pub url: Option<String>,
     /// `(key, value, enabled)`. A disabled header (`# ` in the fence) carries
@@ -17,13 +15,7 @@ pub(super) struct ParsedView {
     /// Query parameters, same shape as `headers`.
     pub params: Vec<(String, String, bool)>,
     pub body: String,
-    pub connection: Option<String>,
-    /// A shell block's working directory as written in the fence.
-    pub cwd: Option<String>,
-    pub cached: String,
     pub cached_json: Option<serde_json::Value>,
-    /// Active statement of a multi-statement DB result.
-    pub result_idx: usize,
     pub raw: String,
     /// What the language server says about the fields.
     pub marks: super::FieldMarks,
@@ -32,17 +24,12 @@ pub(super) struct ParsedView {
 impl ParsedView {
     pub(super) fn empty() -> Self {
         Self {
-            alias: None,
             method: None,
             url: None,
             headers: Vec::new(),
             params: Vec::new(),
             body: String::new(),
-            connection: None,
-            cwd: None,
-            cached: String::new(),
             cached_json: None,
-            result_idx: 0,
             raw: String::new(),
             marks: Default::default(),
         }
@@ -58,26 +45,14 @@ pub(super) fn load_view(
     // Run output never sits on disk (SQLite cache + in-memory
     // `BlockNode.cached_result`), so the pane document is the only
     // path the renderer can surface it from.
-    let node = block_node_from_pane(vault_path, pane, file, block);
-    let result_idx = node.as_ref().map(|b| b.active_result_index()).unwrap_or(0);
-    let cached_from_pane = node.and_then(|b| {
-        b.cached_result
-            .as_ref()
-            .map(|v| (serialize_cached_result(v), v.clone()))
-    });
+    let cached_json =
+        block_node_from_pane(vault_path, pane, file, block).and_then(|b| b.cached_result);
     // Draft wins over disk so committed-but-unsaved edits show.
-    if let Some(draft) = pane.block_draft.as_ref() {
-        if draft.is_for(&file.path, block.line_start, &block.block_type) {
-            let raw = httui_core::blocks::serialize_block(&draft.block);
-            let mut view = parsed_to_view(&draft.block, raw);
-            if let Some((c, json)) = cached_from_pane {
-                view.cached = c;
-                view.cached_json = Some(json);
-                view.result_idx = result_idx;
-                view.result_idx = result_idx;
-            }
-            return view;
-        }
+    if let Some(draft) = draft_for(pane, file, block) {
+        let raw = httui_core::blocks::serialize_block(&draft.block);
+        let mut view = parsed_to_view(&draft.block, raw);
+        view.cached_json = cached_json;
+        return view;
     }
     let Ok(raw) =
         httui_core::fs::read_note(&vault_path.to_string_lossy(), &file.path.to_string_lossy())
@@ -96,63 +71,48 @@ pub(super) fn load_view(
     let start = p.line_start.min(end);
     let raw_block = lines[start..=end].join("\n");
     let mut view = parsed_to_view(p, raw_block);
-    if let Some((c, json)) = cached_from_pane {
-        view.cached = c;
-        view.cached_json = Some(json);
-    }
+    view.cached_json = cached_json;
     view
 }
 
-fn serialize_cached_result(v: &serde_json::Value) -> String {
-    if let Some(obj) = v.as_object() {
-        if let Some(status) = obj.get("status").and_then(|s| s.as_i64()) {
-            let mut summary = format!("{status}");
-            if let Some(text) = obj.get("status_text").and_then(|s| s.as_str()) {
-                if !text.is_empty() {
-                    summary.push(' ');
-                    summary.push_str(text);
-                }
-            }
-            if let Some(elapsed) = obj
-                .get("elapsed_ms")
-                .or_else(|| obj.get("total_ms"))
-                .and_then(|v| v.as_u64())
-            {
-                summary.push_str(" · ");
-                summary.push_str(&format!("{elapsed}ms"));
-            }
-            if let Some(size) = obj.get("size_bytes").and_then(|v| v.as_u64()) {
-                summary.push_str(" · ");
-                summary.push_str(&format_bytes(size));
-            }
-            let mut out = summary;
-            if let Some(body) = obj.get("body") {
-                let body_str = match body {
-                    serde_json::Value::String(s) => s.clone(),
-                    _ => serde_json::to_string_pretty(body).unwrap_or_else(|_| body.to_string()),
-                };
-                out.push('\n');
-                out.push_str(&body_str);
-            }
-            return out;
-        }
-        if let Some(results) = obj.get("results").and_then(|r| r.as_array()) {
-            if let Some(first) = results.first() {
-                return serde_json::to_string_pretty(first).unwrap_or_else(|_| first.to_string());
-            }
-        }
-    }
-    serde_json::to_string_pretty(v).unwrap_or_else(|_| v.to_string())
+/// The pane's draft of `block`, when it has one.
+fn draft_for<'a>(
+    pane: &'a Pane,
+    file: &FileBlocks,
+    block: &BlockMeta,
+) -> Option<&'a crate::app::BlockDraft> {
+    pane.block_draft
+        .as_deref()
+        .filter(|d| d.is_for(&file.path, block.line_start, &block.block_type))
 }
 
-pub(super) fn format_bytes(n: u64) -> String {
-    if n < 1024 {
-        format!("{n}b")
-    } else if n < 1024 * 1024 {
-        format!("{:.1}kb", n as f64 / 1024.0)
-    } else {
-        format!("{:.1}mb", n as f64 / (1024.0 * 1024.0))
+/// The block as its card paints it: the pane's node (else the disk's,
+/// else a bare one) for its run state and result, carrying the draft's
+/// fields when there is one so the header names what will run.
+pub(super) fn card_node(
+    vault: &Path,
+    file: &FileBlocks,
+    block: &BlockMeta,
+    pane: &Pane,
+) -> crate::buffer::block::BlockNode {
+    let mut node = block_node_from_pane(vault, pane, file, block)
+        .or_else(|| load_block_node(vault, file, block))
+        .unwrap_or_else(|| crate::buffer::block::BlockNode {
+            id: block_node_id(file, block),
+            raw: ropey::Rope::new(),
+            block_type: block.block_type.clone(),
+            alias: block.alias.clone(),
+            display_mode: None,
+            params: serde_json::json!({}),
+            state: crate::buffer::block::ExecutionState::Idle,
+            cached_result: None,
+            result_idx: 0,
+        });
+    if let Some(draft) = draft_for(pane, file, block) {
+        node.params = draft.block.params.clone();
+        node.alias = draft.block.alias.clone();
     }
+    node
 }
 
 fn parsed_to_view(p: &httui_core::blocks::parser::ParsedBlock, raw: String) -> ParsedView {
@@ -177,28 +137,13 @@ fn parsed_to_view(p: &httui_core::blocks::parser::ParsedBlock, raw: String) -> P
         .unwrap_or("")
         .trim_end_matches('\n')
         .to_string();
-    let connection = p
-        .params
-        .get("connection")
-        .or_else(|| p.params.get("connection_id"))
-        .and_then(|v| v.as_str())
-        .map(str::to_string);
     ParsedView {
-        alias: p.alias.clone().filter(|a| !a.is_empty()),
         method,
         url,
         headers,
         params,
         body,
-        connection,
-        cwd: p
-            .params
-            .get("cwd")
-            .and_then(|v| v.as_str())
-            .map(str::to_string),
-        cached: String::new(),
         cached_json: None,
-        result_idx: 0,
         raw,
         marks: Default::default(),
     }

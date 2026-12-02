@@ -12,7 +12,9 @@ use ratatui::{
 
 use crate::buffer::block::{BlockNode, ExecutionState};
 
-pub(super) fn render_result_separator(frame: &mut Frame, area: Rect) {
+use super::tab_row::{render_tab_row, TabCell, TabStyles};
+
+pub(crate) fn render_result_separator(frame: &mut Frame, area: Rect) {
     if area.width == 0 || area.height == 0 {
         return;
     }
@@ -65,28 +67,30 @@ pub(crate) fn render_result_tab_bar_for(
     block_type: &str,
 ) {
     use crate::app::ResultPanelTab;
-    let active_style = Style::default()
-        .fg(Color::White)
-        .add_modifier(Modifier::BOLD | Modifier::UNDERLINED);
-    let inactive_style = Style::default().fg(Color::DarkGray);
-    let mut spans: Vec<Span<'static>> = Vec::new();
-    spans.push(Span::raw(" "));
-    for tab in ResultPanelTab::variants_for(block_type) {
-        let style = if *tab == selected {
-            active_style
-        } else {
-            inactive_style
-        };
-        let label = match (*tab, result_count) {
+    let variants = ResultPanelTab::variants_for(block_type);
+    let cells: Vec<TabCell> = variants
+        .iter()
+        .map(|tab| match (*tab, result_count) {
             // Pluralize Result(s) when multi-statement returned >1
             // (DB only — HTTP never has multi).
-            (ResultPanelTab::Result, Some(n)) if n > 1 => format!("Results ({n})"),
-            _ => tab.label_for(block_type).to_string(),
-        };
-        spans.push(Span::styled(label, style));
-        spans.push(Span::raw("    "));
-    }
-    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+            (ResultPanelTab::Result, Some(n)) if n > 1 => TabCell::plain(format!("Results ({n})")),
+            _ => TabCell::plain(tab.label_for(block_type)),
+        })
+        .collect();
+    let active = variants
+        .iter()
+        .position(|t| *t == selected)
+        .unwrap_or(usize::MAX);
+    let dim = Style::default().fg(Color::DarkGray);
+    let styles = TabStyles {
+        active: Style::default()
+            .fg(Color::White)
+            .add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
+        inactive: dim,
+        empty: dim,
+        detail: dim,
+    };
+    render_tab_row(frame, area, &cells, active, styles, Vec::new());
 }
 
 /// One-line summary for a `DbResult::Mutation` active result —

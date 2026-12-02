@@ -83,11 +83,6 @@ pub fn block_active_bg() -> Color {
     theme::current().block_active_bg
 }
 
-/// Lifted bg of the focused BLOCKS view region.
-pub fn region_focus_bg() -> Color {
-    theme::current().region_focus_bg
-}
-
 /// Alternating row bg for result tables.
 #[inline]
 pub fn table_zebra_bg() -> Color {

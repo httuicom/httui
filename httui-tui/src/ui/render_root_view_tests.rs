@@ -244,11 +244,8 @@ async fn blocks_view_renders_http_block() {
     let sel = block_ref_of(&app, true);
     select_ref(&mut app, sel);
     let (text, _) = render(&mut app, 120, 40);
-    assert!(
-        text.contains("Request"),
-        "expected Request region: {text:?}"
-    );
-    assert!(text.contains("Response"));
+    assert!(text.contains("Params"), "expected the request: {text:?}");
+    assert!(text.contains("Cookies"), "expected the response");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -318,7 +315,7 @@ async fn blocks_view_renders_vertical_split() {
     // Focus must point at a leaf, not the new split root.
     tab.focused = vec![0];
     let (text, _) = render(&mut app, 160, 40);
-    assert!(text.contains("Request"));
+    assert!(text.contains("Params"));
     assert!(text.contains("Query"));
 }
 

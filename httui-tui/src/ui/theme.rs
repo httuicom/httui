@@ -44,14 +44,10 @@ pub struct Theme {
     pub block_body_bg: Color,
     /// Highlight bg of the active result sub-tab.
     pub block_active_bg: Color,
-    /// Lifted panel bg of the focused BLOCKS view region. Must differ
-    /// from [`Self::background`] so focus reads at a glance.
-    pub region_focus_bg: Color,
     /// Alternating row bg in result tables.
     pub table_zebra_bg: Color,
-    /// Bg of every popup/modal panel: the same lifted surface as
-    /// [`Self::region_focus_bg`], so a modal reads as one more panel
-    /// of the BLOCKS look, distinct from [`Self::background`].
+    /// Bg of every popup/modal panel: a lifted surface distinct from
+    /// [`Self::background`], so a modal reads as a panel over the canvas.
     pub popup_bg: Color,
     /// Border + section-title accent inside popups. Brighter than
     /// [`Self::accent`] because popups absorb attention and the
@@ -102,7 +98,6 @@ impl Theme {
         block_chrome_bg: Color::Reset,
         block_body_bg: Color::Reset,
         block_active_bg: Color::Rgb(50, 60, 90),
-        region_focus_bg: Color::Rgb(34, 38, 52),
         table_zebra_bg: Color::Rgb(18, 20, 26),
         popup_bg: Color::Rgb(34, 38, 52),
         popup_border_accent: Color::LightYellow,
@@ -135,7 +130,6 @@ impl Theme {
         block_chrome_bg: Color::Rgb(248, 248, 245),
         block_body_bg: Color::Rgb(248, 248, 245),
         block_active_bg: Color::Rgb(200, 215, 240),
-        region_focus_bg: Color::Rgb(236, 239, 246),
         table_zebra_bg: Color::Rgb(238, 240, 245),
         popup_bg: Color::Rgb(236, 239, 246),
         popup_border_accent: Color::Rgb(170, 110, 0),
@@ -167,10 +161,9 @@ impl Theme {
         block_chrome_bg: Color::Reset,
         block_body_bg: Color::Reset,
         block_active_bg: Color::Reset,
+        table_zebra_bg: Color::Reset,
         // ANSI black: the darkest named color, distinct from the default
         // background in most terminal themes while keeping text legible.
-        region_focus_bg: Color::Black,
-        table_zebra_bg: Color::Reset,
         popup_bg: Color::Black,
         popup_border_accent: Color::Yellow,
         popup_key_label: Color::Cyan,
@@ -187,8 +180,9 @@ impl Theme {
     };
 
     /// Tokyo Night — deep navy canvas with a lifted panel surface and
-    /// soft blue/green/red accents. Paints explicit backgrounds (canvas
-    /// + panel) so the IDE-style region elevation reads on any terminal.
+    /// soft blue/green/red accents. Paints explicit backgrounds, canvas
+    /// and panel, so block cards and popups lift off the canvas on any
+    /// terminal.
     pub const TOKYO_NIGHT: Theme = Theme {
         background: Color::Rgb(0x1a, 0x1b, 0x26),
         foreground: Color::Rgb(0xc0, 0xca, 0xf5),
@@ -202,7 +196,6 @@ impl Theme {
         block_chrome_bg: Color::Rgb(0x24, 0x28, 0x3b),
         block_body_bg: Color::Rgb(0x24, 0x28, 0x3b),
         block_active_bg: Color::Rgb(0x2f, 0x33, 0x4d),
-        region_focus_bg: Color::Rgb(0x24, 0x28, 0x3b),
         table_zebra_bg: Color::Rgb(0x1e, 0x20, 0x30),
         popup_bg: Color::Rgb(0x24, 0x28, 0x3b),
         popup_border_accent: Color::Rgb(0x7d, 0xcf, 0xff),
@@ -254,7 +247,6 @@ impl Theme {
                 "block_chrome_bg" => self.block_chrome_bg = color,
                 "block_body_bg" => self.block_body_bg = color,
                 "block_active_bg" => self.block_active_bg = color,
-                "region_focus_bg" => self.region_focus_bg = color,
                 "table_zebra_bg" => self.table_zebra_bg = color,
                 "popup_bg" => self.popup_bg = color,
                 "popup_border_accent" => self.popup_border_accent = color,
@@ -410,24 +402,23 @@ mod tests {
     }
 
     #[test]
-    fn every_preset_lifts_the_focused_region_off_the_canvas() {
+    fn every_preset_lifts_popups_off_the_canvas() {
         for t in [
             Theme::DEFAULT_DARK,
             Theme::DEFAULT_LIGHT,
             Theme::TERMINAL_NATIVE,
             Theme::TOKYO_NIGHT,
         ] {
-            assert_ne!(t.region_focus_bg, t.background, "{t:?}");
-            assert_ne!(t.region_focus_bg, Color::Reset, "{t:?}");
-            assert_eq!(
-                t.popup_bg, t.region_focus_bg,
-                "modals share the panel: {t:?}"
-            );
+            assert_ne!(t.popup_bg, t.background, "{t:?}");
+            assert_ne!(t.popup_bg, Color::Reset, "{t:?}");
         }
+        // The retired BLOCKS region slot is ignored like any unknown one.
         let mut over = BTreeMap::new();
         over.insert("region_focus_bg".into(), "#102030".into());
-        let t = Theme::DEFAULT_DARK.apply_overrides(&over);
-        assert_eq!(t.region_focus_bg, Color::Rgb(0x10, 0x20, 0x30));
+        assert_eq!(
+            Theme::DEFAULT_DARK.apply_overrides(&over),
+            Theme::DEFAULT_DARK
+        );
     }
 
     #[test]

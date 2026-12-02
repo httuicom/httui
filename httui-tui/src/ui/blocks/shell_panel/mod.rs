@@ -173,6 +173,7 @@ pub(super) fn shell_footer_spans(b: &BlockNode, bg: Style, dot_color: Color) -> 
     FooterParts {
         left,
         flex: None,
+        spare: &[],
         run_hint: right.is_empty(),
         right,
     }

@@ -19,6 +19,12 @@ const SPARE_ROWS: u16 = crate::buffer::viewport2d::H_SCROLL_OFF;
 /// Share of the width the input column takes when side by side.
 const SIDE_INPUT_PERCENT: u16 = 42;
 
+/// Rows a region spends on its tab row and the rule under it.
+const REGION_CHROME_ROWS: u16 = 2;
+
+/// The stacked output's tab row, rule and one line of content.
+const MIN_OUTPUT_ROWS: u16 = REGION_CHROME_ROWS + 1;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RegionLayout {
     pub side_by_side_min_width: u16,
@@ -39,18 +45,20 @@ impl RegionLayout {
         self.side_by_side_min_width > 0 && width >= self.side_by_side_min_width
     }
 
-    /// Height of the stacked input region (its tab row included) for
-    /// `input_rows` lines of text in an area `area_height` tall.
-    /// Hand-edited out-of-range config values are clamped.
+    /// Height of the stacked input region (its tab row and rule
+    /// included) for `input_rows` lines of text in an area
+    /// `area_height` tall. Hand-edited out-of-range config values are
+    /// clamped.
     fn stacked_input_height(&self, area_height: u16, input_rows: u16) -> u16 {
         let min_rows = self.input_min_rows.clamp(1, 50);
         let max_percent = self.input_max_percent.clamp(10, 90);
-        let cap = ((u32::from(area_height) * u32::from(max_percent) / 100) as u16).max(3);
+        let floor = REGION_CHROME_ROWS + 1;
+        let cap = ((u32::from(area_height) * u32::from(max_percent) / 100) as u16).max(floor);
         input_rows
             .saturating_add(SPARE_ROWS)
             .max(min_rows)
-            .saturating_add(1)
-            .clamp(3, cap)
+            .saturating_add(REGION_CHROME_ROWS)
+            .clamp(floor, cap)
     }
 }
 
@@ -61,7 +69,8 @@ impl Default for RegionLayout {
 }
 
 /// Split a block's body area into (input, output), painting the column
-/// separator when they sit side by side.
+/// separator when they sit side by side — crossed where it meets the
+/// rule under both regions' tab rows.
 pub(super) fn split_regions(
     frame: &mut Frame,
     area: Rect,
@@ -77,22 +86,35 @@ pub(super) fn split_regions(
                 Constraint::Min(10),
             ])
             .split(area);
-        let sep = Style::default().fg(crate::ui::palette::border());
+        let sep = Style::default().fg(crate::ui::palette::muted());
+        let rule_y = chunks[1].y.saturating_add(1);
         let buf = frame.buffer_mut();
         for y in chunks[1].y..chunks[1].y.saturating_add(chunks[1].height) {
             if let Some(cell) = buf.cell_mut((chunks[1].x, y)) {
-                cell.set_symbol("│");
+                cell.set_symbol(if y == rule_y { "┼" } else { "│" });
                 cell.set_style(sep);
             }
         }
         return (chunks[0], chunks[2]);
     }
-    let input_h = layout.stacked_input_height(area.height, input_rows);
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(input_h), Constraint::Min(3)])
-        .split(area);
-    (chunks[0], chunks[1])
+    let full = layout.stacked_input_height(area.height, input_rows);
+    // Too short for both at size: halve it, so each region keeps at
+    // least its tab row and the focused one stays in sight.
+    let input_h = if area.height < full + MIN_OUTPUT_ROWS {
+        area.height.div_ceil(2)
+    } else {
+        full
+    };
+    let input = Rect {
+        height: input_h,
+        ..area
+    };
+    let output = Rect {
+        y: area.y + input_h,
+        height: area.height - input_h,
+        ..area
+    };
+    (input, output)
 }
 
 #[cfg(test)]
@@ -115,10 +137,12 @@ mod tests {
             .draw(|f| out = split_regions(f, area, l, rows))
             .unwrap();
         let buf = terminal.backend().buffer().clone();
-        let first_row: String = (0..area.width)
-            .map(|x| buf[(x, 0)].symbol().to_string())
-            .collect();
-        (out.0, out.1, first_row)
+        let row = |y: u16| -> String {
+            (0..area.width)
+                .map(|x| buf[(x, y)].symbol().to_string())
+                .collect()
+        };
+        (out.0, out.1, format!("{}\n{}", row(0), row(1)))
     }
 
     #[test]
@@ -128,16 +152,28 @@ mod tests {
         assert_eq!(input.y, output.y);
         assert!(output.x > input.x + input.width, "separator column between");
         assert_eq!(input.width, 63, "42% of 150");
-        assert!(row.contains('│'), "separator painted: {row:?}");
+        let (tabs, rule) = row.split_once('\n').unwrap();
+        assert!(tabs.contains('│'), "separator painted: {tabs:?}");
+        assert!(rule.contains('┼'), "crossed at the rule row: {rule:?}");
     }
 
     #[test]
     fn a_narrow_pane_stacks_with_the_input_sized_to_its_text() {
         let (input, output, _) = split(RegionLayout::default(), Rect::new(0, 0, 100, 40), 1);
         assert_eq!(input.width, 100);
-        assert_eq!(input.height, 6, "tab row + min 5 lines");
-        assert_eq!(output.y, 6);
-        assert_eq!(output.height, 34);
+        assert_eq!(input.height, 7, "tab row + rule + min 5 lines");
+        assert_eq!(output.y, 7);
+        assert_eq!(output.height, 33);
+    }
+
+    #[test]
+    fn a_short_pane_halves_the_stack_so_both_tab_rows_show() {
+        for (h, input_h) in [(2, 1), (5, 3), (6, 3)] {
+            let (input, output, _) = split(RegionLayout::default(), Rect::new(0, 0, 100, h), 1);
+            assert_eq!(input.height, input_h, "h={h}");
+            assert_eq!(output.y, input_h, "h={h}");
+            assert_eq!(input.height + output.height, h, "h={h}");
+        }
     }
 
     #[test]
@@ -149,15 +185,15 @@ mod tests {
     #[test]
     fn the_stacked_input_grows_with_its_text_up_to_the_cap() {
         let l = RegionLayout::default();
-        assert_eq!(l.stacked_input_height(40, 1), 6, "minimum");
+        assert_eq!(l.stacked_input_height(40, 1), 7, "minimum");
         assert_eq!(
             l.stacked_input_height(40, 8),
-            12,
-            "8 lines + 3 spare + tab row"
+            13,
+            "8 lines + 3 spare + tab row + rule"
         );
         assert_eq!(
             l.stacked_input_height(40, 9),
-            13,
+            14,
             "one more line, one more row"
         );
         assert_eq!(l.stacked_input_height(40, 100), 20, "capped at 50% of 40");
@@ -165,12 +201,17 @@ mod tests {
 
     #[test]
     fn out_of_range_config_values_are_clamped() {
-        assert_eq!(layout(140, 0, 50).stacked_input_height(40, 0), 4);
-        assert_eq!(layout(140, 500, 50).stacked_input_height(400, 0), 51);
+        assert_eq!(layout(140, 0, 50).stacked_input_height(40, 0), 5);
+        assert_eq!(layout(140, 500, 50).stacked_input_height(400, 0), 52);
         assert_eq!(
             layout(140, 5, 0).stacked_input_height(40, 100),
             4,
             "10% floor"
+        );
+        assert_eq!(
+            layout(140, 5, 0).stacked_input_height(20, 100),
+            3,
+            "never under the region chrome + one line"
         );
         assert_eq!(
             layout(140, 5, 100).stacked_input_height(40, 100),

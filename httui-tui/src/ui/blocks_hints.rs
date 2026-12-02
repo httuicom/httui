@@ -82,11 +82,6 @@ pub fn blocks_key_hints(app: &App) -> Vec<(String, &'static str)> {
         .collect()
 }
 
-/// The BLOCKS run binding as displayed (`r` unless remapped).
-pub fn run_key(app: &App) -> String {
-    bound_key(app, "blocks_run")
-}
-
 /// The first binding of registry entry `id` in the active profile, as
 /// displayed (`open_envs_page` → `Alt-I` / `gV`).
 pub fn bound_key(app: &App, id: &'static str) -> String {
