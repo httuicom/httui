@@ -85,7 +85,7 @@ fn q_cancels_prompts_without_confirming_or_discarding() {
     );
     let mut unsaved = Modal::BlocksUnsavedPrompt(BlocksUnsavedPromptState {
         dirty: Vec::new(),
-        focus: Default::default(),
+        ..Default::default()
     });
     assert_eq!(
         emitted(vim_q(&mut unsaved)),

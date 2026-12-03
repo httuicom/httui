@@ -368,7 +368,7 @@ async fn blocks_unsaved_prompt_renders_over_pane() {
     app.modal = Some(crate::modal::Modal::BlocksUnsavedPrompt(
         crate::app::BlocksUnsavedPromptState {
             dirty: vec![std::path::PathBuf::from("api.md")],
-            focus: crate::app::BlocksUnsavedPromptFocus::default(),
+            ..Default::default()
         },
     ));
     let (text, _) = render(&mut app, 120, 40);

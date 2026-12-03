@@ -61,6 +61,8 @@ pub mod standard_sel;
 pub mod standard_undo;
 /// `ys` / `ds` / `cs` / visual `S`.
 pub mod surround;
+/// The tab bar: open a block in a tab, cycle, close, quit.
+pub mod tabs;
 pub mod tree_nav;
 pub mod typing;
 /// Vault picker + sub-modals (create / clone / open / missing).

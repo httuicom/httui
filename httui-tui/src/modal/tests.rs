@@ -920,6 +920,7 @@ fn blocks_unsaved_prompt_keys_and_focus_ring() {
     let mut state = BlocksUnsavedPromptState {
         dirty: Vec::new(),
         focus: BlocksUnsavedPromptFocus::Save,
+        ..Default::default()
     };
     let mut press = |code, mods| blocks_unsaved_prompt_handle_key(&mut state, k(code, mods));
     assert!(matches!(

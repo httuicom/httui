@@ -339,17 +339,46 @@ pub struct DbSettingsState {
 }
 
 /// Open state for the "you have unsaved blocks" prompt. Shown when the
-/// user attempts to toggle DOC↔BLOCKS with at least one pane carrying a
-/// `BlockDraft`. `dirty` is informational — the actual draft data still
-/// lives on each pane; this struct only records the file list so the
-/// modal can render "X files unsaved" without re-walking the tree.
-#[derive(Debug, Clone)]
+/// user toggles DOC↔BLOCKS, closes a pane or a tab, or quits while a
+/// pane it would drop carries a `BlockDraft`. `dirty` is informational
+/// — the actual draft data still lives on each pane; this struct only
+/// records the file list so the modal can render it without
+/// re-walking the tree.
+#[derive(Debug, Clone, Default)]
 pub struct BlocksUnsavedPromptState {
     pub dirty: Vec<std::path::PathBuf>,
     /// What focus rests on. Save is the leftmost / safest action so
     /// pressing Enter immediately commits and proceeds — matches the
     /// vault picker / connections-page muscle memory.
     pub focus: BlocksUnsavedPromptFocus,
+    /// What runs once the drafts are saved or discarded.
+    pub then: UnsavedThen,
+}
+
+/// The step the unsaved-blocks prompt stands in front of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum UnsavedThen {
+    /// Flip the focused pane's view (`Alt+M`).
+    #[default]
+    ToggleView,
+    /// Close the focused pane of a split (`:q`, `Ctrl+W q`).
+    ClosePane,
+    /// Close the active tab.
+    CloseTab,
+    /// Quit the app.
+    Quit,
+}
+
+impl UnsavedThen {
+    /// The prompt's question.
+    pub fn question(self) -> &'static str {
+        match self {
+            Self::ToggleView => "Save changes before switching view?",
+            Self::ClosePane => "Save changes before closing the pane?",
+            Self::CloseTab => "Save changes before closing the tab?",
+            Self::Quit => "Save changes before quitting?",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

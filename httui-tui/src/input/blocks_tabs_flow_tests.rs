@@ -1,6 +1,7 @@
-//! BLOCKS view tabs opened from the sidebar: a block's last result is
-//! there in a freshly opened tab, and reopening a block already open
-//! in the pane focuses its tab.
+//! Blocks opened from the sidebar get tabs of their own in the app's
+//! one tab bar: a block's last result is there in a freshly opened
+//! tab, reopening a block already open focuses its tab, and the bar
+//! names block tabs after the block.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use httui_core::db::init_db;
@@ -86,6 +87,14 @@ fn open_from_sidebar(app: &mut App, ordinal: usize) {
     dispatch(app, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
 }
 
+fn press(app: &mut App, code: KeyCode, mods: KeyModifiers) {
+    dispatch(app, KeyEvent::new(code, mods));
+}
+
+fn press_ctrl(app: &mut App, c: char) {
+    press(app, KeyCode::Char(c), KeyModifiers::CONTROL);
+}
+
 fn screen(app: &mut App) -> String {
     let mut terminal = Terminal::new(TestBackend::new(160, 30)).unwrap();
     terminal.draw(|f| crate::ui::render(f, app)).unwrap();
@@ -106,7 +115,7 @@ async fn a_block_opened_in_a_new_tab_shows_its_last_result() {
     cache_result(&app, 1, 201).await;
     open_from_sidebar(&mut app, 0);
     open_from_sidebar(&mut app, 1);
-    assert_eq!(app.active_pane().unwrap().tab_count(), 2, "a second tab");
+    assert_eq!(app.tabs.len(), 2, "a second tab");
     let text = screen(&mut app);
     assert!(
         !text.contains("No response yet"),
@@ -146,24 +155,78 @@ async fn reopening_a_block_open_in_another_tab_focuses_that_tab() {
     let (mut app, _d, _v) = app_in_blocks().await;
     open_from_sidebar(&mut app, 0);
     open_from_sidebar(&mut app, 1);
-    assert_eq!(app.active_pane().unwrap().tab_count(), 2);
+    assert_eq!(app.tabs.len(), 2);
     open_from_sidebar(&mut app, 0);
-    let pane = app.active_pane().unwrap();
-    assert_eq!(pane.tab_count(), 2, "no duplicate tab");
+    assert_eq!(app.tabs.len(), 2, "no duplicate tab");
+    assert_eq!(app.tabs.active, 0, "the first tab is active again");
     assert_eq!(
-        pane.block_selected,
+        app.active_pane().unwrap().block_selected,
         Some(BlockRef {
             file_idx: 0,
             block_idx: 0
         }),
-        "the first tab is active again"
     );
     open_from_sidebar(&mut app, 0);
-    assert_eq!(
-        app.active_pane().unwrap().tab_count(),
-        2,
-        "still no duplicate"
+    assert_eq!(app.tabs.len(), 2, "still no duplicate");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn block_tabs_sit_in_the_one_tab_bar_with_their_kind_and_alias() {
+    let (mut app, _d, _v) = app_in_blocks().await;
+    open_from_sidebar(&mut app, 0);
+    open_from_sidebar(&mut app, 1);
+    app.vim.enter_normal();
+    let text = screen(&mut app);
+    let bar = text.lines().next().unwrap();
+    assert!(
+        bar.contains("1 POST create") && bar.contains("2 GET fetch"),
+        "{bar}"
     );
+    assert_eq!(
+        text.matches("GET fetch").count(),
+        1,
+        "no strip of block tabs inside the pane:\n{text}"
+    );
+
+    press_ctrl(&mut app, 't');
+    assert_eq!(app.tabs.len(), 3, "Ctrl-T opens a tab");
+    assert!(screen(&mut app)
+        .lines()
+        .next()
+        .unwrap()
+        .contains("3 untitled"));
+    press_ctrl(&mut app, 'q');
+    assert_eq!(app.tabs.len(), 2, "Ctrl-Q closes it");
+    press(&mut app, KeyCode::PageUp, KeyModifiers::CONTROL);
+    assert_eq!(app.tabs.active, 0, "Ctrl-PgUp moves over block tabs");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_block_tab_with_a_draft_is_marked_and_asks_before_closing() {
+    let (mut app, _d, vault) = app_in_blocks().await;
+    open_from_sidebar(&mut app, 0);
+    open_from_sidebar(&mut app, 1);
+    app.vim.enter_normal();
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    for c in "zz".chars() {
+        press(&mut app, KeyCode::Char(c), KeyModifiers::NONE);
+    }
+    press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+    assert!(app.active_pane().unwrap().block_draft.is_some());
+    let bar = screen(&mut app).lines().next().unwrap().to_string();
+    assert!(bar.contains("2 GET fetch •"), "{bar}");
+    assert!(!bar.contains("create •"), "{bar}");
+
+    press_ctrl(&mut app, 'q');
+    let text = screen(&mut app);
+    assert!(
+        text.contains("Save changes before closing the tab?"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Char('s'), KeyModifiers::NONE);
+    assert_eq!(app.tabs.len(), 1);
+    let on_disk = std::fs::read_to_string(vault.path().join("api.md")).unwrap();
+    assert!(on_disk.contains("users/42zz"), "{on_disk}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

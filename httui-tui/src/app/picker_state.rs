@@ -293,7 +293,7 @@ pub struct ConnectionDetail {
 }
 
 /// Open instance of the tab picker (`gb`). Lists every tab in the
-/// `TabBar` by its focused-leaf path. Cloned at open-time so the
+/// `TabBar` by its focused leaf: the note's path or the block. Cloned at open-time so the
 /// picker doesn't hold a borrow on `TabBar` while it's up; the user
 /// can keep typing if a future iteration adds search.
 #[derive(Debug)]
@@ -304,13 +304,13 @@ pub struct TabPickerState {
 
 /// One row in the tab picker. `idx` is the back-pointer into
 /// `TabBar.tabs` (the picker passes it to `set_active` on confirm).
-/// `label` is the path or `(no file)`; `dirty` mirrors the document's
-/// dirty flag so the renderer can paint a `*` marker.
+/// `label` is the note's path or the block (`POST req2 · api.md`);
+/// `mark` flags a note's unsaved edits or a block's unsaved draft.
 #[derive(Debug, Clone)]
 pub struct TabPickerEntry {
     pub idx: usize,
     pub label: String,
-    pub dirty: bool,
+    pub mark: super::TabMark,
 }
 
 /// Coordinates of the last block the user kicked a run on. Records
@@ -634,12 +634,12 @@ mod tests {
                 TabPickerEntry {
                     idx: 0,
                     label: "a.md".into(),
-                    dirty: false,
+                    mark: crate::app::TabMark::Clean,
                 },
                 TabPickerEntry {
                     idx: 1,
                     label: "(no file)".into(),
-                    dirty: true,
+                    mark: crate::app::TabMark::Dirty,
                 },
             ],
             selected: 1,
@@ -647,7 +647,7 @@ mod tests {
         let row = &state.entries[state.selected];
         assert_eq!(row.idx, 1);
         assert_eq!(row.label, "(no file)");
-        assert!(row.dirty);
+        assert_eq!(row.mark, crate::app::TabMark::Dirty);
         assert!(format!("{:?}", row.clone()).contains("no file"));
     }
 

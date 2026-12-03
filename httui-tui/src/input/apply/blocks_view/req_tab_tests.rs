@@ -92,7 +92,7 @@ async fn reactivating_the_open_block_keeps_region_and_tabs() {
     apply_blocks_view(&mut app, Action::BlocksPaneJumpRegion(2));
     apply_blocks_view(&mut app, Action::BlocksPaneNextRegion);
     assert_eq!(app.active_pane().unwrap().block_region, 2);
-    let tabs_before = app.active_pane().unwrap().tab_count();
+    let tabs_before = app.tabs.len();
     // Walk the sidebar down to the open block's row. Expanding a
     // collapsed row needs a refresh to materialize its children —
     // same dance the TreeActivate handler does.
@@ -125,5 +125,5 @@ async fn reactivating_the_open_block_keeps_region_and_tabs() {
         pane.block_region, 2,
         "region survives re-activating the same block"
     );
-    assert_eq!(pane.tab_count(), tabs_before, "no duplicate tab stacked");
+    assert_eq!(app.tabs.len(), tabs_before, "no duplicate tab stacked");
 }

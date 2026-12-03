@@ -479,33 +479,15 @@ fn narrow_and_short_panes_still_render_the_card() {
 }
 
 #[test]
-fn a_tab_strip_sits_above_the_card_without_backgrounds() {
+fn the_card_fills_the_pane_with_no_tab_strip_above_it() {
     let fx = fixture(HTTP);
-    let mut pane = fx.pane(1);
-    let _ = pane.push_block_tab(crate::pane_tabs::BlockTab {
-        block_selected: Some(BlockRef {
-            file_idx: 0,
-            block_idx: 0,
-        }),
-        ..crate::pane_tabs::BlockTab::empty()
-    });
-    let shot = shoot(&fx, &pane, true, 80, 24);
-    assert!(shot.row(0).contains("user  │  GET user"), "{}", shot.row(0));
-    assert!(shot.row(1).starts_with('╭'));
-    assert_eq!(
-        shot.cell("GET user").fg,
-        crate::ui::palette::muted(),
-        "inactive"
+    let shot = shoot(&fx, &fx.pane(1), true, 80, 24);
+    assert!(shot.row(0).starts_with('╭'), "{}", shot.row(0));
+    assert!(
+        !shot.row(0).contains("GET user") && !shot.row(0).contains('•'),
+        "no strip of block tabs: {}",
+        shot.row(0)
     );
-    let (x, y) = shot.find("│  GET user");
-    assert_eq!(
-        shot.buf[(x + 3, y)].fg,
-        crate::ui::blocks::http_panel::method_color("GET"),
-        "active"
-    );
-    assert_eq!(shot.buf[(x + 7, y)].fg, crate::ui::palette::accent());
-    assert_no_region_bg(&shot, 0..1);
-    assert_no_region_bg(&shot, 3..22);
 }
 
 #[test]

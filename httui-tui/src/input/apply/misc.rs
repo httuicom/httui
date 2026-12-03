@@ -38,9 +38,7 @@ pub(crate) fn run_cmdline(app: &mut App, buf: &str) {
 pub(crate) fn apply_misc(app: &mut App, action: Action, recording: bool) {
     match action {
         Action::Noop => {}
-        Action::Quit => {
-            app.should_quit = true;
-        }
+        Action::Quit => crate::input::apply::tabs::request_quit(app),
         Action::Motion(m, count) => {
             if super::vim_edit::before_motion(app, m) {
                 return;

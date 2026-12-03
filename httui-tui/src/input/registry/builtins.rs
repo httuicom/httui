@@ -310,12 +310,12 @@ static BUILTINS: &[Builtin] = &[
     ),
     tree(
         "Open",
-        "Open a note or expand a folder",
+        "Open a note or a block, or expand a folder",
         &["enter", "l", "right"],
     ),
     tree(
         "Open in new tab",
-        "Open the note in a new tab",
+        "Open the note or the block in a new tab",
         &["ctrl+enter"],
     ),
     tree("Collapse", "Collapse the folder", &["h", "left"]),

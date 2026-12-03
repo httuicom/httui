@@ -61,7 +61,8 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     };
 
     if let Some(ta) = tab_area {
-        tabs::render(frame, ta, &app.tabs);
+        let index = app.blocks_workspace.as_ref().map(|w| &w.index);
+        tabs::render(frame, ta, &app.tabs, index);
     }
 
     // `[tree? | editor | git_panel?]` — each sidebar collapses out

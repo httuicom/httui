@@ -1,6 +1,6 @@
 //! Every open copy of a note stays in step with its file. A copy is a
-//! pane's own document, in any tab, or one parked in a pane's inactive
-//! BLOCKS tab. Three moments reconcile the copies with disk: after we
+//! pane's document, in any tab — DOC panes and the notes BLOCKS panes
+//! hold for their block alike. Three moments reconcile the copies with disk: after we
 //! write the note (`:w`, `Ctrl+S` on a card), when the watcher reports
 //! a change, and when a copy becomes the shown one — the last covers
 //! changes whose event was coalesced or landed while nothing watched.
@@ -19,12 +19,11 @@ use crate::buffer::{Cursor, Document};
 use crate::pane::{Pane, PaneNode};
 
 /// The document the focused pane shows. A change between two keys
-/// means the user switched tab, pane, BLOCKS tab or file.
+/// means the user switched tab, pane or file.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ShownDoc {
     tab: usize,
     leaf: Vec<u8>,
-    block_tab: usize,
     path: PathBuf,
 }
 
@@ -145,10 +144,7 @@ impl App {
         let mut out = Vec::new();
         for tab in &self.tabs.tabs {
             for pane in tab.root.leaf_panes() {
-                let parked = pane.block_tabs.iter().map(|t| &t.document_path);
-                for rel in std::iter::once(&pane.document_path).chain(parked) {
-                    out.extend(rel.as_ref().map(|r| self.vault_path.join(r)));
-                }
+                out.extend(pane.document_path.as_ref().map(|r| self.vault_path.join(r)));
             }
         }
         out.sort();
@@ -162,7 +158,6 @@ impl App {
         Some(ShownDoc {
             tab: self.tabs.active,
             leaf: tab.focused.clone(),
-            block_tab: pane.block_tab_active,
             path: pane.document_path.clone()?,
         })
     }
@@ -277,8 +272,7 @@ impl Loader {
     }
 }
 
-/// Visit every open copy: each pane's own document, then the ones
-/// parked in its inactive BLOCKS tabs.
+/// Visit every open copy: each pane's document, in every tab.
 pub(super) fn for_each_copy(tabs: &mut super::TabBar, f: &mut impl FnMut(OpenCopy<'_>)) {
     let active = tabs.active;
     for (idx, tab) in tabs.tabs.iter_mut().enumerate() {
@@ -291,18 +285,6 @@ pub(super) fn for_each_copy(tabs: &mut super::TabBar, f: &mut impl FnMut(OpenCop
                 viewport_height: height,
                 visible: idx == active,
             });
-            let shown = pane.block_tab_active;
-            for (slot, parked) in pane.block_tabs.iter_mut().enumerate() {
-                if slot != shown {
-                    f(OpenCopy {
-                        document: &mut parked.document,
-                        path: parked.document_path.as_deref(),
-                        viewport_top: &mut parked.viewport_top,
-                        viewport_height: height,
-                        visible: false,
-                    });
-                }
-            }
         });
     }
 }

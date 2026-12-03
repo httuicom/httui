@@ -93,7 +93,18 @@ impl KeymapConfig {
         self.std.insert(id.to_string(), Binding::One(chord));
     }
 
+    /// Move `from`'s values, in both profiles, onto `to` (replacing
+    /// what `to` had) — a renamed action keeps the user's keys.
+    pub fn rename(&mut self, from: &str, to: &str) {
+        for profile in Profile::BOTH {
+            if let Some(b) = self.map_mut(profile).remove(from) {
+                self.map_mut(profile).insert(to.to_string(), b);
+            }
+        }
+    }
+
     /// Drop the Standard value so `id` falls back to its default.
+    #[cfg(test)]
     pub fn remove(&mut self, id: &str) {
         self.std.remove(id);
     }

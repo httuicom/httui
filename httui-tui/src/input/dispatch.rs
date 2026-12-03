@@ -398,11 +398,14 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
         | Action::BlocksTreeOpenSplitHorizontal
         | Action::BlocksUnsavedPromptSave
         | Action::BlocksUnsavedPromptDiscard
-        | Action::BlocksUnsavedPromptCancel
-        | Action::BlocksTabNew
-        | Action::BlocksTabClose => {
+        | Action::BlocksUnsavedPromptCancel => {
             crate::input::apply::blocks_view::apply_blocks_view(app, action)
         }
+        Action::NewBlockTab
+        | Action::TabClose
+        | Action::TabNext
+        | Action::TabPrev
+        | Action::TabGoto(..) => crate::input::apply::tabs::apply_tabs(app, action),
         Action::SetMark(_)
         | Action::RecordMacro(_)
         | Action::StopRecording
@@ -446,9 +449,6 @@ pub(crate) fn apply_action(app: &mut App, action: Action, recording: bool) {
             crate::input::apply::standard_delete::apply_delete_backward_standard(app)
         }
         Action::FocusSwap
-        | Action::TabGoto(..)
-        | Action::TabNext
-        | Action::TabPrev
         | Action::TreeActivate
         | Action::TreeActivateNewTab
         | Action::TreeCollapse

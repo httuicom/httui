@@ -90,32 +90,19 @@ fn capture_pane(node: &PaneNode, index: Option<&BlockIndex>) -> PaneSnapshot {
     }
 }
 
-/// The pane's direct fields mirror the ACTIVE slot; inactive slots
-/// live in `pane.block_tabs[i]`.
+/// One slot: the pane itself. Several only come from old sessions
+/// (see `restore`).
 fn capture_leaf(pane: &Pane, index: Option<&BlockIndex>) -> LeafSnapshot {
-    let slots = (0..pane.tab_count())
-        .map(|i| match pane.inactive_tab(i) {
-            None => slot(
-                pane.document_path.as_deref(),
-                pane.document.as_ref(),
-                pane.viewport_top,
-                pane.block_selected,
-                (pane.block_region, pane.block_row, pane.block_col),
-                index,
-            ),
-            Some(t) => slot(
-                t.document_path.as_deref(),
-                t.document.as_ref(),
-                t.viewport_top,
-                t.block_selected,
-                (t.block_region, t.block_row, t.block_col),
-                index,
-            ),
-        })
-        .collect();
     LeafSnapshot {
-        slots,
-        active_slot: pane.block_tab_active as u32,
+        slots: vec![slot(
+            pane.document_path.as_deref(),
+            pane.document.as_ref(),
+            pane.viewport_top,
+            pane.block_selected,
+            (pane.block_region, pane.block_row, pane.block_col),
+            index,
+        )],
+        active_slot: 0,
         view: Some(view_name(pane.view).to_string()),
     }
 }

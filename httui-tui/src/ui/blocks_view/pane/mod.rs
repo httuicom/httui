@@ -25,7 +25,6 @@ mod http;
 mod kv_table;
 mod request_line;
 mod shell;
-mod tab_bar;
 
 /// What a leaf paints with besides its pane: whether it has the focus
 /// (and so the visual selection and the running chip), and the server
@@ -181,18 +180,8 @@ fn render_block(
     }
     let usage = footer::compute_footer_lines(source.as_ref(), paint.lsp, &parsed);
 
-    let mut card_area = area;
-    if pane.tab_count() > 1 && area.height > 1 {
-        let strip = Rect { height: 1, ..area };
-        tab_bar::render_tab_bar(frame, strip, pane, paint.focused, ctx);
-        card_area = Rect {
-            y: area.y + 1,
-            height: area.height - 1,
-            ..area
-        };
-    }
     let node = view::card_node(ctx.vault, file, block, pane);
-    let inner = crate::ui::blocks::card_frame(frame, card_area, &node.state, paint.focused);
+    let inner = crate::ui::blocks::card_frame(frame, area, &node.state, paint.focused);
     if inner.width == 0 || inner.height == 0 {
         return;
     }

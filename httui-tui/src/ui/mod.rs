@@ -51,7 +51,7 @@ mod settings_page;
 mod sidebar_panel;
 mod status;
 mod tab_picker;
-mod tabs;
+pub(crate) mod tabs;
 mod text_input;
 /// Runtime palette + named presets consumed by `palette.rs`.
 pub mod theme;

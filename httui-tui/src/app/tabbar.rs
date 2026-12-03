@@ -1,18 +1,25 @@
-//! Open-tab registry.
-//!
-//! Mechanically extracted from `app.rs` (tui-v2 vertical 1, fase 2
-//! p1-tabbar) — pure code move, no behavior change. Re-exported from
-//! `app/mod.rs` so `crate::app::TabBar` keeps resolving. Exercised by
-//! the App-level integration tests (via `App.tabs`) and `ui::tabs`.
+//! Open-tab registry — the app's one tab bar. A tab shows a note or a
+//! block, whichever its focused pane does: a block opened "in a new
+//! tab" is a tab of its own, next to the notes.
 
 use std::path::{Path, PathBuf};
 
-use crate::pane::TabState;
+use super::{AppView, BlockRef};
+use crate::pane::{Pane, TabState};
+
+/// Unsaved state a tab title flags.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabMark {
+    Clean,
+    /// The note has unsaved edits.
+    Dirty,
+    /// The block has an unsaved draft.
+    Draft,
+}
 
 /// Open-tab registry. Each tab owns an independent [`TabState`] (a
 /// binary tree of panes); the active tab is `tabs[active]`. Inactive
-/// tabs keep their full pane state — there is no "stash" indirection
-/// any more, since the data lives in the tree itself.
+/// tabs keep their full pane state.
 #[derive(Default)]
 pub struct TabBar {
     pub tabs: Vec<TabState>,
@@ -42,16 +49,34 @@ impl TabBar {
             .collect()
     }
 
-    /// Index of the tab whose *focused* pane shows `path`, if any.
-    /// Non-focused panes inside other tabs are not searched — they're
-    /// not addressable through the tab bar.
+    /// Index of the tab whose *focused* pane shows note `path` in DOC
+    /// view, if any. Non-focused panes inside other tabs are not
+    /// searched — they're not addressable through the tab bar — and a
+    /// BLOCKS pane shows one of the note's blocks, not the note.
     pub fn find_focused(&self, path: &Path) -> Option<usize> {
         self.tabs.iter().position(|t| {
-            t.active_leaf()
-                .document_path
-                .as_deref()
-                .is_some_and(|p| p == path)
+            let leaf = t.active_leaf();
+            leaf.view == AppView::Doc && leaf.document_path.as_deref().is_some_and(|p| p == path)
         })
+    }
+
+    /// Index of the tab whose focused pane shows `target` in BLOCKS
+    /// view, if any.
+    pub fn find_block(&self, target: BlockRef) -> Option<usize> {
+        self.tabs.iter().position(|t| {
+            let leaf = t.active_leaf();
+            leaf.view == AppView::Blocks && leaf.block_selected == Some(target)
+        })
+    }
+
+    /// Open a tab whose only pane shows `target` in BLOCKS view — the
+    /// empty BLOCKS state for `None` — after the others, and switch to it.
+    pub fn open_block_tab(&mut self, target: Option<BlockRef>) {
+        let mut pane = Pane::empty();
+        pane.view = AppView::Blocks;
+        pane.block_selected = target;
+        self.tabs.push(TabState::new(pane));
+        self.active = self.tabs.len() - 1;
     }
 
     /// Mutable borrow of the active tab's focused-leaf document. Lives
@@ -97,6 +122,43 @@ mod tests {
         TabState::new(Pane::empty())
     }
 
+    fn block(block_idx: usize) -> BlockRef {
+        BlockRef {
+            file_idx: 0,
+            block_idx,
+        }
+    }
+
+    #[test]
+    fn open_block_tab_appends_an_active_blocks_tab() {
+        let mut tb = TabBar::default();
+        tb.tabs.push(tab_with_path("a.md"));
+        tb.open_block_tab(Some(block(1)));
+        assert_eq!(tb.len(), 2);
+        assert_eq!(tb.active(), 1);
+        let leaf = tb.tabs[1].active_leaf();
+        assert_eq!(leaf.view, AppView::Blocks);
+        assert_eq!(leaf.block_selected, Some(block(1)));
+        assert_eq!(tb.tabs[1].leaf_count(), 1);
+        tb.open_block_tab(None);
+        assert_eq!(tb.active(), 2);
+        assert!(tb.tabs[2].active_leaf().block_selected.is_none());
+    }
+
+    #[test]
+    fn find_block_matches_blocks_panes_only() {
+        let mut tb = TabBar::default();
+        let mut doc = Pane::empty();
+        doc.block_selected = Some(block(0));
+        tb.tabs.push(TabState::new(doc));
+        assert_eq!(tb.find_block(block(0)), None, "a DOC pane");
+        tb.open_block_tab(Some(block(0)));
+        tb.open_block_tab(Some(block(1)));
+        assert_eq!(tb.find_block(block(0)), Some(1));
+        assert_eq!(tb.find_block(block(1)), Some(2));
+        assert_eq!(tb.find_block(block(2)), None);
+    }
+
     #[test]
     fn default_tabbar_is_empty() {
         let tb = TabBar::default();
@@ -139,6 +201,16 @@ mod tests {
         tb.tabs.push(tab_with_path("b.md"));
         assert_eq!(tb.find_focused(Path::new("b.md")), Some(1));
         assert_eq!(tb.find_focused(Path::new("a.md")), Some(0));
+    }
+
+    #[test]
+    fn find_focused_skips_a_blocks_pane_holding_the_note() {
+        let mut tb = TabBar::default();
+        tb.open_block_tab(Some(block(0)));
+        tb.tabs[0].active_leaf_mut().document_path = Some(PathBuf::from("a.md"));
+        assert_eq!(tb.find_focused(Path::new("a.md")), None);
+        tb.tabs.push(tab_with_path("a.md"));
+        assert_eq!(tb.find_focused(Path::new("a.md")), Some(1));
     }
 
     #[test]

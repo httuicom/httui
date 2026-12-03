@@ -9,7 +9,7 @@ use crate::app::{App, StatusKind};
 use crate::buffer::{Cursor, Document};
 use crate::config::Config;
 use crate::event::AppEvent;
-use crate::pane::{BlockTab, Pane, PaneNode, SplitDir, TabState};
+use crate::pane::{Pane, PaneNode, SplitDir, TabState};
 use crate::vault::ResolvedVault;
 
 const OLD: &str = "# n\n\nfirst line";
@@ -124,18 +124,18 @@ async fn a_non_focused_split_pane_reloads() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_parked_blocks_tab_reloads() {
+async fn a_blocks_tab_in_the_background_reloads() {
     let (mut app, _d, _v) = vault_app(&[("a.md", "alpha\n"), ("b.md", OLD)]).await;
-    let parked = BlockTab {
-        document: Some(load(&app, "b.md")),
-        document_path: Some(PathBuf::from("b.md")),
-        ..BlockTab::empty()
-    };
-    app.active_pane_mut().unwrap().block_tabs.push(parked);
+    app.tabs.open_block_tab(None);
+    let doc = load(&app, "b.md");
+    let pane = app.active_pane_mut().unwrap();
+    pane.document = Some(doc);
+    pane.document_path = Some(PathBuf::from("b.md"));
+    app.tabs.active = 0;
     write(&app, "b.md", NEW);
     changed(&mut app, "b.md");
-    let tab = app.active_pane().unwrap().inactive_tab(1).unwrap();
-    assert_eq!(tab.document.as_ref().unwrap().to_markdown(), NEW);
+    let blocks = app.tabs.tabs[1].active_leaf();
+    assert_eq!(blocks.document.as_ref().unwrap().to_markdown(), NEW);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -527,11 +527,8 @@ async fn edit_without_a_file_name_errors() {
 #[tokio::test(flavor = "multi_thread")]
 async fn open_note_paths_lists_every_copy_once() {
     let (mut app, _d, _v) = split_tab().await;
-    let parked = BlockTab {
-        document_path: Some(PathBuf::from("c.md")),
-        ..BlockTab::empty()
-    };
-    app.tabs.tabs[0].active_leaf_mut().block_tabs.push(parked);
+    app.tabs.open_block_tab(None);
+    app.active_pane_mut().unwrap().document_path = Some(PathBuf::from("c.md"));
     let pane = pane_on(&app, "b.md");
     app.tabs.tabs.push(TabState::new(pane));
     let vault = app.vault_path.clone();

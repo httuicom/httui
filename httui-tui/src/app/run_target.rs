@@ -1,5 +1,5 @@
 //! Route an async block result back to the document that started the
-//! run. Focus can move (tab, pane, BLOCKS tab) while a query is in
+//! run. Focus can move (tab, pane) while a query is in
 //! flight; writing into "the active document at the same segment
 //! index" would drop the result into an unrelated block.
 
@@ -18,7 +18,7 @@ impl App {
     }
 
     /// Document a finished run belongs to: the active pane's when it
-    /// still shows that file, otherwise any pane / BLOCKS tab holding
+    /// still shows that file, otherwise any pane of any tab holding
     /// it. `None` key keeps the legacy "active document" routing;
     /// `None` result means the file was closed — drop the result.
     pub fn run_target_document_mut(&mut self, key: Option<&Path>) -> Option<&mut Document> {
@@ -64,8 +64,8 @@ impl App {
             .find_map(|tab| find_doc_ref(&tab.root, &is_target))
     }
 
-    /// Visit every open copy of note `key`: panes in any tab and the
-    /// documents parked in inactive BLOCKS tabs.
+    /// Visit every open copy of note `key`: panes in any tab, DOC and
+    /// BLOCKS alike.
     pub fn for_each_note_copy(&mut self, key: &Path, mut f: impl FnMut(&mut Document)) {
         let vault = self.vault_path.clone();
         super::note_sync::for_each_copy(&mut self.tabs, &mut |copy| {
@@ -83,15 +83,7 @@ fn find_doc_ref<'a>(
     is_target: &impl Fn(&Option<PathBuf>) -> bool,
 ) -> Option<&'a Document> {
     match node {
-        PaneNode::Leaf(p) => {
-            if p.document.is_some() && is_target(&p.document_path) {
-                return p.document.as_ref();
-            }
-            p.block_tabs
-                .iter()
-                .find(|t| t.document.is_some() && is_target(&t.document_path))
-                .and_then(|t| t.document.as_ref())
-        }
+        PaneNode::Leaf(p) => p.document.as_ref().filter(|_| is_target(&p.document_path)),
         PaneNode::Split { first, second, .. } => {
             find_doc_ref(first, is_target).or_else(|| find_doc_ref(second, is_target))
         }
@@ -100,12 +92,7 @@ fn find_doc_ref<'a>(
 
 fn find_doc(node: &PaneNode, is_target: &impl Fn(&Option<PathBuf>) -> bool) -> bool {
     match node {
-        PaneNode::Leaf(p) => {
-            (p.document.is_some() && is_target(&p.document_path))
-                || p.block_tabs
-                    .iter()
-                    .any(|t| t.document.is_some() && is_target(&t.document_path))
-        }
+        PaneNode::Leaf(p) => p.document.is_some() && is_target(&p.document_path),
         PaneNode::Split { first, second, .. } => {
             find_doc(first, is_target) || find_doc(second, is_target)
         }
@@ -117,15 +104,7 @@ fn find_doc_mut<'a>(
     is_target: &impl Fn(&Option<PathBuf>) -> bool,
 ) -> Option<&'a mut Document> {
     match node {
-        PaneNode::Leaf(p) => {
-            if p.document.is_some() && is_target(&p.document_path) {
-                return p.document.as_mut();
-            }
-            p.block_tabs
-                .iter_mut()
-                .find(|t| t.document.is_some() && is_target(&t.document_path))
-                .and_then(|t| t.document.as_mut())
-        }
+        PaneNode::Leaf(p) => p.document.as_mut().filter(|_| is_target(&p.document_path)),
         PaneNode::Split { first, second, .. } => {
             if find_doc(first, is_target) {
                 find_doc_mut(first, is_target)

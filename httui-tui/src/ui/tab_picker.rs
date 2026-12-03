@@ -1,6 +1,6 @@
 //! Tab picker (`gb`). Centered popup listing every open tab by
-//! its focused-leaf path; j/k or arrows navigate; Enter switches
-//! `tabs.active`; Esc closes.
+//! its focused leaf — a note's path or a block; j/k or arrows navigate;
+//! Enter switches `tabs.active`; Esc closes.
 //!
 //! Same chrome as the env / template pickers — blue border to match
 //! `Mode::TabPicker`'s LightBlue bg, distinguishing "switch buffer"
@@ -47,14 +47,18 @@ pub fn render(frame: &mut Frame, editor_area: Rect, state: &TabPickerState, acti
     let body_area = chunks[0];
     let footer_area = chunks[1];
 
-    // Build list items: `●` for the active tab, `*` suffix when
-    // dirty, plain otherwise.
+    // Build list items: `●` for the active tab, `*` after a note with
+    // unsaved edits, `•` after a block with an unsaved draft.
     let items: Vec<ListItem> = state
         .entries
         .iter()
         .map(|e| {
             let active_marker = if e.idx == active { "● " } else { "  " };
-            let dirty_marker = if e.dirty { " *" } else { "" };
+            let dirty_marker = match e.mark {
+                crate::app::TabMark::Clean => "",
+                crate::app::TabMark::Dirty => " *",
+                crate::app::TabMark::Draft => " •",
+            };
             ListItem::new(Line::from(vec![
                 Span::styled(
                     active_marker,
@@ -134,7 +138,11 @@ mod tests {
                 .map(|(idx, l)| TabPickerEntry {
                     idx,
                     label: (*l).to_string(),
-                    dirty: idx == 1,
+                    mark: match idx {
+                        1 => crate::app::TabMark::Dirty,
+                        2 => crate::app::TabMark::Draft,
+                        _ => crate::app::TabMark::Clean,
+                    },
                 })
                 .collect(),
             selected: 0,
@@ -152,9 +160,17 @@ mod tests {
 
     #[test]
     fn lists_tabs_with_markers_and_the_whole_footer() {
-        let rows = draw(80, Rect::new(30, 1, 50, 18), &state(&["a.md", "b.md"]));
+        let rows = draw(
+            80,
+            Rect::new(30, 1, 50, 18),
+            &state(&["a.md", "b.md", "POST req2 · api.md"]),
+        );
         assert!(rows.iter().any(|r| r.contains("● a.md")), "{rows:#?}");
         assert!(rows.iter().any(|r| r.contains("b.md *")), "{rows:#?}");
+        assert!(
+            rows.iter().any(|r| r.contains("POST req2 · api.md •")),
+            "{rows:#?}"
+        );
         let footer = rows.iter().find(|r| r.contains("j/k move")).unwrap();
         assert!(footer.contains("Esc/q close"), "{footer}");
     }
