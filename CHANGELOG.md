@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Post-0.4.18 work lands here.
 
+### Changed
+
+- **TUI**: a split between BLOCKS view panes no longer draws a divider line: the cards' own borders already separate them, and the gap stays blank. A split with a DOC pane keeps its divider.
+
 ## [0.4.18] - 2026-12-02
 
 ### Added
